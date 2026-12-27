@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 # Speakers may still read the end of a track that was already replaced.
 GRACE_S = 15 * 60
+CONNECT_TIMEOUT_S = 3
 CHUNK_BYTES = 64 * 1024
 MP3_BITRATE = "192k"
 _PASSED_HEADERS = ("Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified")
@@ -50,7 +51,8 @@ class AudioServer:
         self.upstream = httpx.Client(
             base_url=server_url,
             headers={"Authorization": f"Bearer {token}"},
-            timeout=httpx.Timeout(20),
+            # The addresses of the server are tried one after the other, and at home some may be wrong.
+            timeout=httpx.Timeout(20, connect=CONNECT_TIMEOUT_S),
             limits=httpx.Limits(max_connections=None),
         )
         audio = self

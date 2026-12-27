@@ -27,6 +27,12 @@ case "\$*" in
   "network inspect few --format {{.Internal}}"*) echo "false 1" ;;
   "network inspect many --format {{.Internal}}"*) echo "false 4" ;;
   "network inspect many --format {{range .IPAM"*) echo "172.20.0.0/16 fd00::/64 " ;;
+  # A snapserver in a container, when the file with its folders is there.
+  "ps -q") [[ ! -f "$work/snapserver" ]] || echo 5a5a ;;
+  "inspect 5a5a --format {{.Name}}"*) echo "/speakers|music_default|ivdata/snapserver /usr/bin/snapserver " ;;
+  "inspect 5a5a --format {{range .Mounts}}"*) cat "$work/snapserver" ;;
+  "inspect 5a5a --format {{range \$name"*) echo "music_default " ;;
+  "network inspect music_default"*) printf '%s\n' 172.31.0.0/16 fd01::/64 ;;
   "port 0a1b") echo "8443/tcp -> 0.0.0.0:443" ;;
   "compose logs --no-log-prefix homejam") echo '{"msg": "There is no account yet. Setup code for the first one: 0123abcd"}' ;;
 esac
@@ -54,6 +60,8 @@ esac
 printf 200
 EOF
 printf '#!/bin/bash\nexit 0\n' >"$work/bin/sleep"
+printf '#!/bin/bash\necho "1.1.1.1 via 192.168.7.1 dev eth0 src 192.168.7.20 uid 1000"\n' >"$work/bin/ip"
+printf '#!/bin/bash\n[[ "$*" == *ufw* ]]\n' >"$work/bin/systemctl"
 chmod +x "$work"/bin/*
 # A login of its own, so that nothing of this computer decides.
 export PATH="$work/bin:$PATH" LANG=C NO_COLOR=1 HOME="$work" HOMEJAM_ANDROID=false
@@ -165,6 +173,29 @@ if [[ $(uname -s) == Linux ]]; then
   has "LOCAL_NAME='Big stereo'"
   has SERVER_URL=http://localhost:8056
   has COMPOSE_FILE=compose.yaml:compose.bridge.yaml:compose.bridge-sound.yaml
+  has SNAPSERVER=localhost
+
+  name="snapserver in a container"
+  printf '%s\n' "/etc/snapserver.conf|/srv/snap/snapserver.conf" "/tmp|/srv/snap/tmp" "/tmp/fifos|/srv/fifos" >"$work/snapserver"
+  setup bridge --yes </dev/null || fail "bridge"
+  has SNAPSERVER=192.168.7.20
+  lacks SNAPSERVER_FIFO
+  shows "sudo ufw allow from 172.31.0.0/16"
+  SNAPSERVER=localhost setup bridge --yes </dev/null || fail "bridge"
+  shows "nothing plays. Take 192.168.7.20"
+  SNAPSERVER_FIFO=/tmp/fifos/homejam/ setup bridge --yes </dev/null || fail "bridge"
+  has SNAPSERVER_FIFO=/tmp/fifos/homejam
+  has SNAPSERVER_FIFO_HOST=/srv/fifos/homejam
+  has COMPOSE_FILE=compose.yaml:compose.bridge.yaml:compose.bridge-sound.yaml:compose.bridge-fifo.yaml
+  if grep -qF 172.31.0.0 "$work/output"; then fail "a FIFO needs no firewall rule"; fi
+  cp .env before
+  setup bridge --yes </dev/null || fail "second run"
+  cmp -s .env before || fail "a second run changes .env"
+  SNAPSERVER_FIFO=/srv/other setup bridge --yes </dev/null || fail "bridge"
+  shows "- /srv/other:/srv/other"
+  lacks SNAPSERVER_FIFO
+  lacks compose.bridge-fifo.yaml
+  rm "$work/snapserver"
 fi
 grep -q "POST .*/api/auth/logout" "$work/requests" || fail "the login of the script stays"
 if [[ $(uname -m) == x86_64 ]]; then

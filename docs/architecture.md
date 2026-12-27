@@ -473,6 +473,9 @@ The server cannot reach the speakers, and the speakers know neither the login no
 - Audio addresses end in `.m4a` with `audio/mp4`, because some speakers judge by the ending. DLNA devices that do not list it get MP3.
 - **Snapcast:** every playing speaker gets its own stream, so different people hear different music. ffmpeg decodes and the bridge sets the
   pace, because snapserver reads far ahead when it can. The position is what is heard, so a change of tracks is reported later than it is sent.
+- **A FIFO instead of TCP is only an option** (`SNAPSERVER_FIFO`): it needs the same computer and a shared folder, but no way through Docker
+  networks and firewalls. Streams are added and removed as with TCP, so everyone still hears different music without fixed entries in
+  `snapserver.conf`. `snapserver` makes the file, so the bridge notices a folder that is not shared.
 
 ## 8. Desktop app (`desktop/`)
 

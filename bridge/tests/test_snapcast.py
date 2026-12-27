@@ -2,11 +2,13 @@
 
 import asyncio
 import json
+import logging
+import os
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 
@@ -44,6 +46,8 @@ class FakeSnapserver:
         self.groups: dict[str, dict[str, Any]] = {}
         self.streams: dict[str, str] = {"default": "", "radio": ""}
         self.received: dict[str, bytearray] = {}
+        # Whether it reads the audio of the streams, and whether it sees the same folder as the bridge.
+        self.reads = self.same_folder = True
         self.port = 0
         self._server: asyncio.Server | None = None
         self._writers: list[asyncio.StreamWriter] = []
@@ -97,17 +101,31 @@ class FakeSnapserver:
                 {"id": key, "muted": g["muted"], "stream_id": g["stream"], "clients": g["clients"]}
                 for key, g in self.groups.items()
             ]
-            streams = [{"id": name, "uri": {"host": host}} for name, host in self.streams.items()]
+            streams = [
+                {
+                    "id": name,
+                    "uri": {"host": "", "path": at} if at.startswith("/") else {"host": at, "path": ""},
+                }
+                for name, at in self.streams.items()
+            ]
             return {"server": {"groups": groups, "streams": streams}}
         if method == "Stream.AddStream":
             uri = urlsplit(params["streamUri"])
             query = parse_qs(uri.query)
             name = query["name"][0]
-            assert (uri.scheme, query["mode"], query["sampleformat"]) == ("tcp", ["client"], ["48000:16:2"])
+            mode = {"tcp": "client", "pipe": "create"}[uri.scheme]
+            assert (query["mode"], query["sampleformat"]) == ([mode], ["48000:16:2"])
             assert name not in self.streams
-            self.streams[name] = uri.netloc
+            path = unquote(uri.path)
+            self.streams[name] = uri.netloc or path
             self.received[name] = bytearray()
-            self._readers[name] = asyncio.create_task(self._read(name, uri.hostname, uri.port))
+            if uri.scheme == "tcp":
+                reading = self._read(name, uri.hostname, uri.port)
+            else:
+                if self.same_folder and not os.path.exists(path):
+                    os.mkfifo(path)
+                reading = self._read_fifo(name, path)
+            self._readers[name] = asyncio.create_task(reading)
         elif method == "Stream.RemoveStream":
             del self.streams[params["id"]]
             if params["id"] in self._readers:
@@ -125,12 +143,32 @@ class FakeSnapserver:
         return {}
 
     async def _read(self, name: str, host: str | None, port: int | None) -> None:
+        if not self.reads:
+            return
         reader, writer = await asyncio.open_connection(host, port)
         try:
             while data := await reader.read(65536):
                 self.received[name] += data
         finally:
             writer.close()
+
+    async def _read_fifo(self, name: str, path: str) -> None:
+        """Like the real one: opens it for a moment again and again until somebody writes."""
+        while self.reads:
+            fifo = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            try:
+                while True:
+                    try:
+                        data = os.read(fifo, CHUNK_BYTES)
+                    except BlockingIOError:
+                        await asyncio.sleep(0.005)
+                        continue
+                    if not data:
+                        break
+                    self.received[name] += data
+            finally:
+                os.close(fifo)
+            await asyncio.sleep(0.02)
 
     def playing(self) -> dict[str, str]:
         return {key.removeprefix("g-"): group["stream"] for key, group in self.groups.items()}
@@ -162,11 +200,12 @@ class Setup:
         self.events.append("changed")
 
 
-def snapcast_test(test: Callable[[Setup], Awaitable[None]]) -> None:
+def snapcast_test(test: Callable[[Setup], Awaitable[None]], fifo_folder: Path | None = None) -> None:
     async def wrapped() -> None:
         setup = Setup()
         await setup.fake.start()
-        setup.server = Snapserver("127.0.0.1", setup.fake.port)
+        folder = str(fifo_folder) if fifo_folder is not None else None
+        setup.server = Snapserver("127.0.0.1", setup.fake.port, fifo_folder=folder)
         setup.watch = SnapcastWatch(cast(Any, setup), setup.server)
         setup.server.start()
         await until(lambda: setup.server.connected)
@@ -413,10 +452,105 @@ def test_the_music_continues_after_a_restart_of_snapserver(audio: AudioServer) -
     snapcast_test(test)
 
 
+def test_audio_goes_through_a_fifo(audio: AudioServer, tmp_path: Path) -> None:
+    folder = tmp_path / "the fifos"
+    folder.mkdir()
+
+    async def test(setup: Setup) -> None:
+        fake, kitchen, bath = setup.fake, setup.outputs["Kitchen"], setup.outputs["Bath"]
+        await asyncio.gather(
+            kitchen.load(media(audio, track_id=1), 0), bath.load(media(audio, track_id=2), 0)
+        )
+        await asyncio.gather(plays(kitchen), plays(bath))
+        assert fake.streams["Homejam Kitchen"] == f"{folder}/homejam-kitchen"
+        await until(lambda: all(len(data) > CHUNK_BYTES for data in fake.received.values()))
+        assert set(fake.received["Homejam Kitchen"]) == {1}
+        assert set(fake.received["Homejam Bath"]) == {2}
+        # A pause is heard as soon as over the network.
+        await kitchen.pause()
+        sent = (await kitchen.poll()).position_ms * BYTES_PER_MS
+        await until(lambda: len(fake.received["Homejam Kitchen"]) == sent)
+        await kitchen.load(media(audio, track_id=3), 0)
+        await plays(kitchen)
+        await until(lambda: fake.received["Homejam Kitchen"].count(3) > CHUNK_BYTES)
+        await kitchen.stop()
+        assert fake.playing() == {"Kitchen": "default", "Bath": "Homejam Bath"}
+        # The file is still there and is used again.
+        await kitchen.load(media(audio, track_id=4), 0)
+        await plays(kitchen)
+        assert set(fake.received["Homejam Kitchen"]) == {4}
+
+    snapcast_test(test, folder)
+
+
+def test_a_fifo_survives_a_restart_of_snapserver(audio: AudioServer, tmp_path: Path) -> None:
+    async def test(setup: Setup) -> None:
+        fake, kitchen = setup.fake, setup.outputs["Kitchen"]
+        await kitchen.load(media(audio), 0)
+        await plays(kitchen)
+        await fake.stop()
+        await until(lambda: not setup.server.connected)
+        # The folder may be a new one afterwards.
+        (tmp_path / "homejam-kitchen").unlink()
+        await fake.start()
+        await until(lambda: setup.server.connected)
+        await setup.watch.once()
+        await plays(kitchen)
+        await until(lambda: len(fake.received["Homejam Kitchen"]) > 0)
+
+    snapcast_test(test, tmp_path)
+
+
+def test_a_fifo_in_another_folder_is_an_error(audio: AudioServer, tmp_path: Path) -> None:
+    async def test(setup: Setup) -> None:
+        setup.fake.same_folder = setup.fake.reads = False
+        with pytest.raises(OutputError, match="both need the same folder"):
+            await setup.outputs["Kitchen"].load(media(audio), 0)
+        # Not a FIFO: it would fill the disk.
+        (tmp_path / "homejam-bath").touch()
+        with pytest.raises(OutputError, match="is not a FIFO"):
+            await setup.outputs["Bath"].load(media(audio), 0)
+
+    snapcast_test(test, tmp_path)
+
+
+@pytest.mark.parametrize(("fifo", "advice"), [(False, "network_mode: host"), (True, "SNAPSERVER_FIFO")])
+def test_audio_that_nobody_fetches_is_explained(
+    audio: AudioServer,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fifo: bool,
+    advice: str,
+) -> None:
+    async def test(setup: Setup) -> None:
+        setup.fake.reads = False
+        monkeypatch.setattr(snapcast, "IGNORED_S", 0.05)
+        kitchen = setup.outputs["Kitchen"]
+        await kitchen.load(media(audio), 0)
+        for _ in range(500):
+            assert (await kitchen.poll()).status is Status.LOADING
+            if caplog.messages:
+                break
+            await asyncio.sleep(0.01)
+        # Once is enough.
+        await kitchen.poll()
+        [message] = caplog.messages
+        assert message.startswith("Kitchen: snapserver does not fetch the audio")
+        assert advice in message
+
+    caplog.set_level(logging.WARNING)
+    snapcast_test(test, tmp_path if fifo else None)
+
+
 def test_leftovers_of_a_killed_bridge_are_removed() -> None:
     async def test(setup: Setup) -> None:
         fake = setup.fake
-        fake.streams |= {"Homejam Old": "127.0.0.1:9", "Homejam Other": "192.168.1.9:9"}
+        fake.streams |= {
+            "Homejam Old": "127.0.0.1:9",
+            "Homejam Fifo": "/srv/fifos/homejam-bath",
+            "Homejam Other": "192.168.1.9:9",
+        }
         fake.groups["g-Bath"]["stream"] = "Homejam Old"
         await setup.server.remove_leftovers()
         assert list(fake.streams) == ["default", "radio", "Homejam Other"]

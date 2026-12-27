@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import socket
 from contextlib import suppress
 from dataclasses import dataclass
@@ -25,6 +26,8 @@ logger = logging.getLogger(__name__)
 STREAM_PREFIX = "Homejam "
 CONNECT_TIMEOUT_S = 10
 RETRY_S = 5
+# snapserver fetches the audio within milliseconds, unless something is in the way.
+IGNORED_S = 5.0
 REPLY_TIMEOUT_S = 5
 # The status contains every speaker and stream in one line.
 MAX_LINE_BYTES = 4 * 1024 * 1024
@@ -88,13 +91,21 @@ def _parse_group(data: dict[str, Any]) -> Group:
 class Snapserver:
     """Connection to the control port of snapserver. It is opened again whenever it breaks.
 
-    `buffer_ms` is the `buffer` in its configuration, which it does not tell.
+    `buffer_ms` is the `buffer` in its configuration, which it does not tell. `fifo_folder` is a folder that
+    both see under the same path; the audio goes through it instead of the network.
     """
 
-    def __init__(self, host: str, port: int, buffer_ms: int = SNAPSERVER_BUFFER_MS) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        buffer_ms: int = SNAPSERVER_BUFFER_MS,
+        fifo_folder: str | None = None,
+    ) -> None:
         self.buffer_ms = buffer_ms
+        self.fifo_folder = fifo_folder
         self.groups: list[Group] = []
-        # Name of every stream with its address (`host:port`, empty for other kinds).
+        # Name of every stream with its address: `host:port`, or the path of a FIFO or file.
         self.streams: dict[str, str] = {}
         # The own address as snapserver sees it.
         self.address = ""
@@ -197,7 +208,10 @@ class Snapserver:
         status = (await self.call("Server.GetStatus"))["server"]
         try:
             self.groups = [_parse_group(group) for group in status["groups"]]
-            self.streams = {stream["id"]: stream["uri"].get("host", "") for stream in status["streams"]}
+            self.streams = {
+                stream["id"]: stream["uri"].get("host") or stream["uri"].get("path", "")
+                for stream in status["streams"]
+            }
         except (KeyError, TypeError) as error:
             raise OutputError(f"unknown answer of snapserver: {error!r}") from error
 
@@ -209,15 +223,15 @@ class Snapserver:
 
     # --- streams --------------------------------------------------------------------------------------
 
-    async def attach(self, client_id: str, name: str, address: str, stream_id: str | None) -> str:
-        """Let the group of the speaker play the audio at `address`; returns the name of the stream."""
+    async def attach(self, client_id: str, name: str, uri: str, stream_id: str | None) -> str:
+        """Let the group of the speaker play the audio at `uri`; returns the name of the stream."""
         async with self._lock:
             await self.refresh()
             group = self.group_of(client_id)
             if stream_id is None or stream_id not in self.streams:
                 stream_id = self._free_name(name)
-                query = f"name={quote(stream_id, safe='')}&mode=client&sampleformat={SAMPLE_FORMAT}"
-                await self.call("Stream.AddStream", streamUri=f"tcp://{address}?{query}")
+                uri += f"&name={quote(stream_id, safe='')}&sampleformat={SAMPLE_FORMAT}"
+                await self.call("Stream.AddStream", streamUri=uri)
                 self._own.add(stream_id)
             if group.stream_id != stream_id:
                 if group.stream_id not in self._own:
@@ -261,8 +275,9 @@ class Snapserver:
         async with self._lock:
             await self.refresh()
             for stream_id, address in list(self.streams.items()):
-                ours = stream_id.startswith(STREAM_PREFIX) and address.partition(":")[0] == self.address
-                if ours and stream_id not in self._own:
+                # A FIFO is always on the same computer.
+                here = address.startswith("/") or address.partition(":")[0] == self.address
+                if stream_id.startswith(STREAM_PREFIX) and here and stream_id not in self._own:
                     await self._remove(stream_id)
             await self.refresh()
 
@@ -279,6 +294,7 @@ class SnapcastOutput(Output):
         self._stream: PcmStream | None = None
         self._stream_id: str | None = None
         self._durations: dict[str, int | None] = {}
+        self._warned = False
         self._idle: asyncio.TimerHandle | None = None
         self._releasing: set[asyncio.Task[None]] = set()
         self.update()
@@ -295,8 +311,13 @@ class SnapcastOutput(Output):
 
     async def _attach(self, stream: PcmStream) -> None:
         self._stream_id = await self._server.attach(
-            self._client_id, self._client_name, stream.address, self._stream_id
+            self._client_id, self._client_name, stream.uri, self._stream_id
         )
+        stream.connect()
+
+    def _fifo(self, folder: str) -> str:
+        # Always the same one, because snapserver leaves the files behind.
+        return f"{folder}/homejam-{re.sub(r'[^A-Za-z0-9]', '-', self._client_id)}"
 
     async def load(self, media: Media, position_ms: int) -> None:
         self._keep()
@@ -304,9 +325,13 @@ class SnapcastOutput(Output):
             raise OutputError("no connection to snapserver")
         if self._stream is None:
             stream = PcmStream(lambda: self.wake(), self._server.buffer_ms)
-            await stream.open(self._server.address)
+            if self._server.fifo_folder is not None:
+                stream.use_fifo(self._fifo(self._server.fifo_folder))
+            else:
+                await stream.open(self._server.address)
             self._stream = stream
         self._durations = {media.secret: media.duration_ms}
+        self._warned = False
         try:
             await self._attach(self._stream)
         except OutputError:
@@ -367,8 +392,23 @@ class SnapcastOutput(Output):
         elif group.stream_id != self._stream_id:
             await self._release()
             return Snapshot(Status.TAKEN_OVER, volume=group.volume)
+        elif stream.ignored_s > IGNORED_S and not self._warned:
+            self._warned = True
+            logger.warning(
+                "%s: snapserver does not fetch the audio from %s. %s", self.name, stream.uri, self._advice()
+            )
         secret, position_ms = stream.heard
         return Snapshot(stream.status, position_ms, self._durations.get(secret), group.volume, secret)
+
+    def _advice(self) -> str:
+        if self._server.fifo_folder is not None:
+            return "SNAPSERVER_FIFO has to be the same folder for both."
+        if self._server.address.startswith("127."):
+            return (
+                "If it runs in Docker, localhost is only its container: set SNAPSERVER to the LAN address"
+                " of this computer, or give snapserver `network_mode: host`."
+            )
+        return "A firewall here may block it. If snapserver runs in Docker, allow its Docker network."
 
     # --- the stream on snapserver ---------------------------------------------------------------------
 

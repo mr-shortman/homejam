@@ -25,6 +25,7 @@ class Config:
     lan_ip: str | None = None
     snapserver: tuple[str, int] | None = None
     snapserver_buffer_ms: int = SNAPSERVER_BUFFER_MS
+    snapserver_fifo: str | None = None
     log_level: str = "INFO"
 
 
@@ -51,6 +52,9 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
     buffer_ms = env.get("SNAPSERVER_BUFFER", "").strip() or str(SNAPSERVER_BUFFER_MS)
     if not buffer_ms.isdecimal():
         raise ConfigError(f"SNAPSERVER_BUFFER is not a number of milliseconds: {buffer_ms}")
+    fifo = env.get("SNAPSERVER_FIFO", "").strip().rstrip("/")
+    if fifo and not fifo.startswith("/"):
+        raise ConfigError(f"SNAPSERVER_FIFO is not the full path of a folder: {fifo}")
     return Config(
         server_url=server_url,
         token=token,
@@ -60,5 +64,6 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
         lan_ip=env.get("LAN_IP", "").strip() or None,
         snapserver=_snapserver(env.get("SNAPSERVER", "").strip()),
         snapserver_buffer_ms=int(buffer_ms),
+        snapserver_fifo=fifo or None,
         log_level=env.get("LOG_LEVEL", "").strip().upper() or "INFO",
     )

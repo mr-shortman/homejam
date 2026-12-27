@@ -1,6 +1,7 @@
 """The proxy against a real HTTP server on this host."""
 
 import shutil
+import socket
 import subprocess
 import threading
 from collections.abc import Iterator
@@ -10,10 +11,37 @@ from pathlib import Path
 import httpx
 import pytest
 
-from homejam_bridge.audio import GRACE_S, AudioServer, local_address_for
+from homejam_bridge.audio import CONNECT_TIMEOUT_S, GRACE_S, AudioServer, local_address_for
 from tests.helpers import FakeClock
 
 DATA = bytes(range(256)) * 100
+
+
+def test_a_wrong_address_of_the_server_is_given_up_soon(
+    upstream: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    port = int(upstream.rpartition(":")[2])
+    addresses = [("192.0.2.1", port), ("127.0.0.1", port)]
+    tried: list[float] = []
+    connect = socket.socket.connect
+
+    def slow_connect(self: socket.socket, address: tuple[str, int]) -> None:
+        if address[0] == "192.0.2.1":
+            tried.append(self.gettimeout() or 0)
+            raise TimeoutError
+        connect(self, address)
+
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *_: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", a) for a in addresses]
+    )
+    monkeypatch.setattr(socket.socket, "connect", slow_connect)
+    server = AudioServer(f"http://home.test:{port}", "bb_x", 0)
+    try:
+        assert server.upstream.get("/api/bridge/tracks/5/stream").content == DATA
+    finally:
+        server._http.server_close()
+        server.upstream.close()
+    assert tried == [CONNECT_TIMEOUT_S]
 
 
 class Upstream(BaseHTTPRequestHandler):

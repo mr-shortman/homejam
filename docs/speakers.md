@@ -38,6 +38,8 @@ On the computer of the server append `:compose.bridge.yaml` to the `COMPOSE_FILE
 | `LOCAL_NAME` | name of the computer | What this speaker is called |
 | `SNAPSERVER` | unset | Address of a Snapcast server |
 | `SNAPSERVER_BUFFER` | `1000` | Its `buffer` in milliseconds |
+| `SNAPSERVER_FIFO` | unset | Folder for the audio to the Snapcast server, as it sees it, instead of the network. Also add `:compose.bridge-fifo.yaml` to `COMPOSE_FILE` |
+| `SNAPSERVER_FIFO_HOST` | `SNAPSERVER_FIFO` | The same folder on this computer, if it has another name there |
 | `HTTP_PORT` | `8010` | Port that speakers load the audio from |
 | `LAN_IP` | automatic | Address of this computer for the speakers, when it is in several networks |
 | `LOG_LEVEL` | `INFO` | |
@@ -49,8 +51,18 @@ On the computer of the server append `:compose.bridge.yaml` to the `COMPOSE_FILE
 in `snapserver.conf`. Every connected `snapclient` appears as a speaker; groups are made in Snapweb or the Snapcast app and
 play together. Every speaker or group that plays gets its own stream while it is needed, so several people can play
 different music at the same time. Afterwards the group returns to the stream it had before. `snapserver` fetches the
-audio from the bridge on a random TCP port. If it runs in Docker without `network_mode: host`, use the LAN address
-instead of `localhost`. Tested with Snapcast 0.31.
+audio from the bridge on a random TCP port. Tested with Snapcast 0.31.
+
+**Snapcast in Docker:** the speakers appear, but nothing plays, when the container cannot reach the bridge. One of these helps:
+
+- Give the container of `snapserver` `network_mode: host`. This is the simplest way.
+- Set `SNAPSERVER` to the LAN address of the computer, because `localhost` is only the container itself. A firewall also has to let the
+  network of the container through, for example `sudo ufw allow from 172.18.0.0/16`
+  (`docker network inspect <network> --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'` shows it).
+- Hand the audio over in a folder (FIFO) instead of the network, if both run on the same computer. Mount a folder into the container of
+  `snapserver`, for example `/srv/snapfifo:/srv/snapfifo`, and answer the question of `./setup.sh bridge`, or set `SNAPSERVER_FIFO=/srv/snapfifo` and
+  append `:compose.bridge-fifo.yaml` to `COMPOSE_FILE`. The folder may already hold FIFOs of other programs. The bridge adds its streams
+  itself, so `snapserver.conf` stays as it is. The control port (1705) is still needed.
 
 Snapcast plays everything one second late by default. For a quicker response set `buffer = 150` in the section `[stream]`
 of `/etc/snapserver.conf`, restart `snapserver`, and set `SNAPSERVER_BUFFER=150` for the bridge. 150 ms are enough when
