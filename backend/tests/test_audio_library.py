@@ -3,8 +3,9 @@
 import json
 import os
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
@@ -439,13 +440,24 @@ def test_shared_legacy_track_learns_from_the_private_copy(
     assert c.get(f"/api/tracks/{shared.id}/stream.flac").content.startswith(b"fLaC")
 
 
+@pytest.mark.parametrize("backwards", [False, True])
 def test_folder_becomes_few_jobs(
     app: FastAPI,
     settings: Settings,
     admin_client: TestClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    backwards: bool,
 ) -> None:
+    walk = os.fwalk
+
+    def fwalk(*args: Any, **options: Any) -> Iterator[tuple[str, list[str], list[str], int]]:
+        """Every file system lists the folders in an order of its own."""
+        for directory, dirs, names, fd in walk(*args, **options):
+            dirs.sort(reverse=backwards)
+            yield directory, dirs, names, fd
+
+    monkeypatch.setattr(os, "fwalk", fwalk)
     c = admin_client
     settings.import_folder = tmp_path / "inbox"
     monkeypatch.setattr(scanner_module, "MAX_JOB_SONGS", 3)

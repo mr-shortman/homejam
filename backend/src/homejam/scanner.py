@@ -232,7 +232,8 @@ class Scanner:
         try:
             # No symlink traversal, including in ancestors. Open relative to a pinned directory descriptor.
             for directory, dirs, names, fd in os.fwalk(root, onerror=failed, follow_symlinks=False):
-                dirs[:] = [d for d in dirs if not d.startswith(".") and Path(directory, d) != data]
+                # Sorted like the files: "CD 1" comes before "CD 2" on every file system.
+                dirs[:] = sorted(d for d in dirs if not d.startswith(".") and Path(directory, d) != data)
                 for name in sorted(names):
                     if self.stop.is_set():
                         return
