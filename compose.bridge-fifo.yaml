@@ -1,0 +1,9 @@
+# Together with compose.bridge.yaml, when snapserver gets the audio through a folder instead of the network (docs/speakers.md).
+services:
+  bridge:
+    environment:
+      # The folder as snapserver sees it. The bridge has it under the same path.
+      SNAPSERVER_FIFO: ${SNAPSERVER_FIFO:?}
+    volumes:
+      # On this computer it may have another name.
+      - ${SNAPSERVER_FIFO_HOST:-${SNAPSERVER_FIFO}}:${SNAPSERVER_FIFO}

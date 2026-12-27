@@ -134,7 +134,7 @@ export function composeFile(serverUrl: string, token: string): string {
       # Play on the sound card of this computer as well:
       # LOCAL_OUTPUT: default
       # LOCAL_NAME: Stereo
-      # Use the speakers of a Snapcast server as well:
+      # Use the speakers of a Snapcast server as well (not localhost when it runs in Docker):
       # SNAPSERVER: 192.168.1.10
     # devices:
     #   - /dev/snd

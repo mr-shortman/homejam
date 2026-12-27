@@ -24,12 +24,13 @@ UNASKED="TRAEFIK_NETWORK_PREFIX DOWNLOAD_PAUSE_S SEARCH_PAUSE_S IMPORT_SCAN_SECO
 KEYS="ACCESS PUBLIC_URL SESSION_SECRET COMPOSE_FILE PROXY_NETWORK TRUSTED_PROXIES TRAEFIK_HOST TRAEFIK_ENTRYPOINT TRAEFIK_CERTRESOLVER
 HOMEJAM_DATA HOMEJAM_PORT HOMEJAM_VERSION HOMEJAM_ANDROID MAX_PARALLEL_DOWNLOADS MAX_PARALLEL_UPLOADS MIN_FREE_SPACE_MB SOUND_SEARCH
 IMPORT_FOLDER IMPORT_USER IMPORT_USER_ID IMPORT_PRIVATE ADMIN_USER ADMIN_PASSWORD
-SERVER_URL ANALYZER_SERVER_URL BRIDGE_NAME BRIDGE_TOKEN LOCAL_OUTPUT LOCAL_NAME SNAPSERVER SNAPSERVER_BUFFER LAN_IP HTTP_PORT
+SERVER_URL ANALYZER_SERVER_URL BRIDGE_NAME BRIDGE_TOKEN LOCAL_OUTPUT LOCAL_NAME SNAPSERVER SNAPSERVER_BUFFER SNAPSERVER_FIFO SNAPSERVER_FIFO_HOST LAN_IP HTTP_PORT
 ANALYZER_NAME ANALYZER_TOKEN DEVICE THREADS DESCRIPTIONS BACKUP_FOLDER RESTIC_REPOSITORY $UNASKED"
 
 YES=false BUILD=false GERMAN=false
 DOCKER="" TMP="" APP_TOKEN="" API_URL="" API_BODY="" API_STATUS="" REPLY_VALUE=""
 FOUND_ID="" FOUND_NAME="" FOUND_KIND="" FOUND_ON_HOST=false
+SNAP_ID="" SNAP_NAME=""
 
 # ---------------------------------------------------------------------------------------------------------------- text
 
@@ -1168,6 +1169,111 @@ is_online() {
   return 1
 }
 
+# The container of a snapserver with a network of its own: SNAP_ID, SNAP_NAME. For it localhost is not this computer.
+find_snapserver() {
+  local id about name mode
+  SNAP_ID="" SNAP_NAME=""
+  for id in $($DOCKER ps -q 2>/dev/null || true); do
+    about=$($DOCKER inspect "$id" --format '{{.Name}}|{{.HostConfig.NetworkMode}}|{{.Config.Image}} {{.Path}} {{join .Args " "}}' 2>/dev/null) || continue
+    IFS='|' read -r name mode about <<<"$about"
+    if [[ $mode == host ]]; then continue; fi
+    case $name$about in
+      *snapserver*) ;;
+      *snapclient*) continue ;;
+      *snapcast*) ;;
+      *) continue ;;
+    esac
+    SNAP_ID=$id SNAP_NAME=${name#/}
+    return
+  done
+}
+
+# snapserver_folders: the folders of this computer in its container, one "container|computer" per line, inner ones last
+snapserver_folders() {
+  $DOCKER inspect "$SNAP_ID" --format '{{range .Mounts}}{{println (print .Destination "|" .Source)}}{{end}}' 2>/dev/null | grep '^/' | LC_ALL=C sort -r || true
+}
+
+lan_address() {
+  ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }'
+}
+
+is_localhost() { case $1 in localhost | localhost:* | 127.*) return 0 ;; esac; return 1; }
+
+ask_snapserver() {
+  local address lan port
+  address=$(env_get SNAPSERVER)
+  find_snapserver
+  if [[ -n $SNAP_ID ]]; then
+    lan=$(lan_address)
+    if [[ -z $address ]] || is_localhost "$address"; then
+      port=${address#*:}
+      if [[ $port == "$address" ]]; then port=""; fi
+      address=${lan:-localhost}${port:+:$port}
+    fi
+    ask SNAPSERVER "Its address (it runs in the container \"$SNAP_NAME\", so not localhost)" "Seine Adresse (er läuft im Container „$SNAP_NAME“, also nicht localhost)" "$address"
+    if is_localhost "$REPLY_VALUE"; then
+      warn "For the container \"$SNAP_NAME\" localhost is not this computer: its speakers appear, but nothing plays. Take ${lan:-the LAN address of this computer} instead, or hand the audio over in a folder." "Für den Container „$SNAP_NAME“ ist localhost nicht dieser Rechner: Seine Lautsprecher erscheinen, aber es kommt kein Ton. Nimm stattdessen ${lan:-die LAN-Adresse dieses Rechners}, oder übergib den Ton in einem Ordner."
+    fi
+  else
+    ask SNAPSERVER "Its address (localhost: this computer)" "Seine Adresse (localhost: dieser Rechner)" "${address:-localhost}"
+  fi
+  env_set SNAPSERVER "$REPLY_VALUE"
+  ask_env SNAPSERVER_BUFFER "\"buffer\" in its snapserver.conf, in ms" "„buffer“ in seiner snapserver.conf, in ms" 1000
+  ask_fifo
+}
+
+# Only a snapserver in a container is asked about; for others SNAPSERVER_FIFO can be given.
+ask_fifo() {
+  local default=no folder folders inside host="" line
+  folder=$(env_get SNAPSERVER_FIFO)
+  if [[ -n $folder ]] || { given SNAPSERVER_FIFO && [[ -n $PRE_SNAPSERVER_FIFO ]]; }; then default=yes; fi
+  if [[ -z $SNAP_ID && $default == no ]] ||
+    ! confirm "Hand the audio over in a folder (FIFO) instead of the network? Both need the same folder." "Den Ton in einem Ordner (FIFO) statt über das Netz übergeben? Beide brauchen denselben Ordner." $default; then
+    drop_fifo
+    return
+  fi
+  folders=""
+  if [[ -n $SNAP_ID ]]; then folders=$(snapserver_folders); fi
+  if [[ -z $folder ]]; then folder=$(printf '%s\n' "$folders" | awk -F'|' 'tolower($1) ~ /fifo/ || $1 == "/tmp" { print $1; exit }'); fi
+  ask SNAPSERVER_FIFO "The folder, as snapserver sees it" "Der Ordner, wie ihn der Snapserver sieht" "${folder:-/srv/snapfifo}"
+  folder=${REPLY_VALUE%/}
+  [[ $folder == /* ]] || die "Not a full path: $REPLY_VALUE" "Kein vollständiger Pfad: $REPLY_VALUE"
+  if given SNAPSERVER_FIFO_HOST; then
+    host=$PRE_SNAPSERVER_FIFO_HOST
+  elif [[ -n $SNAP_ID ]]; then
+    while IFS= read -r line; do
+      inside=${line%%|*}
+      case $folder/ in "$inside"/*) host=${line#*|}${folder#"$inside"} ;; esac
+    done <<<"$folders"
+    if [[ -z $host ]]; then
+      warn "The container \"$SNAP_NAME\" does not have the folder $folder from this computer. Add it to its volumes, start it again, then run ./setup.sh bridge once more:" "Der Container „$SNAP_NAME“ hat den Ordner $folder nicht von diesem Rechner. Ergänze ihn bei seinen volumes, starte ihn neu und rufe ./setup.sh bridge noch einmal auf:"
+      show_command "- $folder:$folder"
+      drop_fifo
+      return
+    fi
+  fi
+  env_set SNAPSERVER_FIFO "$folder"
+  if [[ $host == "$folder" ]]; then host=""; fi
+  env_set SNAPSERVER_FIFO_HOST "$host"
+  add_part compose.bridge.yaml
+  add_part compose.bridge-fifo.yaml
+}
+
+drop_fifo() {
+  env_set SNAPSERVER_FIFO ""
+  env_set SNAPSERVER_FIFO_HOST ""
+  drop_part compose.bridge-fifo.yaml
+}
+
+# The networks of the snapserver that has to fetch the audio from here, IPv4 only like the bridge.
+snapserver_networks() {
+  local network
+  if [[ -z $SNAP_ID || -n $(env_get SNAPSERVER_FIFO) ]]; then return; fi
+  for network in $($DOCKER inspect "$SNAP_ID" --format '{{range $name, $network := .NetworkSettings.Networks}}{{$name}} {{end}}' 2>/dev/null); do
+    $DOCKER network inspect "$network" --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' 2>/dev/null || true
+  done | grep -E '^[0-9.]+/[0-9]+$' || true
+}
+
 show_firewall() {
   local network
   network=$(ip -o -4 route show scope link 2>/dev/null | awk '$3 !~ /^(docker|br-|veth|tailscale)/ { print $1; exit }') || true
@@ -1175,6 +1281,8 @@ show_firewall() {
   if have systemctl && systemctl is-active --quiet ufw; then
     warn "A firewall runs here. It has to let the speakers in:" "Hier läuft eine Firewall. Sie muss die Lautsprecher hereinlassen:"
     show_command "sudo ufw allow from $network"
+    # firewalld lets the networks of Docker through.
+    for network in $(snapserver_networks); do show_command "sudo ufw allow from $network"; done
   elif have systemctl && systemctl is-active --quiet firewalld; then
     warn "A firewall runs here. It has to let the speakers in:" "Hier läuft eine Firewall. Sie muss die Lautsprecher hereinlassen:"
     show_command "sudo firewall-cmd --permanent --zone=trusted --add-source=$network && sudo firewall-cmd --reload"
@@ -1213,12 +1321,11 @@ cmd_bridge() {
   default=no
   if [[ -n $(env_get SNAPSERVER) ]] || given SNAPSERVER || have snapserver; then default=yes; fi
   if confirm "Is there a Snapcast server at home?" "Gibt es zu Hause einen Snapcast-Server?" $default; then
-    ask SNAPSERVER "Its address (localhost: this computer)" "Seine Adresse (localhost: dieser Rechner)" "$(now=$(env_get SNAPSERVER); printf '%s' "${now:-localhost}")"
-    env_set SNAPSERVER "$REPLY_VALUE"
-    ask_env SNAPSERVER_BUFFER "\"buffer\" in its snapserver.conf, in ms" "„buffer“ in seiner snapserver.conf, in ms" 1000
+    ask_snapserver
   else
     env_set SNAPSERVER ""
     env_set SNAPSERVER_BUFFER ""
+    drop_fifo
   fi
 
   if given LAN_IP || { ! $YES && [[ $(ip -o -4 addr show scope global 2>/dev/null | grep -cvE ' (docker|br-|veth|tailscale)') -gt 1 ]]; }; then

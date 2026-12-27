@@ -1,15 +1,21 @@
 """One stream of raw audio for snapserver, sent at the speed of the music.
 
-snapserver connects to the port of the stream. It would take many seconds of audio in advance, and a pause or
-skip would be heard that much later, so the pace is kept here.
+snapserver connects to the port of the stream, or reads from a FIFO in a folder that both see. It would
+take many seconds of audio in advance, and a pause or skip would be heard that much later, so the pace is kept
+here.
 """
 
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import logging
+import os
+import stat
+import termios
 from collections.abc import Callable
 from contextlib import suppress
+from urllib.parse import quote
 
 from homejam_bridge.outputs.base import OutputError, Status
 from homejam_bridge.outputs.mixer import CHUNK_MS, SAMPLE_RATE, Mixer, Source, remember
@@ -20,6 +26,51 @@ logger = logging.getLogger(__name__)
 SAMPLE_FORMAT = f"{SAMPLE_RATE}:16:2"
 # How much is sent in advance, for short delays on this computer. A pause is heard that much later.
 LEAD_S = 0.06
+FIFO_WAIT_S = 0.005
+
+
+class FifoWriter:
+    """The part of a `StreamWriter` that `PcmStream` needs, for a FIFO that snapserver has made."""
+
+    def __init__(self, path: str) -> None:
+        # Also for reading: only for writing it needs a reader, and snapserver looks for a writer only for a
+        # moment every 100 ms. When snapserver is gone, writing therefore just stops without an error.
+        self._fd: int | None = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        self._data = bytearray()
+        if not stat.S_ISFIFO(os.fstat(self._fd).st_mode):
+            self.close()
+            raise OSError(f"{path} is not a FIFO")
+
+    def is_at(self, path: str) -> bool:
+        return self._fd is not None and os.path.samestat(os.fstat(self._fd), os.stat(path))
+
+    def write(self, data: bytes) -> None:
+        self._data += data
+
+    async def drain(self) -> None:
+        while self._data:
+            try:
+                written = os.write(self._open_fd(), self._data)
+            except BlockingIOError:
+                await asyncio.sleep(FIFO_WAIT_S)
+            else:
+                del self._data[:written]
+
+    async def taken(self) -> None:
+        """Wait until snapserver has read everything."""
+        while any(fcntl.ioctl(self._open_fd(), termios.FIONREAD, bytes(4))):
+            await asyncio.sleep(FIFO_WAIT_S)
+
+    def _open_fd(self) -> int:
+        # The number may already belong to another file.
+        if self._fd is None:
+            raise OSError("the FIFO is closed")
+        return self._fd
+
+    def close(self) -> None:
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd = None
 
 
 class PcmStream:
@@ -30,11 +81,13 @@ class PcmStream:
 
     def __init__(self, changed: Callable[[], None], buffer_ms: int) -> None:
         self.status: Status | None = None
-        self.address = ""
+        # What snapserver has to open, its name and format follow.
+        self.uri = ""
         self._changed = changed
         self._delay_ms = buffer_ms + round(LEAD_S * 1000)
         self._server: asyncio.Server | None = None
-        self._writer: asyncio.StreamWriter | None = None
+        self._fifo: str | None = None
+        self._writer: asyncio.StreamWriter | FifoWriter | None = None
         self._connected = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._mixer: Mixer | None = None
@@ -46,6 +99,8 @@ class PcmStream:
         self._resting: tuple[str, int] = ("", 0)
         # Time at which the audio sent so far ends. Belongs to the connection, not to the track.
         self._lasts_until = 0.0
+        # Since when a piece of audio is ready that snapserver has not taken yet.
+        self._offered_at: float | None = None
 
     # --- connection -----------------------------------------------------------------------------------
 
@@ -55,21 +110,44 @@ class PcmStream:
             self._server = await asyncio.start_server(self._accept, host, 0)
         except OSError as error:
             raise OutputError(f"no port for the audio: {error}") from error
-        self.address = f"{host}:{self._server.sockets[0].getsockname()[1]}"
+        self.uri = f"tcp://{host}:{self._server.sockets[0].getsockname()[1]}?mode=client"
+
+    def use_fifo(self, path: str) -> None:
+        """Write to this FIFO instead. snapserver makes it when it opens `uri`; `connect` comes after that."""
+        self._fifo = path
+        self.uri = f"pipe://{quote(path)}?mode=create"
+
+    def connect(self) -> None:
+        """snapserver has opened `uri`. It connects by itself to a port, but a FIFO has to be opened here."""
+        if self._fifo is None:
+            return
+        try:
+            if isinstance(self._writer, FifoWriter) and self._writer.is_at(self._fifo):
+                return
+            self._use(FifoWriter(self._fifo))
+        except FileNotFoundError as error:
+            raise OutputError(
+                f"snapserver has made {self._fifo}, but it is not here: both need the same folder"
+            ) from error
+        except OSError as error:
+            raise OutputError(f"FIFO for the audio: {error}") from error
 
     async def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        if self._writer is not None:
-            self._writer.close()
-        self._writer = writer
-        self._lasts_until = 0.0
-        self._connected.set()
+        self._use(writer)
         with suppress(OSError):
             # snapserver never sends anything; this ends with the connection.
             while await reader.read(1024):
                 pass
         self._disconnected(writer)
 
-    def _disconnected(self, writer: asyncio.StreamWriter) -> None:
+    def _use(self, writer: asyncio.StreamWriter | FifoWriter) -> None:
+        if self._writer is not None:
+            self._writer.close()
+        self._writer = writer
+        self._lasts_until = 0.0
+        self._connected.set()
+
+    def _disconnected(self, writer: asyncio.StreamWriter | FifoWriter) -> None:
         writer.close()
         if self._writer is writer:
             self._writer = None
@@ -82,6 +160,13 @@ class PcmStream:
             self._server.close()
         if self._writer is not None:
             self._disconnected(self._writer)
+
+    @property
+    def ignored_s(self) -> float:
+        """For how long snapserver has not taken the audio that is ready."""
+        if self._offered_at is None:
+            return 0.0
+        return asyncio.get_running_loop().time() - self._offered_at
 
     # --- playing --------------------------------------------------------------------------------------
 
@@ -146,7 +231,11 @@ class PcmStream:
 
     async def _run(self, mixer: Mixer) -> None:
         while (chunk := await mixer.read()) is not None:
-            await self._send(chunk)
+            self._offered_at = asyncio.get_running_loop().time()
+            try:
+                await self._send(chunk)
+            finally:
+                self._offered_at = None
         self._sent_ms = mixer.read_ms
         self.status = Status.ERROR if mixer.failed else Status.ENDED
         self._changed()
@@ -166,6 +255,8 @@ class PcmStream:
                 self._lasts_until = max(self._lasts_until, clock()) + CHUNK_MS / 1000
                 self._sent_ms += CHUNK_MS
                 await writer.drain()
+                if self.status is Status.LOADING and isinstance(writer, FifoWriter):
+                    await writer.taken()
             except OSError:
                 self._disconnected(writer)
             break

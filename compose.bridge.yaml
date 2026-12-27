@@ -14,7 +14,7 @@ services:
       BRIDGE_TOKEN: ${BRIDGE_TOKEN:?}
       LOCAL_OUTPUT: ${LOCAL_OUTPUT:-}
       LOCAL_NAME: ${LOCAL_NAME:-}
-      # Address of a Snapcast server, whose speakers then appear as well.
+      # Address of a Snapcast server, whose speakers then appear as well. Not localhost when it runs in a container.
       SNAPSERVER: ${SNAPSERVER:-}
       # Its `buffer` in milliseconds, if snapserver.conf sets one.
       SNAPSERVER_BUFFER: ${SNAPSERVER_BUFFER:-}

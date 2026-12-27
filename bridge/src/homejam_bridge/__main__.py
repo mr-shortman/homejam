@@ -23,7 +23,7 @@ async def run(config: Config) -> None:
         bridge.add(LocalOutput(config.local_name, config.local_output))
     snapserver = None
     if config.snapserver is not None:
-        snapserver = Snapserver(*config.snapserver, config.snapserver_buffer_ms)
+        snapserver = Snapserver(*config.snapserver, config.snapserver_buffer_ms, config.snapserver_fifo)
     if snapserver is not None:
         snapserver.start()
     stop = asyncio.Event()

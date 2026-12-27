@@ -30,6 +30,7 @@ def test_all_values() -> None:
         {"HTTP_PORT": "99999"},
         {"SNAPSERVER": "pi:x"},
         {"SNAPSERVER_BUFFER": "1s"},
+        {"SNAPSERVER_FIFO": "fifos"},
     ],
 )
 def test_wrong_values(change: dict[str, str]) -> None:
@@ -43,3 +44,5 @@ def test_snapserver() -> None:
     assert load_config(REQUIRED | {"SNAPSERVER": "tcp://pi:1800"}).snapserver == ("pi", 1800)
     assert load_config(REQUIRED).snapserver_buffer_ms == 1000
     assert load_config(REQUIRED | {"SNAPSERVER_BUFFER": "150"}).snapserver_buffer_ms == 150
+    assert load_config(REQUIRED).snapserver_fifo is None
+    assert load_config(REQUIRED | {"SNAPSERVER_FIFO": "/srv/fifos/"}).snapserver_fifo == "/srv/fifos"
