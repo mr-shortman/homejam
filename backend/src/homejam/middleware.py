@@ -16,8 +16,8 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # send it as the user; the iOS shortcut sends no Origin header.
 # The login of native apps sets no cookie: a foreign page gains nothing from calling it.
 _TOKEN_PATHS = frozenset({"/api/shortcut/import", "/api/auth/app-login"})
-# Same for the protocols of bridges and analyzers: only their tokens count there.
-_TOKEN_PREFIXES = ("/api/bridge/", "/api/analyzer/")
+# Same for the protocols of bridges, analyzers and transfers: only their tokens count there.
+_TOKEN_PREFIXES = ("/api/bridge/", "/api/analyzer/", "/api/transfer/")
 # These routes issue or use browser cookies regardless of any Authorization header.
 _COOKIE_PATHS = frozenset({"/api/auth/setup", "/api/auth/login", "/api/auth/register"})
 BODY_IDLE_SECONDS = 60

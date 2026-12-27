@@ -1,7 +1,7 @@
 /** Admin invites: create, copy the link, list open invites and revoke. */
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -9,6 +9,7 @@ import { formatDateTime } from "../lib/format";
 import type { Invite } from "../lib/types";
 import { QrCode } from "../party/QrCode";
 import { Button } from "../ui/Button";
+import { CopyField } from "../ui/CopyField";
 import { Spinner } from "../ui/Spinner";
 
 const messages = defineMessages({
@@ -17,9 +18,6 @@ const messages = defineMessages({
     create: "Create invite",
     inviteLink: "Invite link",
     qr: "QR code of the invite link",
-    copy: "Copy",
-    copied: "Copied.",
-    copyFallback: "Press Ctrl+C to copy",
     expires: "Expires {when}",
     revoke: "Revoke",
     empty: "No open invites.",
@@ -29,9 +27,6 @@ const messages = defineMessages({
     create: "Einladung erstellen",
     inviteLink: "Einladungslink",
     qr: "QR-Code des Einladungslinks",
-    copy: "Kopieren",
-    copied: "Kopiert.",
-    copyFallback: "Strg+C zum Kopieren drücken",
     expires: "Läuft ab {when}",
     revoke: "Widerrufen",
     empty: "Keine offenen Einladungen.",
@@ -43,9 +38,6 @@ export function InvitesSection() {
   const locale = useLocale((state) => state.locale);
   const queryClient = useQueryClient();
   const [newInvite, setNewInvite] = useState<Invite | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [copyFallback, setCopyFallback] = useState(false);
-  const linkInput = useRef<HTMLInputElement>(null);
 
   const invites = useQuery({
     queryKey: ["admin", "invites"],
@@ -56,8 +48,6 @@ export function InvitesSection() {
     mutationFn: () => api.post<Invite>("/api/invites"),
     onSuccess: (invite) => {
       setNewInvite(invite);
-      setCopied(false);
-      setCopyFallback(false);
       void queryClient.invalidateQueries({ queryKey: ["admin", "invites"] });
     },
   });
@@ -68,27 +58,6 @@ export function InvitesSection() {
       void queryClient.invalidateQueries({ queryKey: ["admin", "invites"] });
     },
   });
-
-  function showCopyFallback() {
-    // Clipboard API unavailable (e.g. insecure origin): select the text so Ctrl+C works.
-    linkInput.current?.select();
-    setCopyFallback(true);
-  }
-
-  function handleCopy() {
-    if (!newInvite) return;
-    setCopied(false);
-    setCopyFallback(false);
-    try {
-      void navigator.clipboard
-        .writeText(newInvite.url)
-        .then(() => setCopied(true))
-        .catch(showCopyFallback);
-    } catch {
-      // navigator.clipboard is undefined on insecure origins: accessing writeText throws synchronously.
-      showCopyFallback();
-    }
-  }
 
   return (
     <section className="space-y-3">
@@ -102,33 +71,7 @@ export function InvitesSection() {
       )}
       {newInvite !== null && (
         <div className="card">
-          <label htmlFor="admin-invite-link" className="block text-sm font-medium">
-            {t("inviteLink")}
-          </label>
-          <div className="mt-1 flex gap-2">
-            <input
-              id="admin-invite-link"
-              ref={linkInput}
-              readOnly
-              className="field min-w-0 flex-1"
-              value={newInvite.url}
-              onFocus={(event) => event.target.select()}
-            />
-            <Button variant="secondary" onClick={handleCopy}>
-              <Copy size={14} aria-hidden="true" />
-              {t("copy")}
-            </Button>
-          </div>
-          {copied && (
-            <p className="mt-1 text-sm text-accent" role="status">
-              {t("copied")}
-            </p>
-          )}
-          {copyFallback && (
-            <p className="mt-1 text-sm text-text-muted" role="status">
-              {t("copyFallback")}
-            </p>
-          )}
+          <CopyField id="admin-invite-link" label={t("inviteLink")} value={newInvite.url} />
           <QrCode value={newInvite.url} label={t("qr")} className="mt-4 w-full max-w-48" />
         </div>
       )}

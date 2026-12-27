@@ -45,6 +45,8 @@ from homejam.sound import SoundHub
 from homejam.spotify import WebPlayerSpotifyClient, urllib_fetch
 from homejam.spotify_matcher import SpotifyMatcher
 from homejam.text_encoder import TextEncoder
+from homejam.transfer_receiver import TransferReceiver
+from homejam.transfer_sender import TransferSender
 from homejam.worker import Worker
 from homejam.ytdlp_admin import RestartController
 from homejam.ytmusic import WebYtMusicClient
@@ -105,6 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.apps_dir,
         ):
             directory.mkdir(parents=True, exist_ok=True)
+        app.state.transfer_sender.resume()
         worker_task: asyncio.Task[None] | None = None
         matcher_task: asyncio.Task[None] | None = None
         scanner_task: asyncio.Task[None] | None = None
@@ -122,6 +125,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             party_task = asyncio.create_task(app.state.player.party.run())
             radio_task = asyncio.create_task(app.state.radio.run())
         yield
+        app.state.transfer_sender.stop()
         if scanner_task is not None:
             scanner_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -212,6 +216,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.musicbrainz = MusicBrainz()
     app.state.scanner = Scanner(settings, app.state.sessionmaker, app.state.events, app.state.worker)
     app.state.scheduler = Scheduler(app.state)
+    app.state.transfer_receiver = TransferReceiver(
+        settings, app.state.engine, app.state.sessionmaker, app.state.events, app.state.sound
+    )
+    app.state.transfer_sender = TransferSender(settings, app.state.engine, app.state.sessionmaker)
 
     install_error_handlers(app)
     app.add_middleware(BodyTimeoutMiddleware)

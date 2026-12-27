@@ -94,6 +94,7 @@ const baseHandlers = {
   "GET /api/invites": () => [],
   "GET /api/import/jobs": () => [],
   "GET /api/analyzers": () => ({ analyzers: [], progress: [] }),
+  "GET /api/admin/transfer": () => ({ incoming: null, outgoing: null }),
 };
 
 beforeEach(() => {

@@ -101,9 +101,7 @@ def test_failed_snapshot_keeps_the_last_one(
     engine = app_for(admin_client).state.engine
     latest = write_latest(engine, settings)
     before = latest.read_bytes()
-    monkeypatch.setattr(
-        backup_module, "_snapshot", lambda _engine, target: target.write_bytes(b"no database")
-    )
+    monkeypatch.setattr(backup_module, "snapshot", lambda _engine, target: target.write_bytes(b"no database"))
     with pytest.raises(sqlite3.DatabaseError):
         write_latest(engine, settings)
     assert latest.read_bytes() == before

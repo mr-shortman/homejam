@@ -195,6 +195,25 @@ folder and `.env` in their places, copy `backups/latest.db` to `homejam.db` (the
 from before), let everything belong to 1000:1000 and start the server. Two servers must not run with the same speakers at once, so
 start a trial without the network.
 
+## Merging two servers
+
+Takes over the library of another Homejam into one that is in use already: accounts, songs, playlists, liked songs and history. Both
+need a version that knows this, and the receiving one may not be older. The sending server has to reach the `PUBLIC_URL` of the
+receiving one, not the other way round, so a server at home behind a router or Tailscale can send to a public one.
+
+1. On the receiving server open **Settings → Admin → Library of another server → Take over a library** and copy the code. It is valid
+   for 24 hours. Whoever has it can send a library, but the merge begins only when an admin of the receiving server confirms it.
+2. On the sending server paste the code in the same place.
+3. The receiving server compares both libraries and shows what will happen: which account becomes which, how many songs are new, and
+   what to do with songs that are here with another source and with playlists of the same name. Check it, then start.
+
+Only files that are missing are copied. Both servers can be used meanwhile, a restart or a lost connection only delays it, and the library
+changes at the very end, all at once. Before that the database is saved as `data/backups/before-transfer.db`. The sending server is not
+changed. Repeat it later to bring over what was added there since: nothing appears twice.
+
+Not taken over: logins, API tokens, speakers, bridges, analyzers, `cookies.txt`, the list of imports, queues and radios. New accounts keep
+their password and are never admins.
+
 ## Moving to another server
 
 The short way for a small library is `backup now` and `restore`. With much music:

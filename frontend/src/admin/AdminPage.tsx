@@ -10,6 +10,7 @@ import { AnalyzersSection } from "./AnalyzersSection";
 import { CookiesSection } from "./CookiesSection";
 import { InvitesSection } from "./InvitesSection";
 import { StorageSection } from "./StorageSection";
+import { TransferSection } from "./TransferSection";
 import { UsersSection } from "./UsersSection";
 import { YtdlpSection } from "./YtdlpSection";
 import { SettingsLayout } from "../settings/SettingsLayout";
@@ -51,6 +52,7 @@ export function AdminPage() {
           <UsersSection />
           <InvitesSection />
           <StorageSection storage={stats.data.storage} tracks={stats.data.tracks} />
+          <TransferSection />
           <AnalyzersSection />
           <YtdlpSection stats={stats.data} />
           <CookiesSection cookies={stats.data.cookies} />

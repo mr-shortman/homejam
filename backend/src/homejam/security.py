@@ -291,6 +291,15 @@ def token_analyzer(request: Request, db: Session = Depends(get_db)) -> Analyzer:
     return analyzer
 
 
+def token_transfer(request: Request, db: Session = Depends(get_db)) -> None:
+    """The code of a transfer from another server; cookies are ignored. It stops working when the admin who
+    created it is no longer one."""
+    token = _bearer_token(request, "bt_")
+    admin_id = request.app.state.transfer_receiver.admin_of(token) if token is not None else None
+    if admin_id is None or db.scalar(select(User.role).where(User.id == admin_id)) != "admin":
+        raise AppError(401, "invalid_transfer_token", "Unknown code of a transfer")
+
+
 def token_user(request: Request, db: Session = Depends(get_db)) -> User:
     token = _bearer_token(request, "bs_")
     if token is None:

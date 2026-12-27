@@ -275,6 +275,7 @@ LOGIN_CHECKS = {
     security.token_user,
     security.token_bridge,
     security.token_analyzer,
+    security.token_transfer,
     guest_token,
 }
 

@@ -322,6 +322,10 @@ class LibrarySongs:
     def find(self, upload: Upload | Song) -> Track | None:
         if isinstance(upload, Upload) and upload.source_id in self._restore:
             return self._restore[upload.source_id]
+        return next(iter(self.matches(upload)), None)
+
+    def matches(self, upload: Upload | Song) -> list[Track]:
+        """The best one first."""
         title = _title_key(upload.title)
 
         def difference(track: Track) -> int:
@@ -339,7 +343,7 @@ class LibrarySongs:
                 if t.youtube_id != upload.source_id and difference(t) <= SAME_SONG_TOLERANCE_S:
                     found[t.id] = t
         # One without audio only counts when there is nothing better, and the user's own copy comes first.
-        return min(
+        return sorted(
             found.values(),
             key=lambda track: (
                 track.status == "failed",
@@ -348,7 +352,6 @@ class LibrarySongs:
                 difference(track),
                 track.id,
             ),
-            default=None,
         )
 
 
@@ -362,7 +365,7 @@ class UploadImport:
     waiting: int
 
 
-def _is_busy(db: Session, track: Track) -> bool:
+def is_busy(db: Session, track: Track) -> bool:
     """The track is being loaded, or another own file is about to replace its audio."""
     if track.status in ("downloading", "processing"):
         return True
@@ -494,7 +497,7 @@ def import_uploads(
                 track = _new_track(db, user, upload, private)
                 created.append(track)
                 songs.add(track)
-            elif (upload.id not in replace and track.status != "failed") or _is_busy(db, track):
+            elif (upload.id not in replace and track.status != "failed") or is_busy(db, track):
                 continue
             else:
                 detach_items(db, track)
