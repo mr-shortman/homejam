@@ -60,6 +60,11 @@ def absolute(settings: Settings, rel_path: str) -> Path:
     return target
 
 
+def free_space(settings: Settings) -> int:
+    """Bytes that new files may take."""
+    return max(0, shutil.disk_usage(settings.data_dir).free - settings.min_free_space_mb * 1024**2)
+
+
 def has_space(settings: Settings, incoming: int = 0) -> bool:
     return shutil.disk_usage(settings.data_dir).free >= settings.min_free_space_mb * 1024**2 + incoming
 

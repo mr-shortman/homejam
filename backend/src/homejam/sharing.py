@@ -18,7 +18,8 @@ from homejam.models import (
     User,
 )
 
-_AUDIO_FIELDS = (
+# What a track knows about its audio.
+AUDIO_FIELDS = (
     "status",
     "error_code",
     "error",
@@ -98,7 +99,7 @@ def _move(db: Session, settings: Settings, track: Track, private_to: int | None)
         return track
     if twin.status != "ready" and track.status == "ready":
         _require_idle(db, twin)
-        for name in _AUDIO_FIELDS:
+        for name in AUDIO_FIELDS:
             setattr(twin, name, getattr(track, name))
     elif twin.source_audio is None and track.source_audio is not None:
         # Both have the same source, but only the import of `track` kept and measured the original.

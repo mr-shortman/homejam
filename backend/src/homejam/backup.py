@@ -36,7 +36,7 @@ def run_backup(engine: Engine, settings: Settings, today: date) -> Path | None:
     if target.exists():
         logger.info("Backup for %s already exists, skipping", today.isoformat())
         return None
-    _snapshot(engine, target)
+    snapshot(engine, target)
     deleted = prune_backups(backups_dir)
     logger.info("Backup written to %s", target)
     if deleted:
@@ -52,7 +52,7 @@ def write_latest(engine: Engine, settings: Settings) -> Path:
     unfinished = target.with_suffix(".new")
     unfinished.unlink(missing_ok=True)
     try:
-        _snapshot(engine, unfinished)
+        snapshot(engine, unfinished)
         with closing(sqlite3.connect(unfinished)) as copy:
             result = copy.execute("PRAGMA integrity_check").fetchone()[0]
         if result != "ok":
@@ -63,7 +63,7 @@ def write_latest(engine: Engine, settings: Settings) -> Path:
     return target
 
 
-def _snapshot(engine: Engine, target: Path) -> None:
+def snapshot(engine: Engine, target: Path) -> None:
     quoted_path = str(target).replace("'", "''")
     with engine.begin() as conn:
         conn.execute(text(f"VACUUM INTO '{quoted_path}'"))

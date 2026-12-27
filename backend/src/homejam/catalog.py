@@ -165,6 +165,29 @@ def own_files(db: Session, settings: Settings, tracks: Sequence[Track]) -> list[
     return [paths.absolute(settings, file) for file in files]
 
 
+def unused_files(db: Session, settings: Settings, audio_ids: Collection[str]) -> list[Path]:
+    """The files of these sources that no track needs any more. For tracks that already have another source:
+    it reads the library once, also for thousands of them."""
+    needed: set[str] = set()
+    shown: set[str] = set()
+    for youtube_id, source_id, cover_id in db.execute(
+        select(Track.youtube_id, Track.source_id, Track.cover_id)
+    ):
+        needed.update((youtube_id, source_id or youtube_id))
+        if cover_id is not None:
+            shown.add(cover_id)
+    files: list[str] = []
+    for audio_id in set(audio_ids) - needed:
+        files += [
+            paths.audio_rel_path(audio_id),
+            paths.flac_rel_path(audio_id),
+            paths.original_rel_path(audio_id),
+        ]
+        if audio_id not in shown:
+            files += [paths.cover_rel_path(audio_id, size) for size in paths.COVER_SIZES]
+    return [paths.absolute(settings, file) for file in files]
+
+
 def delete_tracks(db: Session, settings: Settings, tracks: Sequence[Track]) -> None:
     """Delete tracks with their files, and the albums and artists that only they had."""
     for file in own_files(db, settings, tracks):

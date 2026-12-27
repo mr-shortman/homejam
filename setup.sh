@@ -1623,7 +1623,7 @@ backup_now() {
     umask 077
     $DOCKER run --rm --network none --user 0:0 --entrypoint tar \
       -v "$(absolute "$(data_folder)"):/homejam/data:ro" -v "$PWD/.env:/homejam/.env:ro" "$(image)" \
-      -C /homejam --exclude='data/tmp' --exclude='data/homejam.db*' --exclude='data/backups/homejam-*.db' -cf - .env data >"$file.part"
+      -C /homejam --exclude='data/tmp' --exclude='data/transfer' --exclude='data/homejam.db*' --exclude='data/backups/homejam-*.db' -cf - .env data >"$file.part"
   )
   mv "$file.part" "$file"
   ok "$file" "$file"

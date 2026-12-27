@@ -135,6 +135,23 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **The decision about a known song comes before the reading.** When the library has another song in its place by the time the upload arrives, it waits
   under "Own music" instead of replacing something nobody was asked about.
 
+### Merging two servers
+
+`transfer.py` compares and merges, `transfer_receiver.py` and `transfer_sender.py` are the two sides.
+
+- **The sending server always calls,** because the old one often stands at home and the new one on the internet. It has no plan of its own:
+  it asks how far the other one is and does the next step, so both can restart at any time.
+- **The snapshot is a copy of the database** without logins, tokens and devices, but with the hashes of the passwords, therefore only over HTTPS.
+  An older one goes through the migrations, a newer one is refused. Paths are never taken from it, only ids that were checked, and
+  the receiver takes only files it asked for.
+- **Nothing is matched by row ids.** Songs are the same by their audio id, else by title, artist and length like own files, each one only once.
+  Playlists are the same by the moment they were created, else by owner and name. That is what makes a second transfer bring only what is new.
+- **The library is compared again under the write lock.** Songs may come and go during hours of copying. When a file is missing then,
+  copying goes on.
+- **What is here wins:** titles, covers, playlists and settings stay. Only the audio of a shared song may be replaced, by a lossless one.
+- **Nothing private gets out:** a private song never changes a shared one, a private playlist never joins one that others see, and the
+  preview only counts private songs and playlists, because an admin reads it.
+
 ### Setup
 
 `setup.sh` is for people who do not want to know Compose, and has no state of its own: it only writes `.env`.

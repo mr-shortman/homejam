@@ -20,5 +20,5 @@ for file in .env compose*.yaml; do
   [[ -f $file ]] && config+=("$PWD/$file")
 done
 restic backup --tag homejam --exclude-caches \
-  --exclude "$data/tmp" --exclude "$data/homejam.db*" --exclude "$data/backups/homejam-*.db" \
+  --exclude "$data/tmp" --exclude "$data/transfer" --exclude "$data/homejam.db*" --exclude "$data/backups/homejam-*.db" \
   "$data" "${config[@]}"

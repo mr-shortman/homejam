@@ -660,6 +660,81 @@ export interface Analyzers {
   progress: Array<{ kind: "sound" | "words"; done: number; failed: number; total: number }>;
 }
 
+/** Taking over the library of another server (`transfer.py`). */
+export interface TransferChoices {
+  /** Account there -> account here. */
+  users: Record<number, number | "new" | "skip">;
+  same_song: "better" | "here" | "both";
+  same_playlist: "merge" | "both";
+}
+
+export interface TransferResult {
+  songs: number;
+  replaced: number;
+  playlists: number;
+  playlist_songs: number;
+  likes: number;
+  plays: number;
+  accounts: string[];
+  without_audio: number;
+}
+
+export interface TransferPreview {
+  accounts: Array<{
+    id: number;
+    username: string;
+    choice: number | "new" | "skip";
+    new_name: string | null;
+    songs: number;
+    playlists: number;
+    likes: number;
+    plays: number;
+  }>;
+  songs: {
+    new: number;
+    new_private: number;
+    same: number;
+    kept: number;
+    replaced: number;
+    without_audio: number;
+    left_out: number;
+  };
+  playlists: { new: number; merged: number; left_out: number };
+  examples: Array<{ title: string; artist: string; replaced: boolean; there: string | null; here: string | null }>;
+  copy_files: number;
+  copy_bytes: number;
+}
+
+interface TransferProgress {
+  done_files: number;
+  total_files: number;
+  done_bytes: number;
+  total_bytes: number;
+  result: TransferResult | null;
+  error_code: string | null;
+}
+
+export interface IncomingTransfer extends TransferProgress {
+  status: "waiting" | "review" | "copying" | "merging" | "done" | "failed";
+  source_url: string | null;
+  expired: boolean;
+  choices: TransferChoices;
+  preview: TransferPreview | null;
+  users: UserRef[];
+  free_bytes: number;
+}
+
+export interface OutgoingTransfer extends TransferProgress {
+  status: "connecting" | "preparing" | "review" | "copying" | "merging" | "done" | "failed";
+  url: string;
+  offline: boolean;
+}
+
+export interface Transfers {
+  incoming: IncomingTransfer | null;
+  outgoing: OutgoingTransfer | null;
+}
+
 export interface SoundSearchResult {
   /** not_analyzed: no song was analyzed yet; not_ready: the part for search texts is missing; off: switched off. */
   status: "ready" | "not_analyzed" | "not_ready" | "off";
