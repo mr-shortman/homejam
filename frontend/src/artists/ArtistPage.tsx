@@ -20,6 +20,7 @@ import { Menu, type MenuItem } from "../ui/Menu";
 import { Row, rowCardClass } from "../ui/Row";
 import { Spinner } from "../ui/Spinner";
 import { TrackTable } from "../tracks/TrackTable";
+import { LikeArtistButton } from "./LikeArtistButton";
 import { MergeArtistDialog } from "./MergeArtistDialog";
 import { RenameArtistDialog } from "./RenameArtistDialog";
 
@@ -161,6 +162,7 @@ export function ArtistPage() {
         actions={
           <>
             <PlayActions tracks={tracks} context={{ type: "artist", id: artistId }} />
+            <LikeArtistButton artist={detail} />
             <Link to={searchPath(detail.name)} className="chip">
               <Search size={18} aria-hidden="true" />
               {t("findMore")}

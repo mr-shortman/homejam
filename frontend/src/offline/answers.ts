@@ -129,6 +129,7 @@ export class DownloadedLibrary {
       id,
       name: tracks[0]?.artist.name ?? "",
       track_count: tracks.length,
+      favorite: false,
     }));
   }
 
@@ -142,6 +143,7 @@ export class DownloadedLibrary {
       id,
       name,
       track_count: tracks.length,
+      favorite: false,
       albums: own,
       appears_on: albums.filter((album) => album.artist.id !== id && album.tracks.some((track) => track.artist.id === id)),
       tracks,
@@ -199,6 +201,8 @@ export class DownloadedLibrary {
       recent: last?.recent?.filter(opens) ?? [],
       recent_artists: last?.recent_artists?.filter((artist) => artists.has(artist.id)) ?? [],
       recently_added: added.slice(0, HOME_LIMIT),
+      // They open pages of YouTube Music.
+      new_releases: [],
       playlists: this.playlists,
       rediscover: only(last?.rediscover),
       similar: (last?.similar ?? [])

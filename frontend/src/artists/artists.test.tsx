@@ -48,7 +48,7 @@ function album(id: number, overrides: Partial<Album> = {}): Album {
 }
 
 function artist(id: number, name: string, trackCount: number): Artist {
-  return { id, name, track_count: trackCount };
+  return { id, name, track_count: trackCount, favorite: false };
 }
 
 function artistDetail(id: number, name: string, overrides: Partial<ArtistDetail> = {}): ArtistDetail {
@@ -148,6 +148,27 @@ describe("ArtistPage", () => {
       "One song2024",
       "MixtapeBeta · 2010",
     ]);
+  });
+
+  it("likes an artist and takes it back", async () => {
+    let favorite = false;
+    const set = (value: boolean) => () => {
+      favorite = value;
+      return new Response(null, { status: 204 });
+    };
+    mockFetch({
+      "GET /api/artists/1": () => artistDetail(1, "Adele", { favorite }),
+      "PUT /api/artists/1/favorite": set(true),
+      "DELETE /api/artists/1/favorite": set(false),
+    });
+    renderWithProviders(<ArtistPage />, { route: "/artists/1", path: "/artists/:id" });
+    fireEvent.click(await screen.findByRole("button", { name: "Like artist" }));
+    const heart = await screen.findByRole<HTMLButtonElement>("button", { name: "Unlike artist" });
+    await waitFor(() => expect(heart.disabled).toBe(false));
+    expect(favorite).toBe(true);
+    fireEvent.click(heart);
+    await screen.findByRole("button", { name: "Like artist" });
+    await waitFor(() => expect(favorite).toBe(false));
   });
 
   it("hides the rows without releases", async () => {

@@ -62,6 +62,29 @@ it("makes an album a favorite and takes it back", async () => {
   await waitFor(() => expect(favorite).toBe(false));
 });
 
+it("adds all songs to a playlist with one request", async () => {
+  const songs = [{ id: 11 }, { id: 12 }].map((song) => ({ ...song, title: "x", artist: album.artist, album: null, added_at: "2026-01-01T00:00:00Z" }));
+  let body: unknown;
+  mockFetch({
+    "GET /api/albums/4": () => ({ ...album, tracks: songs }),
+    "GET /api/playlists": () => [
+      { id: 7, name: "Road trip", can_add: true, track_count: 3 },
+      { id: 8, name: "Not mine", can_add: false, track_count: 3 },
+    ],
+    "POST /api/playlists/7/tracks": (init) => {
+      body = JSON.parse(String(init?.body));
+      return { added: 1, skipped: 1 };
+    },
+  });
+  renderPage();
+  fireEvent.click(await screen.findByRole("button", { name: "Add to playlist" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Road trip/ }));
+  await screen.findByText("1 tracks added to “Road trip”, 1 were already there");
+  expect(body).toEqual({ track_ids: [11, 12] });
+  expect(screen.queryByRole("button", { name: /Not mine/ })).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 it("takes the star back when the server refuses it", async () => {
   mockFetch({ "GET /api/albums/4": () => album });
   renderPage();

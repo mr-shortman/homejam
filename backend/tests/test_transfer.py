@@ -23,6 +23,7 @@ from homejam.models import (
     Album,
     AlbumFavorite,
     ApiToken,
+    ArtistFavorite,
     Base,
     Fingerprint,
     Like,
@@ -250,6 +251,7 @@ def test_library_moves_into_one_that_is_in_use(old: Server, new: Server) -> None
             context_id=list_old,
         ),
         AlbumFavorite(user_id=1, album_id=2, created_at=LONG_AGO),
+        ArtistFavorite(user_id=1, artist_id=1, created_at=LONG_AGO, imported={"MPREb_1": 9}),
         TrackDescription(track_id=only_old, text="Loud"),
         Fingerprint(audio_id="onlyold0000", model=MODELS[0].key, vector=b"1234", created_at=LONG_AGO),
         SpotifyTrackMatch(spotify_track_id="s1", youtube_id="onlyold0000", updated_at=LONG_AGO),
@@ -302,6 +304,8 @@ def test_library_moves_into_one_that_is_in_use(old: Server, new: Server) -> None
         favorite = db.scalars(select(AlbumFavorite)).one()
         album = db.get(Album, favorite.album_id)
         assert album is not None and album.artist.name == "Band"
+        liked = db.scalars(select(ArtistFavorite)).one()
+        assert (liked.created_at, liked.imported) == (LONG_AGO, {"MPREb_1": 9})
         assert db.scalars(select(TrackDescription)).one().track_id == track.id
         assert db.scalars(select(Fingerprint)).one().vector == b"1234"
         assert db.scalars(select(SpotifyTrackMatch)).one().youtube_id == "onlyold0000"

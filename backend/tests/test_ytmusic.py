@@ -4,6 +4,7 @@ shortened copies of real responses; nothing touches the network."""
 import json
 import urllib.error
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -265,6 +266,20 @@ def test_artist_follows_all_pages_with_the_visitor_id() -> None:
     _, body, headers = api.requests[1]
     assert body["context"]["client"]["visitorData"] == "visitor-1"
     assert headers["X-Goog-Visitor-Id"] == "visitor-1"
+
+
+@pytest.mark.parametrize(
+    ("page", "expected"),
+    [
+        ({"publishDate": "2026-10-15T21:00:33-07:00"}, datetime(2026, 10, 16, 4, 0, 33)),
+        ({"publishDate": "soon"}, None),
+        ({}, None),
+    ],
+)
+def test_the_date_of_a_song_is_in_utc(page: dict[str, Any], expected: datetime | None) -> None:
+    api = FakeApi(lambda endpoint, body: {"microformat": {"microformatDataRenderer": page}})
+    assert client_for(api).published_at("dQw4w9WgXcQ") == expected
+    assert api.requests[0][0] == "player"
 
 
 def test_unknown_ids_are_not_found() -> None:

@@ -2,9 +2,9 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Path, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import Subquery, desc, func, nulls_last, select
+from sqlalchemy import Subquery, desc, func, nulls_last, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from homejam import catalog
@@ -12,7 +12,8 @@ from homejam.artist_duplicates import find_duplicates, mark_distinct
 from homejam.db import get_db
 from homejam.errors import AppError
 from homejam.events import EventBus, publish_changed, track_event
-from homejam.models import Album, Artist, Track, User
+from homejam.models import Album, Artist, ArtistFavorite, Track, User, utcnow
+from homejam.releases import ReleaseWatch
 from homejam.schemas import (
     AlbumOut,
     ApiModel,
@@ -58,7 +59,10 @@ class ArtistPairOut(ApiModel):
 
 def _visible_artist(db: Session, artist_id: int, user: User) -> Artist:
     artist = db.get(Artist, artist_id)
-    if artist is None or not is_artist_visible(db, artist_id, user.id):
+    # A liked artist stays when the last song is gone.
+    if artist is None or not (
+        is_artist_visible(db, artist_id, user.id) or db.get(ArtistFavorite, (user.id, artist_id)) is not None
+    ):
         raise AppError(404, "artist_not_found", "Artist not found")
     return artist
 
@@ -79,9 +83,16 @@ def list_artists(
     user: User = Depends(current_user),
 ) -> list[ArtistOut]:
     counts = _track_counts(user)
-    statement = select(Artist).join(counts, Artist.id == counts.c.artist_id)
+    liked = select(ArtistFavorite.artist_id).where(ArtistFavorite.user_id == user.id)
+    statement = (
+        select(Artist)
+        .outerjoin(counts, Artist.id == counts.c.artist_id)
+        .where(or_(counts.c.artist_id.is_not(None), Artist.id.in_(liked)))
+    )
     if sort == "track_count":
-        statement = statement.order_by(desc(counts.c.track_count), Artist.name.collate("NOCASE"), Artist.id)
+        statement = statement.order_by(
+            nulls_last(desc(counts.c.track_count)), Artist.name.collate("NOCASE"), Artist.id
+        )
     else:
         statement = statement.order_by(Artist.name.collate("NOCASE"), Artist.id)
     artists = list(db.scalars(statement))
@@ -221,3 +232,36 @@ def mark_artists_distinct(
     mark_distinct(db, artist.id, other.id)
     db.commit()
     publish_changed(request, "library")
+
+
+@router.put("/{artist_id}/favorite", status_code=204)
+def add_favorite(
+    request: Request,
+    background: BackgroundTasks,
+    artist_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    """Idempotent. New releases of the artist are looked up at once, then once a day."""
+    _visible_artist(db, artist_id, user)
+    if db.get(ArtistFavorite, (user.id, artist_id)) is None:
+        db.add(ArtistFavorite(user_id=user.id, artist_id=artist_id, created_at=utcnow()))
+        db.commit()
+        publish_changed(request, "library", user.id)
+        watch: ReleaseWatch = request.app.state.release_watch
+        background.add_task(watch.check, utcnow(), artist_id)
+
+
+@router.delete("/{artist_id}/favorite", status_code=204)
+def remove_favorite(
+    request: Request,
+    artist_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> None:
+    """Idempotent."""
+    favorite = db.get(ArtistFavorite, (user.id, artist_id))
+    if favorite is not None:
+        db.delete(favorite)
+        db.commit()
+        publish_changed(request, "library", user.id)

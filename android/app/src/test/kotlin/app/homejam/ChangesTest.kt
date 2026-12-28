@@ -121,6 +121,19 @@ class ChangeOutboxTest {
     }
 
     @Test
+    fun `an album is added with one request, behind what waits`() = runBlocking {
+        online = false
+        val outbox = outbox()
+        val made = outbox.create("Mix", "", "private")
+        online = true
+        answers["POST /api/playlists"] = { """{"id":77,"name":"Mix","owner":{"id":1,"username":"ann"}}""" }
+        answers["POST /api/playlists/77/tracks"] = { """{"added":2,"skipped":1}""" }
+        assertEquals(2, outbox.addAll(made.id, listOf(track(3), track(1), track(2))).added)
+        assertEquals(listOf("POST /api/playlists", "POST /api/playlists/77/tracks"), requests())
+        assertEquals("[3,1,2]", (sent.last().second!!["track_ids"] as JsonArray).toString())
+    }
+
+    @Test
     fun `a new playlist gets its id later`() = runBlocking {
         online = false
         val outbox = outbox()

@@ -21,6 +21,7 @@ EMPTY_ROWS: dict[str, Any] = {
     "recent": [],
     "recent_artists": [],
     "recently_added": [],
+    "new_releases": [],
     "playlists": [],
     "rediscover": [],
     "similar": [],

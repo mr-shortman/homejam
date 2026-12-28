@@ -109,6 +109,18 @@ struct ChangeOutboxTests {
         #expect(device.stored.isEmpty)
     }
 
+    @Test func anAlbumIsAddedWithOneRequestBehindWhatWaits() async throws {
+        device.online = false
+        let outbox = outbox()
+        let made = try await outbox.create(name: "Mix")
+        device.online = true
+        server.answers["POST /api/playlists"] = .success(try detail(77, []))
+        server.answers["POST /api/playlists/77/tracks"] = .success(#"{"added":2,"skipped":1}"#)
+        #expect(try await outbox.add([track(3), track(1), track(2)], to: made.id))
+        #expect(server.requests == ["POST /api/playlists", "POST /api/playlists/77/tracks"])
+        #expect(server.sent.last?.body?["track_ids"] == .array([3, 1, 2].map(JSONValue.int)))
+    }
+
     @Test func aNewPlaylistGetsItsIdLater() async throws {
         device.online = false
         let outbox = outbox()

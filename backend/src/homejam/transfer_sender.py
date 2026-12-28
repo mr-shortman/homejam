@@ -62,6 +62,7 @@ _TABLES = frozenset(
         "playlist_follows",
         "likes",
         "album_favorites",
+        "artist_favorites",
         "play_history",
         "radio_feedback",
         "track_descriptions",

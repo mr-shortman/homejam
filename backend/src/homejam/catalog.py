@@ -17,7 +17,7 @@ from homejam import paths
 from homejam.config import Settings
 from homejam.fuzzy import FuzzyQuery, closest, levenshtein, normalize_name
 from homejam.metadata import split_guests
-from homejam.models import Album, AlbumFavorite, Artist, Track
+from homejam.models import Album, AlbumFavorite, Artist, ArtistFavorite, Track
 from homejam.visibility import ID_CHUNK, in_library
 
 
@@ -110,7 +110,8 @@ def delete_fingerprints(db: Session) -> None:
 
 
 def delete_orphans(db: Session) -> None:
-    """Delete albums without tracks, then artists without tracks and without albums, and fingerprints."""
+    """Delete albums without tracks, then artists without tracks and without albums, and fingerprints.
+    Artists that somebody likes stay: their next release may be the first thing the library gets of them."""
     delete_fingerprints(db)
     db.execute(
         sqlalchemy.text(
@@ -120,7 +121,8 @@ def delete_orphans(db: Session) -> None:
     db.execute(
         sqlalchemy.text(
             "DELETE FROM artists WHERE id NOT IN (SELECT artist_id FROM tracks) "
-            "AND id NOT IN (SELECT artist_id FROM albums)"
+            "AND id NOT IN (SELECT artist_id FROM albums) "
+            "AND id NOT IN (SELECT artist_id FROM artist_favorites)"
         )
     )
 
@@ -236,6 +238,16 @@ def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:
     for track in tracks:
         track.artist_id = target.id
         track.artist = target
+    db.execute(
+        insert(ArtistFavorite)
+        .prefix_with("OR IGNORE")
+        .from_select(
+            ["user_id", "artist_id", "created_at", "imported"],
+            select(
+                ArtistFavorite.user_id, literal(target.id), ArtistFavorite.created_at, ArtistFavorite.imported
+            ).where(ArtistFavorite.artist_id == source.id),
+        )
+    )
     db.flush()
     db.delete(source)
     db.flush()

@@ -19,6 +19,8 @@ const messages = defineMessages({
     empty: "No artists yet.",
     noDownloads: "No downloaded artists.",
     noMatches: "No matches.",
+    liked: "Liked artists",
+    others: "All other artists",
   },
   de: {
     name: "Name",
@@ -27,12 +29,41 @@ const messages = defineMessages({
     empty: "Noch keine Künstler.",
     noDownloads: "Keine heruntergeladenen Künstler.",
     noMatches: "Keine Treffer.",
+    liked: "Gelikte Künstler",
+    others: "Alle anderen Künstler",
   },
 });
 
 type ArtistSort = "name" | "track_count";
 
-/** Library "Artists" tab: the artists with their track counts, filtered and sorted client-side. */
+function ArtistList({ artists }: { artists: Artist[] }) {
+  const t = useT(messages);
+  return (
+    <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
+      {artists.map((artist) => (
+        <li key={artist.id}>
+          <Link
+            to={`/artists/${artist.id}`}
+            className="flex min-h-15 items-center gap-3 rounded-2xl px-2 hover:bg-surface-raised"
+          >
+            <span
+              aria-hidden="true"
+              className="hero flex size-11 shrink-0 items-center justify-center rounded-full font-semibold uppercase"
+            >
+              {artist.name.slice(0, 1)}
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate font-semibold">{artist.name}</span>
+              <span className="block text-sm text-text-muted">{t("tracks", { count: artist.track_count })}</span>
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Library "Artists" tab: the liked ones first, then all others, with their track counts, filtered and sorted client-side. */
 export function ArtistsTab() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
@@ -56,6 +87,8 @@ export function ArtistsTab() {
     }
     return sorted;
   }, [query.data, filter, sort]);
+  const liked = artists.filter((artist) => artist.favorite);
+  const others = artists.filter((artist) => !artist.favorite);
 
   return (
     <div className="space-y-4">
@@ -77,28 +110,14 @@ export function ArtistsTab() {
       {query.data && artists.length === 0 && (
         <p className="text-text-muted">{t(filter !== "" ? "noMatches" : online ? "empty" : "noDownloads")}</p>
       )}
-      {artists.length > 0 && (
-        <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
-          {artists.map((artist) => (
-            <li key={artist.id}>
-              <Link
-                to={`/artists/${artist.id}`}
-                className="flex min-h-15 items-center gap-3 rounded-2xl px-2 hover:bg-surface-raised"
-              >
-                <span
-                  aria-hidden="true"
-                  className="hero flex size-11 shrink-0 items-center justify-center rounded-full font-semibold uppercase"
-                >
-                  {artist.name.slice(0, 1)}
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold">{artist.name}</span>
-                  <span className="block text-sm text-text-muted">{t("tracks", { count: artist.track_count })}</span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+      {[liked, others].map(
+        (list, index) =>
+          list.length > 0 && (
+            <section key={index} aria-label={t(index === 0 ? "liked" : "others")}>
+              {liked.length > 0 && <h2 className="mb-3">{t(index === 0 ? "liked" : "others")}</h2>}
+              <ArtistList artists={list} />
+            </section>
+          ),
       )}
     </div>
   );

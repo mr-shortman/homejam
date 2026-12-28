@@ -2,8 +2,8 @@
 
 Each tick checks for a daily SQLite backup and, when enabled, a daily yt-dlp upgrade. It deletes expired
 sessions, old invites, devices, unused outputs, files that nobody imported and songs of the radio that
-nobody kept. Finished imports go to the archive. `run()` ticks at startup and then every hour. Exceptions
-are logged and the loop continues.
+nobody kept. Finished imports go to the archive. New releases of liked artists are looked up once a day.
+`run()` ticks at startup and then every hour. Exceptions are logged and the loop continues.
 `lifespan` starts the scheduler when `settings.run_background_tasks` is on."""
 
 import asyncio
@@ -21,6 +21,7 @@ from homejam.jobs import archive_settled
 from homejam.models import Invite, UserSession, get_server_state, set_server_state, utcnow
 from homejam.player import PlayerHub
 from homejam.radio import RadioHub
+from homejam.releases import ReleaseWatch
 from homejam.security import SESSION_LIFETIME
 from homejam.uploads import clean_up
 from homejam.ytdlp_admin import RestartController, UpgradeResult, upgrade_ytdlp
@@ -53,13 +54,14 @@ class Scheduler:
         self._player: PlayerHub = app_state.player
         self._events: EventBus = app_state.events
         self._radio: RadioHub = app_state.radio
+        self._releases: ReleaseWatch = app_state.release_watch
         self._restart: RestartController = app_state.restart
         self.upgrader: Callable[[], UpgradeResult] = upgrade_ytdlp
         self.now: Callable[[], datetime] = utcnow
 
     async def tick(self, now: datetime) -> None:
-        """One tick: backup and yt-dlp check when due, then outdated rows are deleted and covers without
-        a color are measured."""
+        """One tick: backup and yt-dlp check when due, then outdated rows are deleted, covers without
+        a color are measured, and artists are asked for new releases."""
         await self._maybe_backup(now)
         if self._settings.ytdlp_updates:
             await self._maybe_check_ytdlp(now)
@@ -67,6 +69,7 @@ class Scheduler:
         await asyncio.to_thread(self._radio.clean_up)
         if await asyncio.to_thread(fill_missing_colors, self._sessionmaker, self._settings):
             self._events.publish(changed("library"))
+        await asyncio.to_thread(self._releases.check, now)
 
     async def run(self) -> None:
         """Tick at startup, then every hour until cancelled; a failing tick is logged and the loop

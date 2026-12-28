@@ -11,7 +11,7 @@ Self-hosted music streaming for a household or circle of friends, in the style o
 - **Listen everywhere:** browser, desktop (Linux, Windows), Android and iPhone, also offline. Lossless where the source is.
 - **Play together:** every device controls every other one, speakers at home (Chromecast, Sonos, DLNA, Snapcast), and parties where guests add
   songs without an account.
-- **Discover:** radios from a song, and a search by sound like "driving alone at night in the rain".
+- **Discover:** radios from a song, new releases of the artists you like, and a search by sound like "driving alone at night in the rain".
 - **Private when you want it:** private songs are visible only to their owner.
 
 > Private use in a closed circle only. Downloading from YouTube violates YouTube's terms of service.

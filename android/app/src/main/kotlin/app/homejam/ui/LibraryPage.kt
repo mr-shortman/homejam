@@ -144,7 +144,13 @@ fun PlaylistRow(list: Playlist, modifier: Modifier = Modifier) {
 private fun Artists(chips: LazyListScope.() -> Unit) = Loaded<List<Artist>>("/api/artists?sort=name", "library") { artists ->
     TabPage(text(R.string.tab_library)) {
         chips()
-        items(artists, Artist::id) { ArtistRow(it) }
+        val (liked, others) = artists.partition(Artist::favorite)
+        if (liked.isNotEmpty()) {
+            item("liked-artists") { PartTitle(text(R.string.liked_artists)) }
+            items(liked, Artist::id) { ArtistRow(it) }
+            item("all") { PartTitle(text(R.string.all_artists)) }
+        }
+        items(others, Artist::id) { ArtistRow(it) }
     }
 }
 

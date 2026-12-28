@@ -93,6 +93,15 @@ public final class ChangeOutbox {
         return answer.flatMap { try? Json.decode(AddedTracks.self, from: $0) }?.added != 0
     }
 
+    /// In one request, so that all get the same date and sorting by it keeps their order. Needs the server; what waits goes
+    /// first, because the playlist may be part of it. False when the playlist already had all of them.
+    public func add(_ tracks: [Track], to playlist: Int) async throws -> Bool {
+        await sendWaiting()
+        let ids = JSONValue.object(["track_ids": .array(tracks.map { .int($0.id) })])
+        let answer = try await transport.send("POST", "/api/playlists/\(real(playlist))/tracks", body: ids.data())
+        return try Json.decode(AddedTracks.self, from: answer).added > 0
+    }
+
     public func remove(_ track: Int, from playlist: Int) async throws {
         try await submit(.change("remove", playlist: real(playlist), ["track_id": .int(track)]))
     }

@@ -136,7 +136,7 @@ data class CoverChoice(val coverId: String, val kind: String, val title: String)
 data class FoundCover(val url: String, val kind: String, val title: String, val artist: String = "", val year: Int? = null)
 
 @Serializable
-data class Artist(val id: Long, val name: String, val trackCount: Int = 0)
+data class Artist(val id: Long, val name: String, val trackCount: Int = 0, val favorite: Boolean = false)
 
 @Serializable
 data class ArtistDetail(
@@ -146,6 +146,8 @@ data class ArtistDetail(
     val albums: List<Album> = emptyList(),
     val appearsOn: List<Album> = emptyList(),
     val tracks: List<Track> = emptyList(),
+    /** Its new releases are downloaded. Null: the server is too old for that. */
+    val favorite: Boolean? = null,
 )
 
 @Serializable
@@ -237,6 +239,9 @@ data class PlaylistDetail(
 data class TrackPlaylist(val playlistId: Long, val canRemove: Boolean = false)
 
 @Serializable
+data class AddedTracks(val added: Int = 0, val skipped: Int = 0)
+
+@Serializable
 data class PlaylistMerge(val playlist: Playlist, val added: Int = 0, val skipped: Int = 0)
 
 /** Something the user heard last, grouped by where it came from. The field with the name of the [type] is set; `liked` has none. */
@@ -263,11 +268,24 @@ data class RecentArtist(val id: Long, val name: String, val coverId: String? = n
 @Serializable
 data class SimilarRow(val seed: Track, val tracks: List<Track> = emptyList())
 
+/** What came out lately of an artist the user likes. */
+@Serializable
+data class NewRelease(
+    val browseId: String,
+    val title: String,
+    val artists: List<String> = emptyList(),
+    val kind: String = "album",
+    val thumbnailUrl: String? = null,
+    /** The album of the library with all of its songs. */
+    val albumId: Long? = null,
+)
+
 @Serializable
 data class HomeData(
     val recent: List<RecentItem> = emptyList(),
     val recentArtists: List<RecentArtist> = emptyList(),
     val recentlyAdded: List<Track> = emptyList(),
+    val newReleases: List<NewRelease> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val rediscover: List<Track> = emptyList(),
     val similar: List<SimilarRow> = emptyList(),
