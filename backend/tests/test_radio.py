@@ -1,7 +1,7 @@
 """The radio: `bob` listens, the admin must not notice anything."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import timedelta
 from typing import Any, cast
 
@@ -121,10 +121,15 @@ class Listener:
                 db.scalars(select(Track).where(Track.temporary_until.is_not(None)).order_by(Track.id))
             )
 
-    def loaded(self, status: str = "ready", error_code: str | None = None) -> None:
-        """The worker is done with everything that was loading."""
+    def loaded(
+        self, status: str = "ready", error_code: str | None = None, numbers: Iterable[int] | None = None
+    ) -> None:
+        """The worker is done with everything that was loading, or only with some suggestions."""
+        statement = select(Track).where(Track.status == "pending")
+        if numbers is not None:
+            statement = statement.where(Track.youtube_id.in_([vid(number) for number in numbers]))
         with db_session(self.client) as db:
-            for track in db.scalars(select(Track).where(Track.status == "pending")):
+            for track in db.scalars(statement):
                 track.status, track.error_code, track.duration_s = status, error_code, 200
             db.commit()
         self.hub.tick()
@@ -169,28 +174,31 @@ def test_the_songs_follow_as_soon_as_they_are_loaded(bob: Listener) -> None:
 
     bob.hub.tick()
     assert bob.music.seeds == [SEED_ID]
-    assert bob.states("loading") == ["Tune 1", "Tune 2", "Tune 3"]
+    # All of them at once.
+    assert bob.states("loading") == [f"Tune {number}" for number in range(1, 26)]
     assert len(bob.view["entries"]) == 25
     assert bob.queue() == ["Seed"]
 
     drain(bob.page.events)
-    bob.loaded()
+    bob.loaded(numbers=range(1, 11))
+    # Only a few stand in the queue, so that skipping still changes what comes later.
     assert bob.queue() == ["Seed", "Tune 1", "Tune 2", "Tune 3"]
+    assert len(bob.states("ready")) == 10
     # What comes from the server is not queued by the user.
     assert bob.http.get("/api/player/queue").json()["queued"] == []
     assert {event.type for event in drain(bob.page.events)} == {"changed", "player"}
     session = bob.page.session()
     assert (session["index"], session["is_playing"], session["track_id"]) == (0, True, bob.seed)
-    # Enough for now.
-    bob.hub.tick()
-    assert bob.states("loading") == []
 
+    bob.loaded()
     bob.next()
     bob.hub.tick()
-    assert bob.states("loading") == ["Tune 4"]
+    assert bob.queue()[-1] == "Tune 4"
+    assert bob.states("loading") == []
 
 
 def test_the_worker_loads_the_songs(bob: Listener) -> None:
+    bob.music.pages = [[suggestion(number) for number in range(1, 4)]]
     for number in range(1, 4):
         bob.downloader.videos[vid(number)] = fake_video(vid(number), title=f"Raw {number}")
     bob.start()
@@ -214,7 +222,7 @@ def test_songs_of_the_library_fill_the_time(bob: Listener) -> None:
     bob.start()
     bob.hub.tick()
     assert bob.queue() == ["Seed", "Tune 9"]
-    assert len(bob.states("loading")) == 3
+    assert len(bob.states("loading")) == 24
     [entry] = [entry for entry in bob.view["entries"] if not entry["new"]]
     assert (entry["track"]["id"], entry["track"]["temporary"]) == (known, False)
 
@@ -222,10 +230,11 @@ def test_songs_of_the_library_fill_the_time(bob: Listener) -> None:
 def test_a_failed_song_is_replaced_by_the_next_one(bob: Listener) -> None:
     bob.start()
     bob.hub.tick()
-    bob.loaded("failed", "video_unavailable")
-    assert bob.states("loading") == ["Tune 4", "Tune 5", "Tune 6"]
+    bob.loaded("failed", "video_unavailable", range(1, 4))
     assert "Tune 1" not in [entry["title"] for entry in bob.view["entries"]]
-    assert len(bob.temporary()) == 3
+    assert len(bob.temporary()) == 22
+    bob.loaded()
+    assert bob.queue() == ["Seed", "Tune 4", "Tune 5", "Tune 6"]
 
 
 def test_a_silent_radio_goes_on_when_a_song_arrives(bob: Listener) -> None:
@@ -237,21 +246,33 @@ def test_a_silent_radio_goes_on_when_a_song_arrives(bob: Listener) -> None:
     assert (session["index"], session["is_playing"]) == (1, True)
 
 
-def test_nothing_is_loaded_for_somebody_who_stopped(bob: Listener) -> None:
+def test_the_songs_are_loaded_for_somebody_who_stopped(bob: Listener) -> None:
     bob.start()
     assert bob.page.patch(is_playing=False).status_code == 200
     bob.hub.tick()
-    assert (bob.states("loading"), len(bob.states("waiting"))) == ([], 25)
-    bob.loaded()
+    assert len(bob.states("loading")) == 25
+    bob.loaded(numbers=[1])
     assert bob.page.session()["is_playing"] is False
-    assert bob.page.patch(is_playing=True).status_code == 200
-    bob.hub.tick()
-    assert len(bob.states("loading")) == 3
     # Another playlist: what is loaded does not land in its queue.
     bob.page.play([bob.seed])
     bob.loaded()
     assert bob.queue() == ["Seed"]
+    assert len(bob.states("ready")) == 25
+    # But nobody looks for more.
+    bob.hub.tick()
+    assert len(bob.view["entries"]) == 25
+
+
+def test_a_full_disk_is_not_the_fault_of_the_songs(bob: Listener) -> None:
+    bob.start()
+    bob.hub.tick()
+    bob.loaded("failed", "storage_full")
+    assert (bob.view["notice"], len(bob.states("waiting"))) == (None, 25)
+    bob.hub.tick()
     assert bob.states("loading") == []
+    bob.player.clock.now += PAUSE_S
+    bob.hub.tick()
+    assert len(bob.states("loading")) == 25
 
 
 def test_the_radio_asks_for_more_before_it_ends(bob: Listener) -> None:
@@ -316,9 +337,9 @@ def test_a_new_radio_stands_next_to_the_old_one(bob: Listener) -> None:
     other = bob.song("otherseed01", "Other", "Other Artist")
     bob.start()
     bob.hub.tick()
-    assert len(bob.temporary()) == 3
+    assert len(bob.temporary()) == 25
     bob.start(other)
-    # Nobody waits for the songs of the old one any more.
+    # The songs of the new one go first.
     assert bob.temporary() == []
     bob.hub.tick()
     assert (bob.view["title"], bob.music.seeds) == ("Other", [SEED_ID, "otherseed01"])
@@ -337,11 +358,64 @@ def test_a_new_radio_stands_next_to_the_old_one(bob: Listener) -> None:
     assert bob.client.get("/api/radios").json() == []
 
 
+def test_the_radio_that_plays_loads_first(bob: Listener) -> None:
+    other = bob.song("otherseed01", "Other", "Other Artist")
+    bob.start()
+    bob.hub.tick()
+    with db_session(bob.client) as db:
+        # The worker loads one already.
+        db.scalars(select(Track).where(Track.youtube_id == vid(1))).one().status = "processing"
+        db.commit()
+    bob.start(other)
+    bob.hub.tick()
+
+    def states(seed: int) -> list[str]:
+        return [entry["state"] for entry in bob.http.get(f"/api/radios/{seed}").json()["entries"]]
+
+    # Both want that one, and it is not loaded twice.
+    assert states(other) == ["loading"] * 25
+    assert states(bob.seed) == ["loading"] + ["waiting"] * 24
+    assert len(bob.temporary()) == 25
+    with db_session(bob.client) as db:
+        db.scalars(select(Track).where(Track.youtube_id == vid(1))).one().status = "ready"
+        db.commit()
+    bob.loaded()
+    bob.hub.tick()
+    bob.hub.tick()
+    # Then those of the old one, which are the same here.
+    assert set(states(bob.seed)) <= {"ready", "waiting"}
+    assert all(entry.track_id is not None for entry in bob.radio.state.entries)
+    assert bob.radio.state.loading is False
+    assert bob.queue()[0] == "Other" and len(bob.queue()) == 4
+
+
+def test_the_worker_begins_with_the_next_songs(bob: Listener) -> None:
+    """A single song of somebody else does not wait for a whole radio, but a large import waits for both."""
+    bob.start()
+    bob.hub.tick()
+    with db_session(bob.client) as db:
+        for number, kind in ((80, "playlist"), (81, "video")):
+            job = ImportJob(user_id=bob.id, url="https://x", type=kind, title="Other", status="queued")
+            job.created_at = utcnow()
+            db.add(job)
+            db.flush()
+            item = ImportJobItem(job_id=job.id, position=0, youtube_id=vid(number), title=kind)
+            item.status = "queued"
+            db.add(item)
+        db.commit()
+    claimed = []
+    while (item_id := bob.app.state.worker.claim_next()) is not None:
+        with db_session(bob.client) as db:
+            claimed.append(db.get_one(ImportJobItem, item_id).title)
+    later = [f"Tune {number}" for number in range(4, 26)]
+    assert claimed == ["Tune 1", "Tune 2", "Tune 3", "video", *later, "playlist"]
+
+
 def test_an_old_radio_goes_on(bob: Listener) -> None:
     other = bob.song("otherseed01", "Other", "Other Artist")
     bob.start()
     bob.hub.tick()
-    bob.loaded()
+    bob.loaded(numbers=(1, 2, 3))
     bob.next()
     bob.start(other)
     bob.hub.tick()
@@ -354,7 +428,7 @@ def test_an_old_radio_goes_on(bob: Listener) -> None:
     assert bob.page.patch(context={"type": "radio", "id": bob.seed}).status_code == 200
     bob.hub.tick()
     assert (bob.view["title"], bob.queue()) == ("Seed", ["Seed", "Tune 1", "Tune 2", "Tune 3"])
-    assert len(bob.states("loading")) == 3
+    assert len(bob.states("loading")) == 22
     bob.loaded()
     assert bob.queue()[:4] == ["Seed", "Tune 1", "Tune 2", "Tune 3"]
     assert len(bob.queue()) == 7
@@ -424,7 +498,7 @@ def test_the_first_song_of_a_radio_is_not_deleted(bob: Listener) -> None:
     bob.start(first)
     bob.page.play([bob.seed])
     bob.hub.now = lambda: utcnow() + KEEP_FOR + timedelta(minutes=1)
-    assert bob.hub.clean_up() == 2
+    assert bob.hub.clean_up() == 24
     assert [track.id for track in bob.temporary()] == [first]
     assert listed(bob) == ["Tune 1", "Seed"]
     # The id of a deleted song belongs to another one some day.
@@ -515,7 +589,7 @@ def test_songs_of_the_library_play_while_youtube_blocks(bob: Listener) -> None:
     assert (bob.view["notice"], len(bob.music.seeds)) == (None, 2)
     # Only what is in the queue already is left of the makeshift.
     assert [entry["title"] for entry in bob.view["entries"]][3] == "Tune 1"
-    assert bob.states("loading") == ["Tune 1"]
+    assert len(bob.states("loading")) == 25
 
 
 def test_a_blocked_download_is_tried_again_later(bob: Listener) -> None:
@@ -530,7 +604,7 @@ def test_a_blocked_download_is_tried_again_later(bob: Listener) -> None:
     bob.player.clock.now += PAUSE_S
     bob.page.alive()
     bob.hub.tick()
-    assert bob.states("loading") == ["Tune 1", "Tune 2"]
+    assert len(bob.states("loading")) == 24
     bob.loaded()
     assert bob.view["notice"] is None
 
@@ -605,7 +679,7 @@ def test_keeping_a_song(bob: Listener, how: str, private: bool) -> None:
     assert "Tune 1" in bob.queue()
     bob.page.play([bob.seed])
     bob.hub.now = lambda: utcnow() + 2 * KEEP_FOR
-    assert bob.hub.clean_up() == 2
+    assert bob.hub.clean_up() == 24
     assert bob.http.get(f"/api/tracks/{track_id}").status_code == 200
 
 
@@ -624,10 +698,11 @@ def test_a_shared_song_is_played_instead_of_a_second_copy(bob: Listener) -> None
     bob.start()
     bob.hub.tick()
     assert bob.view["entries"][0]["track"]["id"] == shared
-    assert bob.states("loading") == ["Tune 2", "Tune 3"]
+    assert bob.states("loading") == [f"Tune {number}" for number in range(2, 26)]
 
 
 def test_songs_nobody_kept_are_deleted(bob: Listener, settings: Settings) -> None:
+    bob.music.pages = [[suggestion(number) for number in range(1, 4)]]
     for number in range(1, 4):
         bob.downloader.videos[vid(number)] = fake_video(vid(number))
     bob.start()
@@ -673,11 +748,10 @@ def test_the_oldest_songs_make_room(bob: Listener, monkeypatch: pytest.MonkeyPat
         bob.song(f"old{number:08d}", f"Old {number}", "X", private_to=bob.id, temporary_until=until)
     bob.start()
     bob.hub.tick()
-    assert [track.title for track in bob.temporary()] == ["Old 3", "Tune 1", "Tune 2", "Tune 3"]
+    assert [track.title for track in bob.temporary()] == ["Tune 1", "Tune 2", "Tune 3", "Tune 4"]
     bob.loaded()
-    # Everything is in the queue now, except the last old one.
-    bob.next()
-    bob.next()
+    # What was just loaded is not deleted for the next ones.
+    bob.player.clock.now += 61
     bob.hub.tick()
     assert [track.title for track in bob.temporary()] == ["Tune 1", "Tune 2", "Tune 3", "Tune 4"]
     assert "Tune 5" in bob.states("waiting")
@@ -725,7 +799,7 @@ def test_a_radio_gets_as_many_songs_again(bob: Listener) -> None:
         assert (bob.view["extending"], bob.view["notice"]) == (False, None)
         assert len(titles(bob)) == len(set(titles(bob))) == songs
         assert titles(bob)[:10] == first
-    assert bob.states("loading") == []
+        assert len(bob.states("loading")) == songs
     # Once is once.
     bob.hub.tick()
     assert len(titles(bob)) == 60
@@ -769,15 +843,14 @@ def test_keeping_all_songs(bob: Listener, private: bool) -> None:
     bob.hub.tick()
     bob.next()  # skipped songs count as well
     bob.next()
-    loading = bob.states("loading")
-    assert bob.view["unkept"] == 24
+    assert (len(bob.states("loading")), bob.view["unkept"]) == (22, 24)
     answer = bob.http.post(f"/api/radios/{bob.seed}/keep")
     assert (answer.status_code, answer.json()["unkept"]) == (200, 0)
     assert bob.temporary() == []
     assert len(titles(bob)) == 25
 
     [job] = bob.http.get("/api/import/jobs").json()
-    assert (job["title"], job["total"], job["private"]) == ("Radio: Seed", 24 - 2 - len(loading), private)
+    assert (job["title"], job["total"], job["private"]) == ("Radio: Seed", 22, private)
     assert len(bob.client.get("/api/import/jobs?scope=all").json()) == (0 if private else 1)
     with db_session(bob.client) as db:
         tracks = db.scalars(select(Track).where(Track.id.not_in([bob.seed, known]))).all()
@@ -787,7 +860,7 @@ def test_keeping_all_songs(bob: Listener, private: bool) -> None:
     # The radio plays them as they arrive, and nothing is loaded twice.
     bob.loaded()
     assert (bob.states("loading"), len(bob.states("ready"))) == ([], 25)
-    assert len(bob.queue()) == 26
+    assert len(bob.queue()) == 6
     with db_session(bob.client) as db:
         assert db.scalar(select(func.count(Track.id))) == 26
     # A second time there is nothing to do.
@@ -805,10 +878,12 @@ def test_a_kept_radio_does_not_grow_by_itself(bob: Listener) -> None:
     assert (len(titles(bob)), bob.view["unkept"]) == (25, 0)
     bob.loaded()
     bob.hub.tick()
-    assert (len(bob.queue()), len(titles(bob)), bob.view["unkept"]) == (26, 25, 0)
+    assert (len(bob.states("ready")), len(titles(bob)), bob.view["unkept"]) == (25, 25, 0)
     # Towards the end the radio goes on as ever.
-    assert bob.page.patch(index=17, position_ms=0).status_code == 200
-    bob.hub.tick()
+    for _ in range(17):
+        assert len(titles(bob)) == 25
+        bob.next(automatic=True)
+        bob.hub.tick()
     assert len(titles(bob)) == 50
 
 
@@ -843,7 +918,7 @@ def test_the_worker_loads_a_kept_radio_before_other_lists(bob: Listener) -> None
 def test_a_radio_becomes_a_playlist(bob: Listener) -> None:
     bob.start()
     bob.hub.tick()
-    bob.loaded()
+    bob.loaded(numbers=(1, 2, 3))
     bob.next()
     drain(bob.page.events)
     url = f"/api/radios/{bob.seed}/playlist"
@@ -875,11 +950,26 @@ def test_songs_that_are_gone_are_not_loaded_again(bob: Listener) -> None:
         bob.next()
     bob.page.play([bob.seed])
     bob.hub.now = lambda: utcnow() + 2 * KEEP_FOR
-    assert bob.hub.clean_up() == 3
+    assert bob.hub.clean_up() == 25
     assert len(titles(bob)) == 22
+    # As long as nobody listens they would only be deleted again.
+    bob.hub.tick()
+    assert bob.temporary() == []
     assert bob.http.post(f"/api/radios/{bob.seed}/keep").json()["unkept"] == 0
     [job] = bob.http.get("/api/import/jobs").json()
     assert job["total"] == 22
+
+
+def test_deleted_songs_come_back_when_somebody_listens(bob: Listener) -> None:
+    bob.start()
+    bob.hub.tick()
+    bob.loaded()
+    bob.page.play([bob.seed])
+    bob.hub.now = lambda: utcnow() + 2 * KEEP_FOR
+    assert bob.hub.clean_up() == 25
+    assert bob.page.patch(context={"type": "radio", "id": bob.seed}).status_code == 200
+    bob.hub.tick()
+    assert len(bob.states("loading")) == 22
 
 
 # --- what the user thinks of it -------------------------------------------------------------------------

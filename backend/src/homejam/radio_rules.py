@@ -3,7 +3,6 @@
 import re
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Literal
 
@@ -16,7 +15,7 @@ SIZE = 25
 PER_ARTIST = 2
 # The artist the radio began with; the first song itself is not counted.
 PER_SEED_ARTIST = 3
-# So many songs are ready or loading after the current one.
+# So many songs stand in the queue after the current one.
 AHEAD = 3
 # So many songs skipped one after the other: the radio is on the wrong track.
 SKIPS = 3
@@ -56,6 +55,19 @@ class RadioEntry(BaseModel):
     stale: bool = False
 
 
+def is_left(entry: RadioEntry) -> bool:
+    """It has not been handed to the player, but still may be."""
+    return not entry.queued and entry.state != "failed"
+
+
+def is_unloaded(entry: RadioEntry) -> bool:
+    return entry.state == "waiting" and entry.track_id is None
+
+
+def _is_there(entry: RadioEntry) -> bool:
+    return entry.state == "ready" or (entry.state == "waiting" and entry.track_id is not None)
+
+
 class Opinions:
     """What the user thinks of the songs so far, for each artist and each source."""
 
@@ -92,12 +104,12 @@ def fuse[S, T](ranks: Mapping[S, Mapping[T, int]], weights: Mapping[S, float]) -
 
 def sort_waiting(entries: Sequence[RadioEntry]) -> list[RadioEntry]:
     """What the user liked brings songs of the same artist and source forward, what was skipped moves them
-    back. Only songs that wait change their places."""
+    back. What is in the queue already keeps its place."""
     opinions = Opinions(entries)
-    waiting = [entry for entry in entries if entry.state == "waiting" and not entry.queued]
-    first = min((entry.place for entry in waiting), default=0)
-    order = iter(sorted(waiting, key=lambda entry: (entry.place - first + PLACE_BASE) / opinions.of(entry)))
-    return [next(order) if entry.state == "waiting" and not entry.queued else entry for entry in entries]
+    left = [entry for entry in entries if is_left(entry)]
+    first = min((entry.place for entry in left), default=0)
+    order = iter(sorted(left, key=lambda entry: (entry.place - first + PLACE_BASE) / opinions.of(entry)))
+    return [next(order) if is_left(entry) else entry for entry in entries]
 
 
 @lru_cache(maxsize=4096)
@@ -184,56 +196,28 @@ def _select(
     return chosen
 
 
-@dataclass
-class Step:
-    """What a radio does now: songs for the end of the queue, and songs to load."""
-
-    append: list[RadioEntry] = field(default_factory=list)
-    load: list[RadioEntry] = field(default_factory=list)
-
-
-def plan(entries: Sequence[RadioEntry], upcoming: int, last_artist: str | None, can_load: bool) -> Step:
-    """`upcoming` songs come after the current one. Songs that are there fill the time until the others are
-    loaded, so they may overtake them; and at least one always follows the current song."""
-    step = Step()
+def plan(entries: Sequence[RadioEntry], upcoming: int, last_artist: str | None) -> list[RadioEntry]:
+    """The songs for the end of the queue, where `upcoming` songs come after the current one. No more than a
+    few, so that the opinions of the user still change the order of the others. Those that are loading keep
+    their place, but at least one song always follows the current one."""
+    chosen: list[RadioEntry] = []
     last = last_artist
-
-    def following() -> int:
-        return upcoming + len(step.append)
-
-    def append(entry: RadioEntry) -> None:
-        nonlocal last
-        step.append.append(entry)
-        last = artist_key(entry)
-
-    ready = [entry for entry in entries if entry.state == "ready" and not entry.queued]
-    while ready:
+    left = [entry for entry in entries if is_left(entry) and (entry.state == "loading" or _is_there(entry))]
+    coming = upcoming
+    while coming < AHEAD:
         # Not the same artist twice in a row, as long as there is something else to play.
-        entry = next((entry for entry in ready if artist_key(entry) != last), ready[0])
-        if artist_key(entry) == last and following() > 0:
+        entry = next((entry for entry in left if not _is_there(entry) or artist_key(entry) != last), None)
+        if entry is None:
             break
-        append(entry)
-        ready.remove(entry)
+        left.remove(entry)
+        coming += 1
+        if _is_there(entry):
+            chosen.append(entry)
+            last = artist_key(entry)
 
-    waiting = [entry for entry in entries if entry.state == "waiting" and not entry.queued]
-    loading = sum(entry.state == "loading" for entry in entries)
-    missing = AHEAD - following() - len(ready) - loading
-    for entry in waiting:
-        if missing <= 0:
-            break
-        if entry.track_id is None:
-            if not can_load:
-                continue
-            step.load.append(entry)
-        elif artist_key(entry) == last:
-            continue
-        else:
-            append(entry)
-        missing -= 1
-
-    if following() == 0:
-        there = [entry for entry in waiting if entry.track_id is not None]
+    if upcoming + len(chosen) == 0:
+        there = [entry for entry in left if _is_there(entry)]
         spare = next((entry for entry in there if artist_key(entry) != last), next(iter(there), None))
         if spare is not None:
-            append(spare)
-    return step
+            chosen.append(spare)
+    return chosen

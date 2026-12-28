@@ -276,11 +276,12 @@ class Worker:
 
     def claim_next(self, own_files: bool | None = None) -> int | None:
         """Claim the next queued item in one transaction: item `downloading`, attempts + 1,
-        progress 0, its track `downloading`, job `running`. Items of single-track jobs come before those of
-        kept radios, and these before albums, artists and playlists, so a large import never blocks a single
-        song or a radio that plays. `own_files` limits the claim to own files or to downloads. The guarded
-        UPDATE keeps two claims from getting the same item; returns the item id, or None when nothing is
-        claimable. While YouTube blocks the server only what does not need it is claimed, and songs of radios:
+        progress 0, its track `downloading`, job `running`. Items of single-track jobs, also the next songs of
+        a radio that plays, come before the other songs of radios, these before kept radios, and these before
+        albums, artists and playlists, so a large import never blocks a single song or a radio that plays.
+        `own_files` limits the claim to own files or to downloads. The guarded UPDATE keeps
+        two claims from getting the same item; returns the item id, or None when nothing is claimable. While
+        YouTube blocks the server only what does not need it is claimed, and songs of radios:
         they fail at once, so that the radio says what is wrong and tries again by itself."""
         with self._sessionmaker() as db:
             now = utcnow()
@@ -293,6 +294,7 @@ class Worker:
                 )
                 .order_by(
                     ImportJob.type != "video",
+                    ImportJob.url != RADIO_JOB_URL,
                     ~ImportJob.url.startswith(KEPT_RADIO_URL, autoescape=True),
                     ImportJobItem.id,
                 )

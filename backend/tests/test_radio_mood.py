@@ -247,7 +247,7 @@ def test_skipping_several_songs_brings_others(bob: Library) -> None:
     new = [title for title in bob.titles() if title not in before]
     assert len(new) == 25
     assert set(bob.titles()) - set(new) <= {*before[:3], playing}
-    assert len(bob.states("loading")) == 3
+    assert len(bob.states("loading")) == 25
     assert len(bob.queue()) > bob.page.session()["index"] + 1
     bob.loaded()
     index = bob.page.session()["index"]
@@ -338,7 +338,7 @@ def test_the_mood_of_a_radio_that_does_not_play(bob: Library) -> None:
     bob.patch(mood="happier")
     bob.hub.tick()
     # Whoever goes on with it later hears nothing of the old mood.
-    assert (bob.titles()[0], bob.states("ready"), bob.states("loading")) == ("Tune 50", [], [])
+    assert (bob.titles()[0], bob.states("ready"), len(bob.states("loading"))) == ("Tune 50", [], 25)
     assert bob.queue() == ["Folk 0"]
     bob.hub.radios.clear()
     bob.hub.load()
@@ -357,8 +357,8 @@ def test_songs_on_their_way_are_not_played_in_another_mood(bob: Library) -> None
     bob.patch(mood="sadder")
     bob.hub.tick()
     # What was not begun is not loaded any more.
-    assert bob.states("loading") == ["Tune 50", "Tune 51", "Tune 52"]
-    assert len(bob.temporary()) == 4
+    assert bob.states("loading") == [f"Tune {number}" for number in range(50, 75)]
+    assert len(bob.temporary()) == 26
     with db_session(bob.client) as db:
         db.get_one(Track, first.id).status = "ready"
         db.commit()
@@ -367,6 +367,8 @@ def test_songs_on_their_way_are_not_played_in_another_mood(bob: Library) -> None
 
 
 def test_an_old_song_that_plays_meanwhile_counts_again(bob: Library) -> None:
+    for number in range(3):
+        bob.music.of[f"sadder{number:05d}"] = range(50, 80)
     bob.start()
     bob.hub.tick()
     bob.loaded()
@@ -384,6 +386,8 @@ def test_an_old_song_that_plays_meanwhile_counts_again(bob: Library) -> None:
 
 
 def test_old_songs_do_not_come_back_with_another_queue(bob: Library) -> None:
+    for number in range(3):
+        bob.music.of[f"sadder{number:05d}"] = range(50, 80)
     bob.start()
     bob.hub.tick()
     bob.loaded()

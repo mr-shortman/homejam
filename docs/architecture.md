@@ -419,7 +419,7 @@ shows it.
 
 - **The app plays the song, the server adds the rest.** A browser only starts the sound inside the tap, so the app plays the song at
   once with the context `radio` (its id is the track) and asks for the radio in a second request. The server only touches the queue
-  while the session has this context. Whoever plays something else thereby ends the radio; pausing stops the loading.
+  while the session has this context. Whoever plays something else thereby ends the radio, but its songs are still loaded.
 - **A user has up to ten radios, but only the one that plays goes on.** They stand among the playlists until the user hides them; a
   switch in the settings (`show_radios`) takes all of them away. A hidden one plays on, comes back when it is started again,
   and is the first to go when there are too many. Starting a radio again replaces the one of the same song.
@@ -427,13 +427,18 @@ shows it.
   entries, and it is not deleted while the radio exists, even if another radio had only borrowed it. What the user queued plays right
   after it, before the songs of the radio.
 - **An app that goes on with a radio puts only what is `ready` into the queue,** and what the user picked (`radio/actions.ts`, `Radio` in
-  `Models.kt` and `Models.swift`). Songs of the library that still wait would otherwise fill the queue, and nothing new would be
-  loaded. The server notices what the app put there (`_take_from_queue`), and the entries are kept in the order they play.
+  `Models.kt` and `Models.swift`). Songs of the library that still wait would otherwise play before the new ones. The server notices what
+  the app put there (`_take_from_queue`), and the entries are kept in the order they play.
 - **Songs go to the end of the context, not to what the user queued,** which stays first. Only the server applies this rule
   (`queue_rules.extend_context`), so the apps have no copy and `queue-cases.json` no case of it. It also drops what played long ago.
-- **Three songs in advance, and those that are there may overtake.** A download takes at least the pause between two of them. A song
-  that is already there therefore always follows the current one, even if it was suggested later. If the queue ends all the same, the
-  music goes on by itself when the next song arrives.
+- **All songs of the list are loaded at once** (decided 2026-12-28, before it were three in advance), also while the radio is paused or
+  something else plays. That costs downloads nobody hears. Songs that were deleted after 48 hours only come back when somebody listens
+  to the radio again, otherwise they would be loaded forever.
+- **The next songs do not wait for the others.** The first three of a radio that plays go before everything like single songs, the
+  others after the single songs of all users. The radios of a user load one after the other: the one that plays, then the last one started.
+- **Only three songs stand in the queue in advance, and those that are there may overtake.** With more of them, skipping could not move
+  the later songs any more. While songs are loading, one that is there always follows the current one, even if it was suggested later.
+  If the queue ends all the same, the music goes on by itself when the next song arrives.
 - **An own file has no id that YouTube knows,** so its song is searched first, with the rules of the Spotify matches. Without a good
   match only the songs of the library that go with it are asked for, and without those there is no radio: one for another song would be
   worse. Private files are never searched, because their titles would leave the server.
@@ -449,7 +454,7 @@ shows it.
   good as the songs YouTube was asked for. Songs of the library are known, and what sounds like something else is left out.
 - **Skipping works through where a song came from,** because nobody has listened to it: songs of the same artist and of the same source
   move back, and after a song that was heard forward. After three skipped songs in a row, and after another mood was chosen,
-  all that waits is replaced. What is in the queue already leaves it only when the first new song is there, so there is no silence.
+  all that is not in the queue is replaced. What is in the queue already leaves it only when the first new song is there, so there is no silence.
 - **A mood can only be chosen when an analyzer knows the first song** and at least 30 others. Otherwise the apps do not show the choice.
 - **What users uploaded to YouTube is left out:** there the uploader stands in the place of the artist.
 - **The same title counts as the same song,** also by another artist: a cover cannot be told from another song with this name.
@@ -461,7 +466,7 @@ shows it.
 - **Jobs load the songs like imports,** so they share the pace, the retries and the recovery after a restart. No list shows these jobs,
   and they are deleted when they are done.
 - **"More songs" adds one more round to the list,** as often as the user likes and also while the radio does not play. It looks through more
-  pages than the radio does by itself and does not wait for the pause after an error. The songs are loaded only when it is their turn.
+  pages than the radio does by itself and does not wait for the pause after an error.
 - **"Keep all" and "Make a playlist" mean the whole list,** also what was skipped and what is only suggested (decided 2026-12-24). The missing
   songs become one normal import, visible among the downloads, and the entries of the radio point to its tracks: the radio plays
   them as they arrive and loads none twice. The worker takes these imports before albums and playlists, otherwise a radio that plays
