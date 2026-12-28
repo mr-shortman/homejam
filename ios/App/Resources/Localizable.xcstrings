@@ -381,6 +381,16 @@
         }
       }
     },
+    "Added by someone else": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von jemand anderem hinzugefügt"
+          }
+        }
+      }
+    },
     "Added to “%@”": {
       "localizations": {
         "de": {

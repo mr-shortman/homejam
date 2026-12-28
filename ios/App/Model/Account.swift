@@ -189,7 +189,7 @@ final class Account {
 
     /// The answer of this device to a request that cannot reach the server.
     func offlineAnswer(_ path: String) -> Data? {
-        OfflineLibrary(plan: downloads.plan, stored: Set(downloads.stored.keys)).answer(path, last: answers[path])
+        OfflineLibrary(plan: downloads.plan, stored: Set(downloads.stored.keys)).answer(path) { answers[$0] }
     }
 
     /// What a page shows for an answer: it contains what the user changed and the server does not know yet.

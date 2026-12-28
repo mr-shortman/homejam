@@ -113,6 +113,8 @@ The simulator cannot show these:
 - [ ] A playlist heard for the second time sends no requests for its songs from the second one on, and there is still no gap between them
 - [ ] Flight mode: a downloaded playlist plays, afterwards the server knows the position
 - [ ] Flight mode: like a song, change a playlist, make a new one and add songs; everything is on the server afterwards
+- [ ] "Add to playlist…" of a song: tick several playlists and take it out of others, also of the one whose page is open, in the player while the
+      next song begins, and in flight mode
 - [ ] Crossfade: with a locked screen, over Bluetooth, with a call in the middle of it; paused and skipped while both songs sound
 - [ ] Search by sound and on YouTube, with the keyboard open and closed
 - [ ] Offline mode: switch it on while a song that is not downloaded plays; the next downloaded one follows, and the plays appear on the

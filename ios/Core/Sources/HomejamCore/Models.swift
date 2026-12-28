@@ -237,6 +237,12 @@ public struct PlaylistDetail: Codable, Hashable, Identifiable, Sendable {
     public var tracks: [Track] { entries.map(\.track) }
 }
 
+/// A playlist that has a certain track.
+public struct TrackPlaylist: Codable, Hashable, Sendable {
+    public var playlistId: Int
+    public var canRemove: Bool
+}
+
 public struct AddedTracks: Codable, Sendable {
     public var added: Int
     public var skipped: Int

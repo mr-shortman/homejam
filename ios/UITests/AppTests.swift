@@ -306,6 +306,25 @@ final class AppTests: XCTestCase {
         app.staticTexts["Morning Coffee"].firstMatch.tap()
         wait("remembered") { top("First Frost") > 0 && top("First Frost") < top("Parallel Streets") }
 
+        // Out of the list that is open and into another one: the sheet stays, although the row of the song goes away.
+        app.buttons["track-First Frost"].firstMatch.press(forDuration: 1.2)
+        tap("Add to playlist…")
+        let (here, there) = (app.buttons["in-Morning Coffee"], app.buttons["in-Night Drive"])
+        XCTAssertTrue(here.waitForExistence(timeout: 20))
+        wait("ticked where it is") { here.isSelected }
+        let wasThere = there.isSelected
+        there.tap()
+        here.tap()
+        wait("both changed") { !here.isSelected && there.isSelected != wasThere }
+        picture("21-playlists-of-a-song")
+        wait("gone from the list behind") { !self.app.buttons["track-First Frost"].exists }
+        XCTAssertTrue(here.exists, "the sheet is still open")
+        there.tap()
+        here.tap()
+        wait("both as before") { here.isSelected && there.isSelected == wasThere }
+        tap("playlists-done")
+        XCTAssertTrue(app.buttons["track-First Frost"].waitForExistence(timeout: 20))
+
         let paths = try await ask("GET", "/openapi.json")["paths"] as? [String: Any]
         if paths?["/api/playlists/merge"] == nil { return }
         choose("Fork playlist", in: "playlist-menu")

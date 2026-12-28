@@ -214,11 +214,7 @@ private struct Others: View {
                 Button {
                     if isChosen { chosen.removeAll { $0.id == other.id } } else { chosen.append(other) }
                 } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: isChosen ? "checkmark.circle.fill" : "circle").font(.title3)
-                            .foregroundStyle(palette(isChosen ? .accent : .muted))
-                        PlaylistRow(list: other)
-                    }
+                    ChosenPlaylistRow(list: other, isChosen: isChosen)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isChosen ? .isSelected : [])
