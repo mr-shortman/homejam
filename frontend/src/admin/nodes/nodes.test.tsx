@@ -322,7 +322,7 @@ describe("NodesSection", () => {
     });
     renderWithProviders(<NodesSection />);
     expect(await screen.findByText(/1 complete copy, at the same place/)).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Speed and history" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Details" }));
     const chart = await screen.findByRole("slider", { name: "Response time" });
     // Values that were never measured have no chart.
     expect(screen.queryByRole("slider", { name: "From the node to the server" })).toBeNull();

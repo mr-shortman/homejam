@@ -22,6 +22,7 @@ const messages = defineMessages({
     remove: "Remove {name}",
     lastBackup: "Last complete backup {when}",
     noBackup: "No complete backup yet",
+    content: "{files} files · {size}",
     pausedSince: "Backups paused {when}",
     pausedPart: "What is already there stays, and it goes on from there.",
     queued: "Waits for its turn",
@@ -36,7 +37,7 @@ const messages = defineMessages({
     pause: "Pause",
     resume: "Go on",
     cancel: "Cancel",
-    details: "Speed and history",
+    details: "Details",
   },
   de: {
     here: "beim Server",
@@ -50,6 +51,7 @@ const messages = defineMessages({
     remove: "{name} entfernen",
     lastBackup: "Letztes vollständiges Backup {when}",
     noBackup: "Noch kein vollständiges Backup",
+    content: "{files} Dateien · {size}",
     pausedSince: "Backups pausiert {when}",
     pausedPart: "Was schon da ist, bleibt. Danach geht es dort weiter.",
     queued: "Wartet, bis es dran ist",
@@ -64,7 +66,7 @@ const messages = defineMessages({
     pause: "Pause",
     resume: "Fortsetzen",
     cancel: "Abbrechen",
-    details: "Tempo und Verlauf",
+    details: "Details",
   },
 });
 
@@ -93,6 +95,7 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
   const { current, storage, last_run: last } = node;
   const paused = node.paused_at !== null;
   const stoppable = current !== null || node.queued;
+  const controls = canBackUp && (storage !== null || paused || stoppable);
   const facts = [
     node.place || t("here"),
     storage !== null
@@ -101,7 +104,7 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
   ].filter(Boolean);
 
   return (
-    <li className="space-y-3 rounded-2xl bg-surface-raised px-4 py-3">
+    <li className="card space-y-3">
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{node.name}</div>
@@ -142,7 +145,7 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
       )}
 
       {/* The height of the progress is always there: the buttons below must not move away under a finger. */}
-      <div className="min-h-19 sm:min-h-15">
+      <div className={controls ? "min-h-17 sm:min-h-12" : ""}>
         {current !== null ? (
           <Progress current={current} />
         ) : (
@@ -157,6 +160,11 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
                     : t("noBackup")}
             </p>
             {paused && last?.status === "paused" && <p className="text-text-muted">{t("pausedPart")}</p>}
+            {!paused && last?.status === "done" && last.files !== null && last.total_bytes !== null && (
+              <p className="text-xs text-text-muted tabular-nums">
+                {t("content", { files: last.files.toLocaleString(locale), size: formatBytes(last.total_bytes, locale) })}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -168,12 +176,12 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
       )}
 
       {/* Every button keeps its place. Otherwise a double click on "Back up now" would also hit "Pause". */}
-      <div className="flex flex-wrap items-center gap-2">
-        {canBackUp && (storage !== null || paused || stoppable) && (
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+        {controls && (
           <>
             <Button
               size="sm"
-              className="min-w-38 pointer-coarse:min-h-11"
+              className="sm:min-w-38 pointer-coarse:min-h-11"
               variant={paused ? "primary" : "secondary"}
               disabled={busy || stoppable}
               onClick={() => onControl("start")}
@@ -204,7 +212,7 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
           </Button>
         )}
         {node.last_seen_at !== null && (
-          <Button size="sm" variant="ghost" className="ml-auto pointer-coarse:min-h-11" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Button size="sm" variant="ghost" className="max-sm:col-start-2 sm:ml-auto pointer-coarse:min-h-11" aria-expanded={open} onClick={() => setOpen(!open)}>
             {t("details")}
             <ChevronDown size={16} aria-hidden="true" className={`transition ${open ? "rotate-180" : ""}`} />
           </Button>

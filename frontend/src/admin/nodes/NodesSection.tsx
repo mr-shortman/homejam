@@ -59,7 +59,7 @@ const messages = defineMessages({
     noCopy: "Noch liegt auf keiner Node ein Backup.",
     copyHere: "1 vollständige Kopie, am selben Ort wie der Server. Ein Brand oder Einbruch träfe beide.",
     copiesHere: "{copies} vollständige Kopien, alle am selben Ort wie der Server. Ein Brand oder Einbruch träfe alle.",
-    copyAway: "1 vollständige Kopie, nicht beim Server.",
+    copyAway: "1 vollständige Kopie, außer Haus.",
     copiesAway: "{copies} vollständige Kopien, außer Haus an {places} Orten.",
     copiesAwayOne: "{copies} vollständige Kopien, außer Haus an einem Ort.",
     copiesMixed: "{copies} vollständige Kopien, davon {away} außer Haus.",
