@@ -16,6 +16,7 @@ from homejam import downloader
 from homejam.config import Settings
 from homejam.db import get_db
 from homejam.errors import AppError
+from homejam.folder_sizes import FolderSizes
 from homejam.models import (
     ImportJob,
     ServerState,
@@ -44,10 +45,13 @@ class TrackCounts(BaseModel):
 
 
 class StorageStats(BaseModel):
-    audio_bytes: int
-    covers_bytes: int
+    # None until the folders were measured for the first time since the start.
+    audio_bytes: int | None
+    covers_bytes: int | None
+    backups_bytes: int | None
+    # A newer measurement is on its way: ask again soon.
+    measuring: bool
     db_bytes: int
-    backups_bytes: int
     disk_free_bytes: int
     disk_total_bytes: int
 
@@ -98,24 +102,6 @@ def get_upgrader() -> Callable[[], UpgradeResult]:
     return upgrade_ytdlp
 
 
-def _dir_bytes(path: Path) -> int:
-    """Recursive size of every file under `path` (0 when the directory does not exist)."""
-    total = 0
-    stack = [path]
-    while stack:
-        current = stack.pop()
-        try:
-            entries = list(os.scandir(current))
-        except FileNotFoundError:
-            continue
-        for entry in entries:
-            if entry.is_dir(follow_symlinks=False):
-                stack.append(Path(entry.path))
-            elif entry.is_file(follow_symlinks=False):
-                total += entry.stat(follow_symlinks=False).st_size
-    return total
-
-
 def _db_bytes(settings: Settings) -> int:
     total = 0
     for suffix in ("", "-wal", "-shm"):
@@ -146,14 +132,17 @@ def get_stats(
         db.scalar(select(func.count(ImportJob.id)).where(ImportJob.status.in_(("queued", "running")))) or 0
     )
     disk = shutil.disk_usage(settings.data_dir)
+    folder_sizes: FolderSizes = request.app.state.folder_sizes
+    sizes, measuring = folder_sizes.read()
     return StatsOut(
         tracks=TrackCounts(total=total, ready=ready, failed=failed, pending=pending),
         users=db.scalar(select(func.count(User.id))) or 0,
         storage=StorageStats(
-            audio_bytes=_dir_bytes(settings.audio_dir),
-            covers_bytes=_dir_bytes(settings.covers_dir),
+            audio_bytes=sizes.audio if sizes else None,
+            covers_bytes=sizes.covers if sizes else None,
+            backups_bytes=sizes.backups if sizes else None,
+            measuring=measuring,
             db_bytes=_db_bytes(settings),
-            backups_bytes=_dir_bytes(settings.backups_dir),
             disk_free_bytes=disk.free,
             disk_total_bytes=disk.total,
         ),

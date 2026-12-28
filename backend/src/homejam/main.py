@@ -22,6 +22,7 @@ from homejam.db import make_engine, make_sessionmaker
 from homejam.downloader import YtDlpDownloader
 from homejam.errors import install_error_handlers
 from homejam.events import EventBus, publish_on_commit
+from homejam.folder_sizes import FolderSizes
 from homejam.guests import GuestLookup
 from homejam.importer import PreviewCache
 from homejam.logging_setup import setup_logging
@@ -198,6 +199,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.spotify_client = WebPlayerSpotifyClient(settings)
     app.state.preview_cache = PreviewCache()
     app.state.restart = RestartController()
+    app.state.folder_sizes = FolderSizes(settings)
     # The downloader is fetched through the lambda per item, so tests can replace app.state.downloader.
     app.state.worker = Worker(
         app.state.sessionmaker,

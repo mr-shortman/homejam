@@ -1,4 +1,5 @@
 /** Admin area: users, invites, storage, yt-dlp, cookies, all jobs, server config. */
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -33,56 +34,67 @@ const messages = defineMessages({
   },
 });
 
+/** How soon to ask again while the server measures its folders. */
+const REFRESH_MS = 2000;
+
 export function AdminPage() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const stats = useQuery({
     queryKey: ["admin", "stats"],
     queryFn: () => api.get<AdminStats>("/api/admin/stats"),
+    refetchInterval: (query) => (query.state.data?.storage.measuring ? REFRESH_MS : false),
   });
+
+  /** Only the sections with numbers wait for them; an error is shown once, above all sections. */
+  const withStats = (render: (data: AdminStats) => ReactNode) => {
+    if (stats.data) return render(stats.data);
+    return stats.isPending ? <Spinner /> : null;
+  };
 
   return (
     <SettingsLayout active="admin">
-      {stats.isPending && <Spinner />}
-      {stats.isError && (
+      {stats.isError && !stats.data && (
         <p className="text-sm text-danger">{errorMessage(stats.error, locale)}</p>
       )}
-      {stats.data && (
-        <>
-          <UsersSection />
-          <InvitesSection />
-          <StorageSection storage={stats.data.storage} tracks={stats.data.tracks} />
-          <TransferSection />
-          <AnalyzersSection />
-          <YtdlpSection stats={stats.data} />
-          <CookiesSection cookies={stats.data.cookies} />
-          <section className="space-y-3">
-            <h2>{t("jobs")}</h2>
-            <JobList scope="all" />
-          </section>
-          <section className="space-y-3">
-            <h2>{t("server")}</h2>
-            <dl className="card grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
-              <div className="flex justify-between gap-2">
-                <dt className="text-text-muted">{t("maxParallel")}</dt>
-                <dd className="font-medium">{stats.data.config.max_parallel_downloads}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-text-muted">{t("publicUrl")}</dt>
-                <dd className="truncate font-medium">{stats.data.config.public_url}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-text-muted">{t("lastBackup")}</dt>
-                <dd className="font-medium">
-                  {stats.data.last_backup_at
-                    ? formatDateTime(stats.data.last_backup_at, locale)
-                    : "–"}
-                </dd>
-              </div>
-            </dl>
-          </section>
-        </>
-      )}
+      <UsersSection />
+      <InvitesSection />
+      {withStats((data) => (
+        <StorageSection storage={data.storage} tracks={data.tracks} />
+      ))}
+      <TransferSection />
+      <AnalyzersSection />
+      {withStats((data) => (
+        <YtdlpSection stats={data} />
+      ))}
+      {withStats((data) => (
+        <CookiesSection cookies={data.cookies} />
+      ))}
+      <section className="space-y-3">
+        <h2>{t("jobs")}</h2>
+        <JobList scope="all" />
+      </section>
+      <section className="space-y-3">
+        <h2>{t("server")}</h2>
+        {withStats((data) => (
+          <dl className="card grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 text-sm">
+            <div className="flex justify-between gap-2">
+              <dt className="text-text-muted">{t("maxParallel")}</dt>
+              <dd className="font-medium">{data.config.max_parallel_downloads}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-text-muted">{t("publicUrl")}</dt>
+              <dd className="truncate font-medium">{data.config.public_url}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-text-muted">{t("lastBackup")}</dt>
+              <dd className="font-medium">
+                {data.last_backup_at ? formatDateTime(data.last_backup_at, locale) : "–"}
+              </dd>
+            </div>
+          </dl>
+        ))}
+      </section>
     </SettingsLayout>
   );
 }
