@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from homejam import catalog, mood
+from homejam import catalog, mood, radio
 from homejam.config import Settings
 from homejam.models import Track, User
 from homejam.mood import Companions, Mood
@@ -326,6 +326,20 @@ def test_choosing_a_mood(bob: Library) -> None:
     assert bob.patch(mood="loud").status_code == 422
     assert bob.patch(mood=None).status_code == 422
     assert code(bob.client.patch(f"/api/radios/{bob.seed}", json={"mood": "same"}))[0] == 404
+
+
+def test_another_mood_brings_a_whole_round_to_a_full_radio(
+    bob: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(radio, "MAX_BY_ITSELF", 5)
+    for number in range(3):
+        bob.music.of[f"sadder{number:05d}"] = range(50, 80)
+    bob.start()
+    bob.hub.tick()
+    assert len(bob.titles()) == 5
+    bob.patch(mood="sadder")
+    bob.hub.tick()
+    assert (bob.titles()[0], len(bob.states("loading"))) == ("Tune 50", 25)
 
 
 def test_the_mood_of_a_radio_that_does_not_play(bob: Library) -> None:
