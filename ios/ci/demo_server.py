@@ -15,7 +15,7 @@ import sys
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
@@ -332,6 +332,12 @@ class DemoMusic:
 
     def search_songs(self, query: str) -> tuple[YtmTrack, ...]:
         return self.songs
+
+    def search_artists(self, query: str) -> tuple[YtmArtistRef, ...]:
+        return self.search(query).artists
+
+    def published_at(self, video_id: str) -> datetime | None:
+        return None
 
     def album(self, browse_id: str) -> YtmAlbum:
         for album in self.albums:
