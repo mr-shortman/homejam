@@ -49,6 +49,16 @@ export function Dialog({ open, onClose, title, children, footer, fixedTop = fals
         event.preventDefault();
         onCloseRef.current();
       }
+      if (event.key === "Tab" && panelRef.current) {
+        // What lies behind the dialog is not reachable, also not with the keyboard.
+        const inside = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)];
+        const edge = event.shiftKey ? inside[0] : inside.at(-1);
+        const active = document.activeElement;
+        if (active === edge || active === panelRef.current || !panelRef.current.contains(active)) {
+          event.preventDefault();
+          (event.shiftKey ? inside.at(-1) : inside[0])?.focus();
+        }
+      }
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => {

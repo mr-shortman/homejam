@@ -11,7 +11,6 @@
 import contextlib
 import json
 import os
-import re
 import shutil
 import sqlite3
 import subprocess
@@ -24,8 +23,8 @@ from typing import Any
 
 from homejam import paths
 from homejam.config import Settings, get_settings
-from homejam.node_backup import SETTINGS_FILE
-from homejam.node_repository import repository_url, socket_path
+from homejam.node_backup import INCOMPLETE_TAG, SETTINGS_FILE, clean_key
+from homejam.node_repository import repository_url
 
 FOLDER = "restore"
 MARK = "state.json"
@@ -36,15 +35,6 @@ NO_REPOSITORY = 10
 
 class RestoreError(Exception):
     """The message is meant for the person who runs the command."""
-
-
-def clean_key(text: str) -> str:
-    """People type it from paper: small letters, spaces instead of dashes or nothing at all."""
-    letters = re.sub(r"[^A-Z0-9]", "", text.upper())
-    if len(letters) != 32:
-        # Perhaps a password that somebody chose for a repository of their own.
-        return text.strip()
-    return "-".join(letters[start : start + 4] for start in range(0, 32, 4))
 
 
 class Restore:
@@ -60,13 +50,26 @@ class Restore:
     def fetch(self, source: str, key: str) -> list[str]:
         """The names of the music folders that were in the backup as well: they are not put anywhere."""
         environment = self._environment(source, key)
-        snapshot = self._snapshot(environment)
-        about = self._about(environment, snapshot)
-        self._check_space(snapshot)
-        data, media, library = Path(about["data_dir"]), Path(about["media_dir"]), Path(about["library_dir"])
+        snapshots = self._snapshots(environment)
+        newest = snapshots[-1]
+        self._check_space(newest)
         # A new attempt goes on with the files that are there: restic compares them.
         (self.folder / MARK).unlink(missing_ok=True)
-        folders = []
+        folders = self._bring(environment, newest)
+        if INCOMPLETE_TAG in newest.get("tags", ()):
+            # Some files could not be read that night. They come from the last night with all of them, and
+            # nothing else is replaced. What was deleted since then comes back as a file without a song.
+            for snapshot in reversed(snapshots):
+                if INCOMPLETE_TAG not in snapshot.get("tags", ()):
+                    self._bring(environment, snapshot, "--overwrite", "never")
+                    break
+        (self.folder / MARK).write_text(json.dumps({"complete": True}))
+        return folders
+
+    def _bring(self, environment: dict[str, str], snapshot: dict[str, Any], *options: str) -> list[str]:
+        about = self._about(environment, snapshot)
+        data, media, library = Path(about["data_dir"]), Path(about["media_dir"]), Path(about["library_dir"])
+        folders: list[str] = []
         done = []
         for path in map(Path, snapshot["paths"]):
             if path == data:
@@ -78,18 +81,18 @@ class Restore:
             else:
                 folders.append(path.name)
                 target = self.folder / "folders" / f"{len(folders)}-{path.name}"
-            self._run(environment, snapshot["id"], path, target)
+            self._run(environment, snapshot["id"], path, target, *options)
             done.append(path)
         if data not in done:
             raise RestoreError("The data folder is missing in this backup")
-        (self.folder / MARK).write_text(json.dumps({"complete": True}))
         return folders
 
     def _environment(self, source: str, key: str) -> dict[str, str]:
         if source.isdecimal():
-            if not socket_path(self.settings).exists():
-                raise RestoreError("The server does not run, or it is another version")
-            repository = repository_url(self.settings, int(source))
+            try:
+                repository = repository_url(self.settings, int(source))
+            except FileNotFoundError:
+                raise RestoreError("The server does not run, or it is another version") from None
         else:
             repository = str(Path(source).resolve())
         temporary = paths.tmp_dir(self.settings)
@@ -121,13 +124,14 @@ class Restore:
             raise RestoreError(result.stderr.strip()[-2000:] or "restic failed")
         return result.stdout
 
-    def _snapshot(self, environment: dict[str, str]) -> dict[str, Any]:
+    def _snapshots(self, environment: dict[str, str]) -> list[dict[str, Any]]:
+        """The newest is the last one."""
         found: list[dict[str, Any]] = json.loads(
             self._call(environment, "snapshots", "--json", "--host", "homejam", "--tag", "homejam")
         )
         if not found:
             raise RestoreError("There is no complete backup here")
-        return max(found, key=lambda snapshot: datetime.fromisoformat(snapshot["time"]))
+        return sorted(found, key=lambda snapshot: datetime.fromisoformat(snapshot["time"]))
 
     def _about(self, environment: dict[str, str], snapshot: dict[str, Any]) -> dict[str, str]:
         """Where everything was on the old server."""
@@ -147,9 +151,11 @@ class Restore:
         if size - present > free:
             raise RestoreError(f"The backup has {size // 1000**2} MB, only {free // 1000**2} MB are free")
 
-    def _run(self, environment: dict[str, str], snapshot: str, path: Path, target: Path) -> None:
+    def _run(
+        self, environment: dict[str, str], snapshot: str, path: Path, target: Path, *options: str
+    ) -> None:
         target.mkdir(mode=0o700, parents=True, exist_ok=True)
-        command = [*self.restic, "restore", f"{snapshot}:{path}", "--target", str(target), "--json"]
+        command = [*self.restic, "restore", f"{snapshot}:{path}", "--target", str(target), "--json", *options]
         with subprocess.Popen(
             [*command, "--no-lock", "--no-cache"],
             env=environment,
@@ -178,14 +184,20 @@ class Restore:
         """Where the data from before is now; None when there was none."""
         state = self._state()
         data, media = self.settings.data_dir.resolve(), self.settings.media_root.resolve()
-        new = self.folder / "data"
+        library = self.settings.library_dir.resolve()
+        # A folder of its own, for example a mounted one: then it stays, and what is in it is changed.
+        own_library = library != media / "music"
+        new, parts = self.folder / "data", self.folder / "media"
         if "before" not in state:
             check_database(new / "backups" / "latest.db")
             state["before"] = f"before-{now:%Y-%m-%d-%H%M%S}"
             self._save(state)
         before = state["before"]
         if not state.get("set_aside"):
-            for root, names in ((data, _names(data)), (media, [*MEDIA_PARTS, "tmp"])):
+            places = [(data, _names(data)), (media, [*MEDIA_PARTS, "tmp"])]
+            if own_library:
+                places.append((library, _names(library)))
+            for root, names in places:
                 for name in names:
                     if (root / name).exists():
                         (root / before).mkdir(mode=0o700, exist_ok=True)
@@ -193,22 +205,27 @@ class Restore:
             state["set_aside"] = True
             self._save(state)
 
-        for name in _names(new):
-            root = media if name in MEDIA_PARTS else data
-            _move(new / name, root / name)
-        parts = self.folder / "media"
-        library = self.settings.library_dir.resolve()
-        for name in MEDIA_PARTS:
-            if (parts / name).exists():
-                _move(parts / name, library if name == "music" and not library.exists() else media / name)
+        for source in (new, parts):
+            for name in _names(source):
+                if name.startswith("homejam.db"):
+                    # Only the checked copy counts. The files of a running database would change it.
+                    _delete(source / name)
+                elif name == "music" and own_library:
+                    library.mkdir(parents=True, exist_ok=True)
+                    for entry in _names(source / name):
+                        _move(source / name / entry, library / entry)
+                else:
+                    _move(source / name, (media if name in MEDIA_PARTS else data) / name)
+        for name in ("homejam.db-wal", "homejam.db-shm"):
+            (data / name).unlink(missing_ok=True)
         shutil.copyfile(data / "backups" / "latest.db", data / "homejam.db.new")
         os.replace(data / "homejam.db.new", data / "homejam.db")
-        if (self.folder / "folders").exists():
-            (self.folder / MARK).unlink()
-            shutil.rmtree(new, ignore_errors=True)
-            shutil.rmtree(parts, ignore_errors=True)
-        else:
-            shutil.rmtree(self.folder)
+        (self.folder / MARK).unlink()
+        for folder in (new, parts):
+            shutil.rmtree(folder, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            # Not when music folders wait in it.
+            self.folder.rmdir()
         return data / before if (data / before).exists() else None
 
     def _state(self) -> dict[str, Any]:
@@ -235,6 +252,13 @@ def _names(folder: Path) -> list[str]:
         for entry in folder.iterdir()
         if entry.name not in (FOLDER, "lost+found") and not entry.name.startswith("before-")
     )
+
+
+def _delete(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
 
 
 def _move(source: Path, target: Path) -> None:

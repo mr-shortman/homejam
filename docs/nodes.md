@@ -6,7 +6,8 @@ copy of everything, and the admin area shows whether it is well.
 - **It cannot read the copy.** The server encrypts with [restic](https://restic.net) before anything leaves it.
 - **It needs no open port and no VPN.** The node calls the server, never the other way round.
 - **Every node has a complete copy.** Any single one is enough to bring everything back.
-- **Nobody can destroy the copies through the server.** The node keeps what the server deletes for 30 days, and never replaces a file.
+- **Nobody can destroy the copies through the server.** The node keeps what the server deletes for 30 days, and never replaces a good file. These
+  are 30 days in which the node runs, so a wrong clock or a long time without power never deletes anything early.
 
 ## Setting one up
 
@@ -30,23 +31,29 @@ The first backup sends the whole library: 30 GB need about two hours at 40 Mbit/
 | `SERVER_URL`, `NODE_TOKEN` | | from the admin area |
 | `NODE_FOLDER` | | folder on the host, has to belong to the user 1000. In a compose file of your own it is `BACKUP_FOLDER`, the folder in the container |
 | `BACKUP_MAX_GB` | what is free | never more than this |
-| `KEEP_DELETED_DAYS` | 30 | how long deleted files stay |
+| `KEEP_DELETED_DAYS` | 30 | how many days deleted files stay |
 
 ## In the admin area
 
 - **Now, pause, go on, cancel.** A pause keeps what is there and holds back all backups to this node until you go on, also for days and
-  after a restart. "Cancel" only ends the one that runs; the next night comes the next one. A lost connection or a restart of the server
+  after a restart. "Cancel" only ends the one that runs or waits; the next night comes the next one. A lost connection or a restart of the server
   needs nothing: it goes on by itself.
-- **What it does right now:** the step, how much is done, the speed and the time left. The history has every backup with its steps,
+- **What it does right now:** the step, how much is looked through, how much went over the line, the speed and the time left. Files are looked
+  through faster than a slow line sends them, so "Sending the rest" can take a while at the end. The history has every backup with its steps,
   and what restic said about an error.
 - **Speed:** response time, line in both directions and the disk, for up to 30 days. "Slower than usual" compares a node with its own last two weeks.
-- **Limit:** "Upload at most" leaves room for the music on a slow line.
+- **Limit:** "Highest upload speed" leaves room for the music on a slow line. A change counts at once, also for a backup that runs.
 - **Warnings** are only for admins: a red dot at the settings and a notice on the home page of the web app.
 
 A backup contains the database, all songs, covers and settings. Files in [music folders](server.md#music-folders) only when you tick that at the
 folder, because a collection can be larger than all the rest; without them their songs come back as AAC.
 
 Kept are the last 7 days, 5 weeks and 12 months. Once a week the server reads 200 MB back, chosen at random, and compares them.
+
+When the server cannot read a file, the backup is marked as incomplete: the admin area says so, it does not count as a copy, and nothing older is
+sorted out until there is a complete one again. Bringing it back takes the missing files from the last complete night.
+
+**When the server has lost the key** (`data/backup.key`), it makes no new one by itself but asks for the one you stored.
 
 ## Bringing it back
 
@@ -76,8 +83,11 @@ it stopped. Afterwards everything is as in the last backup, also the accounts, s
 docker compose stop node
 docker compose run --rm node python -m homejam_node undelete
 docker compose run --rm node restic -r /backup repair index
-docker compose run --rm node restic -r /backup snapshots
+docker compose run --rm node restic -r /backup check --read-data
 ```
+
+`undelete` compares every file with its name and never replaces a good one by a damaged one. When restic complains about a single file afterwards,
+somebody has put it there on purpose; restic then prints the command that removes it.
 
 ## When something is wrong
 
@@ -86,4 +96,5 @@ docker compose run --rm node restic -r /backup snapshots
 | Not reachable | For more than 15 minutes. `docker compose logs node` on the node says why |
 | The folder is empty, although there were backups | Most likely the disk is not mounted. To begin anew on purpose, remove the node and add it again |
 | The folder holds the backups of another server | Choose another folder, or bring that backup back first |
+| The node sent something no honest node has | It handed out a file that would have taken all memory of the server. Do not use it any more |
 | Damaged data | The disk of the node is probably failing. Look at it with `smartctl`, and take a new folder on another disk |

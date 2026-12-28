@@ -30,8 +30,8 @@ export function formatTime(ms: number): string {
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
 
-/** Human-readable size, base 1024, one decimal above bytes (`0 B`, `1.5 KB`, `5.0 GB`). */
-export function formatBytes(bytes: number): string {
+/** Human-readable size, base 1024, one decimal above bytes (`0 B`, `1.5 KB`, `5.0 GB`; `5,0 GB` in German). */
+export function formatBytes(bytes: number, locale: Locale = "en"): string {
   const value = Math.max(0, bytes);
   if (value < 1024) return `${value} B`;
   let scaled = value;
@@ -40,7 +40,12 @@ export function formatBytes(bytes: number): string {
     scaled /= 1024;
     unit += 1;
   }
-  return `${scaled.toFixed(1)} ${BYTE_UNITS[unit]}`;
+  const number = scaled.toLocaleString(intlLocale(locale), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+    useGrouping: false,
+  });
+  return `${number} ${BYTE_UNITS[unit]}`;
 }
 
 function intlLocale(locale: Locale): string {

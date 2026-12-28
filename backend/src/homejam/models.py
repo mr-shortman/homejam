@@ -451,8 +451,13 @@ class Node(Base):
     token_hash: Mapped[str] = mapped_column(String, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
-    # null = no backups are held back.
+    # What an admin wants is here and not in memory, so a restart cannot forget it.
+    # Held back until somebody goes on; null = not paused.
     paused_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # A backup was asked for and has not begun yet.
+    wanted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    # After "Cancel": no backup by itself before this moment.
+    skip_until: Mapped[datetime | None] = mapped_column(DateTime)
     # So that a backup leaves room for the music; null = as fast as it goes.
     limit_mbit: Mapped[int | None] = mapped_column(Integer)
     # A run ended early: what it uploaded has to be put into the index first.
@@ -495,13 +500,15 @@ class BackupRun(Base):
     status: Mapped[str] = mapped_column(String)
     started_at: Mapped[datetime] = mapped_column(DateTime)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # What it becomes when it stops, while it still runs: "paused" or "cancelled".
+    ending: Mapped[str | None] = mapped_column(String)
     # `{"phase", "started_at"}` of every step.
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=text("'[]'"))
     files: Mapped[int | None] = mapped_column(Integer)
     # The size of everything, and what was new and had to be sent.
     total_bytes: Mapped[int | None] = mapped_column(Integer)
     added_bytes: Mapped[int | None] = mapped_column(Integer)
-    # Files that could not be read. The backup counts all the same.
+    # Some files could not be read, so it is not a complete one.
     unreadable: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     error_code: Mapped[str | None] = mapped_column(String)
     # What restic said, for the admin.

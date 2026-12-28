@@ -1,10 +1,12 @@
 /** Admin area → nodes: small programs elsewhere that keep encrypted backups, how they are and what they do. */
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
+import { useLocation } from "react-router";
 import { defineMessages, useLocale, useT } from "../../i18n";
 import { errorMessage } from "../../i18n/errors";
 import { api } from "../../lib/api";
+import { useConnection } from "../../lib/connection";
 import { formatDateTime } from "../../lib/format";
 import type { BackupNode, BackupNodes } from "../../lib/types";
 import { SetupFile } from "../../settings/SetupFile";
@@ -24,6 +26,8 @@ const messages = defineMessages({
     copyAway: "1 complete copy, away from the server.",
     copiesAway: "{copies} complete copies, in {places} places away from the server.",
     copiesAwayOne: "{copies} complete copies, in one place away from the server.",
+    copiesMixed: "{copies} complete copies, {away} of them away from the server.",
+    tokenFor: "Setting up {name}",
     daily: "Daily backup at",
     next: "Next one: {when}",
     noRestic: "restic is missing on the server, so there are no backups. The Docker image contains it.",
@@ -34,18 +38,18 @@ const messages = defineMessages({
     defaultName: "Backup",
     place: "Place",
     placeHint: "For example “Parents”. Leave it empty when it stands where the server does.",
-    limit: "Upload at most (Mbit/s)",
+    limit: "Highest upload speed (Mbit/s)",
     limitHint: "Leaves room for the music on a slow line. Empty: no limit.",
     save: "Save",
     cancel: "Cancel",
     step1: "Choose a computer with Docker that is always on, with a disk with enough space.",
     step2: "Save this file there as compose.node.yaml and set the folder for the backups. It has to exist and belong to the user 1000.",
     step3: "Start it: docker compose -f compose.node.yaml up -d",
-    step4: "After a few seconds the node is online here, and the first backup begins.",
-    deleteTitle: "Remove node",
+    step4: "After a few seconds the node is online here. The first backup begins when you have confirmed that the key is stored.",
+    deleteTitle: "Remove {name}?",
     deleteMessage: "It gets no more backups and can no longer connect. The backups on it stay until you delete them there.",
     deleteConfirm: "Remove",
-    renewTitle: "New token",
+    renewTitle: "New token for {name}?",
     renewMessage: "The node can only connect again when it has the new token. Its backups stay.",
     renewConfirm: "Make a new token",
   },
@@ -58,6 +62,8 @@ const messages = defineMessages({
     copyAway: "1 vollständige Kopie, nicht beim Server.",
     copiesAway: "{copies} vollständige Kopien, außer Haus an {places} Orten.",
     copiesAwayOne: "{copies} vollständige Kopien, außer Haus an einem Ort.",
+    copiesMixed: "{copies} vollständige Kopien, davon {away} außer Haus.",
+    tokenFor: "{name} einrichten",
     daily: "Tägliches Backup um",
     next: "Das nächste: {when}",
     noRestic: "Auf dem Server fehlt restic, darum gibt es keine Backups. Das Docker-Image enthält es.",
@@ -68,18 +74,18 @@ const messages = defineMessages({
     defaultName: "Backup",
     place: "Ort",
     placeHint: "Zum Beispiel „Eltern“. Lass ihn leer, wenn sie dort steht, wo der Server steht.",
-    limit: "Höchstens hochladen mit (Mbit/s)",
+    limit: "Maximale Upload-Geschwindigkeit (Mbit/s)",
     limitHint: "Lässt an einer langsamen Leitung Platz für die Musik. Leer: keine Grenze.",
     save: "Speichern",
     cancel: "Abbrechen",
     step1: "Nimm einen Rechner mit Docker, der immer an ist, und eine Platte mit genug Platz.",
     step2: "Speichere diese Datei dort als compose.node.yaml und trage den Ordner für die Backups ein. Er muss existieren und dem Benutzer 1000 gehören.",
     step3: "Starte sie: docker compose -f compose.node.yaml up -d",
-    step4: "Nach ein paar Sekunden ist die Node hier online, und das erste Backup beginnt.",
-    deleteTitle: "Node entfernen",
+    step4: "Nach ein paar Sekunden ist die Node hier online. Das erste Backup beginnt, sobald du bestätigt hast, dass der Schlüssel gespeichert ist.",
+    deleteTitle: "{name} entfernen?",
     deleteMessage: "Sie bekommt keine Backups mehr und kann sich nicht mehr verbinden. Die Backups auf ihr bleiben, bis du sie dort löschst.",
     deleteConfirm: "Entfernen",
-    renewTitle: "Neuer Token",
+    renewTitle: "Neuer Token für {name}?",
     renewMessage: "Die Node kann sich erst wieder verbinden, wenn sie den neuen Token hat. Ihre Backups bleiben.",
     renewConfirm: "Neuen Token machen",
   },
@@ -122,10 +128,21 @@ export function NodesSection() {
   const locale = useLocale((state) => state.locale);
   const queryClient = useQueryClient();
   const nodes = useNodes({ live: true });
+  const connected = useConnection((state) => state.online);
+  const { hash } = useLocation();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [created, setCreated] = useState<{ id: number; token: string } | null>(null);
   const [editing, setEditing] = useState<BackupNode | "new" | null>(null);
   const [question, setQuestion] = useState<{ node: BackupNode; about: "delete" | "renew" } | null>(null);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["nodes"] });
+
+  // The notice on the home page leads here. The sections above only have their height when they are loaded.
+  const ready = nodes.data !== undefined;
+  useEffect(() => {
+    if (hash !== "#nodes" || !ready) return;
+    heading.current?.scrollIntoView({ block: "start" });
+    heading.current?.focus({ preventScroll: true });
+  }, [hash, ready]);
 
   const change = useMutation({
     mutationFn: (request: () => Promise<BackupNodes>) => request(),
@@ -152,20 +169,23 @@ export function NodesSection() {
     },
   });
 
-  const error = [change, control, makeToken, remove].find((request) => request.isError)?.error ?? nodes.error;
+  const error = [change, makeToken, remove].find((request) => request.isError)?.error ?? nodes.error;
   const data = nodes.data;
   const list = data?.nodes ?? [];
 
-  function copies({ copies: count, places }: BackupNodes): string {
+  function copies({ copies: count, away, places }: BackupNodes): string {
     if (count === 0) return t("noCopy");
-    if (places === 0) return count === 1 ? t("copyHere") : t("copiesHere", { copies: count });
+    if (away === 0) return count === 1 ? t("copyHere") : t("copiesHere", { copies: count });
     if (count === 1) return t("copyAway");
+    if (away < count) return t("copiesMixed", { copies: count, away });
     return places === 1 ? t("copiesAwayOne", { copies: count }) : t("copiesAway", { copies: count, places });
   }
 
   return (
     <section id="nodes" className="space-y-3">
-      <h2>{t("heading")}</h2>
+      <h2 ref={heading} tabIndex={-1} className="scroll-mt-4 outline-none">
+        {t("heading")}
+      </h2>
       <p className="text-sm text-text-muted">{t("intro")}</p>
       {error && (
         <p className="text-sm text-danger" role="alert">
@@ -175,17 +195,17 @@ export function NodesSection() {
       {data && list.length > 0 && (
         <>
           {!data.available && <p className="text-sm text-danger">{t("noRestic")}</p>}
-          <BackupKey saved={data.key_saved} />
+          <BackupKey state={data.key} />
           <div className="card space-y-3 text-sm">
             <p className="font-medium">{copies(data)}</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <label htmlFor="node-backup-hour">{t("daily")}</label>
               <HourSelect
                 hour={data.hour}
-                disabled={change.isPending}
+                disabled={change.isPending || !connected}
                 onChange={(hour) => change.mutate(() => api.patch<BackupNodes>("/api/node-backups", { hour }))}
               />
-              {data.key_saved && (
+              {data.key === "saved" && (
                 <span className="text-text-muted">{t("next", { when: formatDateTime(data.next_at, locale) })}</span>
               )}
             </div>
@@ -197,25 +217,23 @@ export function NodesSection() {
           <NodeCard
             key={node.id}
             node={node}
-            canBackUp={data?.key_saved === true && data.available}
-            busy={control.isPending}
+            canBackUp={data?.key === "saved" && data.available}
+            busy={control.isPending || !connected}
+            error={control.isError && control.variables.id === node.id ? control.error : null}
             onControl={(action) => control.mutate({ id: node.id, action })}
             onEdit={() => setEditing(node)}
             onRenew={() => setQuestion({ node, about: "renew" })}
             onDelete={() => setQuestion({ node, about: "delete" })}
-          />
+          >
+            {created?.id === node.id && <NodeSetup key={created.token} title={t("tokenFor", { name: node.name })} token={created.token} />}
+          </NodeCard>
         ))}
       </ul>
-      {created !== null && (
-        <SetupFile
-          id="admin-node"
-          token={created.token}
-          steps={STEP_KEYS.map((key) => t(key))}
-          fileName="compose.node.yaml"
-          content={nodeComposeFile(window.location.origin, created.token)}
-        />
-      )}
-      <Button variant={list.length === 0 ? "primary" : "secondary"} onClick={() => setEditing("new")}>
+      <Button
+        variant={list.length === 0 ? "primary" : "secondary"}
+        disabled={!connected}
+        onClick={() => setEditing("new")}
+      >
         <Plus size={14} aria-hidden="true" />
         {t("add")}
       </Button>
@@ -223,11 +241,12 @@ export function NodesSection() {
       {editing !== null && (
         <NodeDialog
           node={editing === "new" ? null : editing}
-          onSave={(fields) => {
+          onSave={async (fields) => {
             if (editing === "new") {
-              makeToken.mutate(() => api.post<{ id: number; token: string }>("/api/nodes", fields));
+              setCreated(await api.post<{ id: number; token: string }>("/api/nodes", fields));
+              await queryClient.invalidateQueries({ queryKey: ["nodes"] });
             } else {
-              change.mutate(() => api.patch<BackupNodes>(`/api/nodes/${editing.id}`, fields));
+              queryClient.setQueryData(NODES_KEY, await api.patch<BackupNodes>(`/api/nodes/${editing.id}`, fields));
             }
           }}
           onClose={() => setEditing(null)}
@@ -235,7 +254,7 @@ export function NodesSection() {
       )}
       <ConfirmDialog
         open={question !== null}
-        title={t(question?.about === "renew" ? "renewTitle" : "deleteTitle")}
+        title={t(question?.about === "renew" ? "renewTitle" : "deleteTitle", { name: question?.node.name ?? "" })}
         message={t(question?.about === "renew" ? "renewMessage" : "deleteMessage")}
         confirmLabel={t(question?.about === "renew" ? "renewConfirm" : "deleteConfirm")}
         danger
@@ -248,6 +267,30 @@ export function NodesSection() {
         onClose={() => setQuestion(null)}
       />
     </section>
+  );
+}
+
+/** Token and file, in the card of the node they belong to. */
+function NodeSetup({ title, token }: { title: string; token: string }) {
+  const t = useT(messages);
+  const start = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    start.current?.scrollIntoView({ block: "center" });
+    start.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div className="space-y-2">
+      <h3 ref={start} tabIndex={-1} className="text-sm font-semibold wrap-anywhere outline-none">
+        {title}
+      </h3>
+      <SetupFile
+        id="admin-node"
+        token={token}
+        steps={STEP_KEYS.map((key) => t(key))}
+        fileName="compose.node.yaml"
+        content={nodeComposeFile(window.location.origin, token)}
+      />
+    </div>
   );
 }
 
@@ -280,7 +323,7 @@ function HourSelect({ hour, disabled, onChange }: { hour: number; disabled: bool
 interface NodeDialogProps {
   /** null: a new one. */
   node: BackupNode | null;
-  onSave: (fields: NodeFields) => void;
+  onSave: (fields: NodeFields) => Promise<void>;
   onClose: () => void;
 }
 
@@ -289,14 +332,16 @@ function NodeDialog({ node, onSave, onClose }: NodeDialogProps) {
   const [name, setName] = useState(node?.name ?? t("defaultName"));
   const [place, setPlace] = useState(node?.place ?? "");
   const [limit, setLimit] = useState(node?.limit_mbit?.toString() ?? "");
+  const locale = useLocale((state) => state.locale);
+  // The dialog stays open with what was typed until the server has it.
+  const save = useMutation({ mutationFn: onSave, onSuccess: onClose });
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim()) return;
     const fields: NodeFields = { name: name.trim(), place: place.trim() };
     if (node !== null) fields.limit_mbit = limit === "" ? null : Number(limit);
-    onSave(fields);
-    onClose();
+    save.mutate(fields);
   }
 
   return (
@@ -352,11 +397,16 @@ function NodeDialog({ node, onSave, onClose }: NodeDialogProps) {
             </p>
           </div>
         )}
+        {save.isError && (
+          <p className="text-sm text-danger" role="alert">
+            {errorMessage(save.error, locale)}
+          </p>
+        )}
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             {t("cancel")}
           </Button>
-          <Button type="submit" variant="primary">
+          <Button type="submit" variant="primary" disabled={save.isPending}>
             {t("save")}
           </Button>
         </DialogFooter>

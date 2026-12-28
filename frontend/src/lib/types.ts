@@ -703,6 +703,7 @@ export type NodeProblem =
   | "backup_failed"
   | "paused_long"
   | "backup_old"
+  | "files_missing"
   | "slow_connection"
   | "slow_disk";
 
@@ -749,6 +750,8 @@ export interface CurrentBackup {
   bytes_total: number;
   seconds_left: number | null;
   bytes_per_s: number | null;
+  /** What went over the line so far. Files are looked through faster than they can be sent. */
+  moved_bytes: number;
 }
 
 export interface BackupNode {
@@ -776,11 +779,14 @@ export interface BackupNode {
 export interface BackupNodes {
   nodes: BackupNode[];
   available: boolean;
-  key_saved: boolean;
+  /** `new`: not stored by the admin yet. `missing`: stored, but the server has lost it. */
+  key: "new" | "saved" | "missing";
   /** In UTC. */
   hour: number;
   next_at: string;
   copies: number;
+  /** How many of the copies are away from the server, and in how many places. */
+  away: number;
   places: number;
 }
 

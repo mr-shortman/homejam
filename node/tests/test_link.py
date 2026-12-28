@@ -12,7 +12,7 @@ import pytest
 
 from homejam_node import link as module
 from homejam_node.config import Config
-from homejam_node.link import Link, Refused
+from homejam_node.link import Link, Nonsense, Refused
 from homejam_node.store import Store
 
 NAME = hashlib.sha256(b"content").hexdigest()
@@ -115,7 +115,7 @@ def test_without_a_folder_it_is_only_watched(tmp_path: Path) -> None:
 
 
 def test_what_it_reports(tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(module, "measure_disk", lambda _root: (5.0, 90.0))
+    monkeypatch.setattr(store, "measure", lambda: (5.0, 90.0))
     server = FakeServer()
     talk(tmp_path, server, store)
     report = server.reports[0]
@@ -128,6 +128,31 @@ def test_what_it_reports(tmp_path: Path, store: Store, monkeypatch: pytest.Monke
 def test_a_wrong_token_or_an_old_server(tmp_path: Path, status: int) -> None:
     with pytest.raises(Refused):
         talk(tmp_path, FakeServer(status=status))
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        b"event: request\ndata: {broken\n\n",
+        b"event: request\ndata: []\n\n",
+        b'event: request\ndata: {"id": 1, "op": "list"}\n\n',
+        b'event: request\ndata: {"id": "a", "op": "get", "offset": -1}\n\n',
+        b'event: request\ndata: {"id": "a", "op": "get", "length": "x"}\n\n',
+        b"x" * 100_000,
+        b'event: request\ndata: {"id": "a", "op": "list", "kind": "data"}\n\n' * 500,
+    ],
+)
+def test_nonsense_ends_the_connection_and_not_the_program(tmp_path: Path, store: Store, frame: bytes) -> None:
+    server = FakeServer()
+
+    async def events() -> Any:
+        yield b": connected\n\n"
+        yield frame
+        await asyncio.sleep(5)
+
+    server.events = events  # type: ignore[method-assign]
+    with pytest.raises(Nonsense):
+        talk(tmp_path, server, store)
 
 
 def test_it_connects_again(monkeypatch: pytest.MonkeyPatch) -> None:

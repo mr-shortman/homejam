@@ -102,10 +102,11 @@ const baseHandlers = {
   "GET /api/nodes": () => ({
     nodes: [],
     available: true,
-    key_saved: false,
+    key: "new",
     hour: 2,
     next_at: "2026-01-02T02:00:00Z",
     copies: 0,
+    away: 0,
     places: 0,
   }),
   "GET /api/admin/transfer": () => ({ incoming: null, outgoing: null }),

@@ -41,8 +41,8 @@ const messages = defineMessages({
     rtt_ms: "Antwortzeit",
     up_mbit: "Von der Node zum Server",
     down_mbit: "Vom Server zur Node",
-    disk_ms: "Platte antwortet nach",
-    disk_mb_s: "Platte liest",
+    disk_ms: "Festplatte antwortet nach",
+    disk_mb_s: "Festplatte liest",
     hint: "Längere Zeiträume zeigen den schlechtesten Wert jedes Abschnitts. Während eines Backups wird nicht gemessen.",
     history: "Verlauf",
     none: "Noch kein Backup.",
@@ -75,12 +75,18 @@ export function NodeDetails({ node }: { node: BackupNode }) {
   const [days, setDays] = useState<number>(7);
   const samples = useQuery({
     queryKey: ["nodes", node.id, "samples", days],
-    queryFn: () => api.get<NodeSample[]>(`/api/nodes/${node.id}/samples?days=${days}`),
+    // With its period: until the new one is there, the old values stay on their own axis.
+    queryFn: async () => ({
+      days,
+      rows: await api.get<NodeSample[]>(`/api/nodes/${node.id}/samples?days=${days}`),
+    }),
     placeholderData: keepPreviousData,
   });
   const runs = useQuery({
-    queryKey: ["nodes", node.id, "runs"],
+    // Every step is a change that is worth another look.
+    queryKey: ["nodes", node.id, "runs", node.current?.run_id, node.current?.phase, node.last_run?.id],
     queryFn: () => api.get<BackupRun[]>(`/api/nodes/${node.id}/runs`),
+    placeholderData: keepPreviousData,
   });
   const error = samples.error ?? runs.error;
   const deleted = node.storage?.deleted_bytes ?? 0;
@@ -110,14 +116,14 @@ export function NodeDetails({ node }: { node: BackupNode }) {
         </div>
         {samples.data ? (
           <div className={`grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 ${samples.isPlaceholderData ? "opacity-60" : ""}`}>
-            {CHARTS.filter(({ key }) => samples.data.some((sample) => sample[key] !== null)).map(({ key, unit }) => (
+            {CHARTS.filter(({ key }) => samples.data.rows.some((sample) => sample[key] !== null)).map(({ key, unit }) => (
               <SpeedChart
-                key={key}
+                key={`${key}-${samples.data.days}`}
                 title={t(key)}
                 unit={unit}
-                days={days}
+                days={samples.data.days}
                 now={node.speeds[key]}
-                points={samples.data.flatMap((sample) =>
+                points={samples.data.rows.flatMap((sample) =>
                   sample[key] === null ? [] : [{ at: Date.parse(sample.at), value: sample[key] }],
                 )}
               />
@@ -141,7 +147,7 @@ export function NodeDetails({ node }: { node: BackupNode }) {
         {node.last_check_ok === true && node.last_check_at !== null && (
           <p>{t("checked", { when: formatRelative(node.last_check_at, locale) })}</p>
         )}
-        {deleted > 0 && <p>{t("deleted", { size: formatBytes(deleted) })}</p>}
+        {deleted > 0 && <p>{t("deleted", { size: formatBytes(deleted, locale) })}</p>}
         {node.version !== null && <p>{t("version", { version: node.version })}</p>}
       </div>
     </div>
@@ -160,12 +166,12 @@ function RunItem({ run }: { run: BackupRun }) {
     run.finished_at !== null && t("took", { time: formatDuration(seconds(run.started_at, run.finished_at)) }),
     run.added_bytes !== null &&
       run.total_bytes !== null &&
-      t("sent", { added: formatBytes(run.added_bytes), total: formatBytes(run.total_bytes) }),
+      t("sent", { added: formatBytes(run.added_bytes, locale), total: formatBytes(run.total_bytes, locale) }),
   ].filter(Boolean);
   return (
     <li className="text-sm">
       <details>
-        <summary className="cursor-pointer">
+        <summary className="cursor-pointer pointer-coarse:py-1.5">
           <span className="tabular-nums">{formatDateTime(run.started_at, locale)}</span>
           {" · "}
           <span className={run.status === "failed" ? "text-danger" : "font-medium"}>{tBackup(run.status)}</span>

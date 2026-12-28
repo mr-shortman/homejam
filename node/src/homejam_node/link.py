@@ -14,7 +14,7 @@ import httpx
 
 from homejam_node import __version__
 from homejam_node.config import Config
-from homejam_node.store import Store, StoreError, measure_disk
+from homejam_node.store import Store, StoreError
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +24,9 @@ REFUSED_RETRY_S = 60
 # The server sends a ping every 15 s.
 SILENCE_S = 40
 PARALLEL = 8
+# restic never has more than a handful at once. A server that sends more, or lines without end, is not ours.
+MAX_WAITING = 64
+MAX_LINE_BYTES = 64 * 1024
 
 REPORT_S = 60
 DISK_S = 3600
@@ -34,6 +37,10 @@ EXPIRE_S = 6 * 3600
 
 class Refused(Exception):
     """The server does not accept the token, or does not know nodes yet."""
+
+
+class Nonsense(Exception):
+    """The server sends what no server of Homejam sends."""
 
 
 class Link:
@@ -69,6 +76,8 @@ class Link:
                     logger.error("%s", error)
                     await asyncio.sleep(REFUSED_RETRY_S)
                     continue
+                except Nonsense as error:
+                    logger.error("The server sends something strange: %s", error)
                 except (httpx.HTTPError, httpx.InvalidURL) as error:
                     logger.warning("No connection to the server: %s", error or type(error).__name__)
                 if time.monotonic() - started > 60:
@@ -89,12 +98,14 @@ class Link:
                 if stream.status_code == 404:
                     raise Refused("This server does not know nodes yet. Update it.")
                 stream.raise_for_status()
-                async for event, data in sse_events(stream.aiter_lines()):
+                async for event, data in sse_events(lines_of(stream.aiter_bytes())):
                     if reporting is None:
                         logger.info("Connected to the server")
                         reporting = asyncio.create_task(self._report())
                     if event == "request":
-                        task = asyncio.create_task(self._serve(json.loads(data)))
+                        if len(self._tasks) >= MAX_WAITING:
+                            raise Nonsense("too many requests at once")
+                        task = asyncio.create_task(self._serve(parse_request(data)))
                         self._tasks.add(task)
                         task.add_done_callback(self._tasks.discard)
         finally:
@@ -157,7 +168,7 @@ class Link:
                 response.raise_for_status()
                 async for chunk in response.aiter_bytes(1024**2):
                     await asyncio.to_thread(writer.write, chunk)
-            await asyncio.to_thread(writer.finish, size)
+            await asyncio.to_thread(writer.finish)
         finally:
             await asyncio.to_thread(writer.discard)
 
@@ -196,7 +207,9 @@ class Link:
             state["rtt_ms"] = await self._ping()
         if not self._tasks and state.get("storage") is not None and self._due("disk", DISK_S):
             assert self._store is not None
-            state["disk_ms"], state["disk_mb_s"] = await asyncio.to_thread(measure_disk, self._store.root)
+            measured = await asyncio.to_thread(self._store.measure)
+            if measured is not None:
+                state["disk_ms"], state["disk_mb_s"] = measured
         if not self._tasks and self._due("speed", SPEED_S):
             state["up_mbit"], state["down_mbit"] = await self._speed()
         return state
@@ -230,6 +243,21 @@ class Link:
         return bits / up, bits / down
 
 
+def parse_request(data: str) -> dict[str, Any]:
+    try:
+        request = json.loads(data)
+        texts = [request["id"], request["op"], request.get("kind", ""), request.get("name", "")]
+        numbers = [request.get(key) for key in ("size", "offset", "length")]
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise Nonsense("a request that cannot be read") from None
+    if not all(isinstance(text, str) for text in texts):
+        raise Nonsense("a request that cannot be read")
+    if not all(number is None or (type(number) is int and number >= 0) for number in numbers):
+        raise Nonsense("a request that cannot be read")
+    checked: dict[str, Any] = request
+    return checked
+
+
 async def _once(body: bytes) -> AsyncIterator[bytes]:
     yield body
 
@@ -239,6 +267,16 @@ async def _in_thread(chunks: Iterator[bytes]) -> AsyncIterator[bytes]:
     following: Callable[[], bytes | None] = lambda: next(chunks, None)  # noqa: E731
     while (chunk := await asyncio.to_thread(following)) is not None:
         yield chunk
+
+
+async def lines_of(chunks: AsyncIterator[bytes]) -> AsyncIterator[str]:
+    rest = b""
+    async for chunk in chunks:
+        *lines, rest = (rest + chunk).split(b"\n")
+        if len(rest) > MAX_LINE_BYTES or any(len(line) > MAX_LINE_BYTES for line in lines):
+            raise Nonsense("a line without an end")
+        for line in lines:
+            yield line.removesuffix(b"\r").decode(errors="replace")
 
 
 async def sse_events(lines: AsyncIterator[str]) -> AsyncIterator[tuple[str | None, str]]:

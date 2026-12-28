@@ -50,8 +50,10 @@ export function SpeedChart({ title, unit, days, now, points }: SpeedChartProps) 
   const x = (at: number) => ((at - start) / (end - start)) * WIDTH;
   const y = (value: number) => HEIGHT - (value / max) * HEIGHT;
   const text = (value: number) =>
-    `${value.toLocaleString(locale, { maximumFractionDigits: value < 10 ? 1 : 0 })} ${unit}`;
+    `${value.toLocaleString(locale, value < 1 ? { maximumSignificantDigits: 1 } : { maximumFractionDigits: value < 10 ? 1 : 0 })} ${unit}`;
   const point = active === null ? undefined : points[active];
+  // Without a choice the last value is the one that counts.
+  const read = point ?? points.at(-1);
 
   function follow(event: PointerEvent) {
     const box = area.current?.getBoundingClientRect();
@@ -61,7 +63,7 @@ export function SpeedChart({ title, unit, days, now, points }: SpeedChartProps) 
   }
 
   function step(by: number) {
-    setActive((current) => Math.min(points.length - 1, Math.max(0, (current ?? points.length) + by)));
+    setActive((current) => Math.min(points.length - 1, Math.max(0, (current ?? points.length - 1) + by)));
   }
 
   return (
@@ -79,15 +81,19 @@ export function SpeedChart({ title, unit, days, now, points }: SpeedChartProps) 
         aria-valuemin={0}
         aria-valuemax={Math.max(0, points.length - 1)}
         aria-valuenow={active ?? points.length - 1}
-        aria-valuetext={point ? `${text(point.value)}, ${formatDateTime(new Date(point.at).toISOString(), locale)}` : undefined}
+        aria-valuetext={read && `${text(read.value)}, ${formatDateTime(new Date(read.at).toISOString(), locale)}`}
         onPointerMove={follow}
         onPointerDown={follow}
-        onPointerLeave={() => setActive(null)}
+        onPointerLeave={(event) => {
+          // A finger always leaves. What it touched stays until something else is touched.
+          if (event.pointerType === "mouse") setActive(null);
+        }}
         onBlur={() => setActive(null)}
         onKeyDown={(event) => {
-          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          const by = { ArrowLeft: -1, ArrowRight: 1, Home: -points.length, End: points.length }[event.key];
+          if (by === undefined) return;
           event.preventDefault();
-          step(event.key === "ArrowLeft" ? -1 : 1);
+          step(by);
         }}
       >
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" className="size-full overflow-visible" aria-hidden="true">

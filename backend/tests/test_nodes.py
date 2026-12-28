@@ -1,6 +1,7 @@
 """Nodes: who may do what, the exchange of requests, how fast they are and what admins are told."""
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
 from typing import Any
@@ -77,6 +78,8 @@ def test_only_admins_see_and_change_nodes(admin_client: TestClient, client_facto
         ("POST", f"/api/nodes/{node.id}/backup/start"),
         ("GET", "/api/node-backups/key"),
         ("POST", "/api/node-backups/key/saved"),
+        ("POST", "/api/node-backups/key/restore"),
+        ("POST", "/api/node-backups/key/forget"),
         ("PATCH", "/api/node-backups"),
     ):
         body = {"name": "x", "hour": 1} if method in ("POST", "PATCH") else None
@@ -147,6 +150,8 @@ def run_with_node(app: FastAPI, node: FakeNode, scenario: Callable[..., Any]) ->
     async def main() -> None:
         hub: NodeHub = app.state.nodes
         bus = app.state.node_events
+        # The one of the test client is another one.
+        bus.bind_loop(asyncio.get_running_loop())
         subscriber = bus.subscribe(node.id, is_admin=False)
         hub.connect(node.id)
         transport = httpx.ASGITransport(app=app)
@@ -273,7 +278,8 @@ def test_names_from_a_node_are_checked(admin_client: TestClient, app: FastAPI) -
     async def scenario(hub: NodeHub, asked: Any, http: httpx.AsyncClient) -> None:
         repository = NodeRepository(app.state.settings, hub)
         transport = httpx.ASGITransport(app=repository.app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://restic") as restic:
+        base_url = f"http://restic/{repository.secret}"
+        async with httpx.AsyncClient(transport=transport, base_url=base_url) as restic:
             asking = asyncio.create_task(restic.get(f"/{node.id}/keys/"))
             request = await asked()
             files = [{"name": "../../etc/passwd", "size": 1}, {"name": "a" * 64, "size": 2}]
@@ -281,8 +287,61 @@ def test_names_from_a_node_are_checked(admin_client: TestClient, app: FastAPI) -
             assert (await asking).json() == ["a" * 64]
             for wrong in ("/other/", "/data/..%2f..%2fetc", "/data/abc"):
                 assert (await restic.get(f"/{node.id}{wrong}")).status_code == 404, wrong
+            asking = asyncio.create_task(restic.get(f"/{node.id}/keys/"))
+            request = await asked()
+            await http.post(f"/api/node/requests/{request['id']}/answer?status=200", content=b'[{"no": 1}]')
+            assert (await asking).status_code == 502
             # restic retries this, so it has to be an error and not an empty list.
             assert (await restic.get("/99/data/")).status_code == 503
+
+    run_with_node(app, node, scenario)
+
+
+def test_a_key_file_that_takes_all_memory_never_reaches_restic(
+    admin_client: TestClient, app: FastAPI
+) -> None:
+    node = FakeNode(admin_client)
+    honest = {"N": 32768, "r": 8, "p": 13, "data": "x"}
+
+    async def scenario(hub: NodeHub, asked: Any, http: httpx.AsyncClient) -> None:
+        repository = NodeRepository(app.state.settings, hub)
+        transport = httpx.ASGITransport(app=repository.app)
+        base_url = f"http://restic/{repository.secret}"
+        async with httpx.AsyncClient(transport=transport, base_url=base_url) as restic:
+
+            async def key(content: bytes) -> int:
+                asking = asyncio.create_task(restic.get(f"/{node.id}/keys/{'a' * 64}"))
+                request = await asked()
+                await http.post(f"/api/node/requests/{request['id']}/answer?status=200", content=content)
+                return (await asking).status_code
+
+            assert await key(json.dumps(honest).encode()) == 200
+            assert hub.hostile == {}
+            for wrong in ({"N": 2**24}, {"r": 2**20}, {"p": 2**20}, {"N": -1}, {"N": "x"}, {"N": None}):
+                assert await key(json.dumps({**honest, **wrong}).encode()) == 403, wrong
+                assert hub.hostile.pop(node.id)
+            assert await key(b"[" * 10_000) == 403
+            assert await key(b"x" * 20_000) == 502
+
+    run_with_node(app, node, scenario)
+
+
+def test_restic_that_ends_in_the_middle_leaves_nothing(admin_client: TestClient, app: FastAPI) -> None:
+    node = FakeNode(admin_client)
+
+    async def broken() -> AsyncIterator[bytes]:
+        yield b"x" * 1000
+        raise NodeError(499, "restic ended")
+
+    async def scenario(hub: NodeHub, asked: Any, http: httpx.AsyncClient) -> None:
+        asking = asyncio.create_task(hub.request(node.id, "put", kind="data", name="a", body=broken()))
+        request = await asked()
+        # Too short, which the node notices. No error in the log of the server.
+        assert (await http.get(f"/api/node/requests/{request['id']}/body")).content == b"x" * 1000
+        with pytest.raises(NodeError) as error:
+            await asyncio.wait_for(asking, 1)
+        assert error.value.status == 499
+        assert hub._exchanges == {}
 
     run_with_node(app, node, scenario)
 
@@ -382,7 +441,7 @@ def test_what_admins_are_told(admin_client: TestClient) -> None:
 
 def test_storage_problems_of_a_connected_node(admin_client: TestClient) -> None:
     node = FakeNode(admin_client)
-    node.hub.connect(node.id)
+    node.hub._connections[node.id] = object()
     node.report(storage={**STORAGE, "free_bytes": GB})
     assert node.shown()["problems"] == ["storage_full"]
     node.report(storage_problem="not_mounted")
@@ -390,22 +449,39 @@ def test_storage_problems_of_a_connected_node(admin_client: TestClient) -> None:
 
 
 def test_copies_and_places(admin_client: TestClient) -> None:
-    def seen() -> tuple[int, int]:
+    def seen() -> tuple[int, int, int]:
         answer = admin_client.get("/api/nodes").json()
-        return answer["copies"], answer["places"]
+        return answer["copies"], answer["away"], answer["places"]
 
     here, mum, aunt = (
         FakeNode(admin_client, name, place) for name, place in (("a", ""), ("b", "Mum"), ("c", "mum"))
     )
-    assert seen() == (0, 0)
+    assert seen() == (0, 0, 0)
     here.add_run("done", timedelta(hours=1))
-    assert seen() == (1, 0)
+    assert seen() == (1, 0, 0)
     mum.add_run("done", timedelta(hours=1))
     aunt.add_run("done", timedelta(hours=1))
-    assert seen() == (3, 1)
+    assert seen() == (3, 2, 1)
     # A damaged one is none.
     aunt.change(last_check_ok=False)
-    assert seen() == (2, 1)
+    assert seen() == (2, 1, 1)
+    mum.change(last_seen_at=utcnow())
+    # One night without every file changes nothing, a folder that is gone does.
+    mum.add_run("done", timedelta(minutes=9), unreadable=True)
+    assert seen() == (2, 1, 1) and mum.shown()["problems"] == ["files_missing"]
+    mum.add_run("failed", timedelta(minutes=8), error_code="node_failed")
+    assert seen() == (2, 1, 1)
+    mum.add_run("failed", timedelta(minutes=7), error_code="backup_gone")
+    assert seen() == (1, 0, 0)
+    here.report(storage_problem="not_mounted")
+    assert seen() == (0, 0, 0)
+
+
+def test_an_incomplete_backup_is_no_copy(admin_client: TestClient) -> None:
+    node = FakeNode(admin_client)
+    node.add_run("done", timedelta(hours=1), unreadable=True)
+    assert admin_client.get("/api/nodes").json()["copies"] == 0
+    assert node.shown()["last_backup_at"] is None
 
 
 def test_removing_a_node_removes_what_belongs_to_it(admin_client: TestClient) -> None:

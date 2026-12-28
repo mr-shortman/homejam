@@ -1886,7 +1886,7 @@ backup_now() {
   # The live database stays out: a copy of it while it is written to can be damaged. The snapshot is complete.
   mounts=(-v "$(absolute "$(data_folder)"):/homejam/data:ro" -v "$PWD/.env:/homejam/.env:ro")
   names=(.env data)
-  skip=(--exclude=data/tmp --exclude=data/transfer --exclude=data/restore --exclude=data/restic-cache '--exclude=data/homejam.db*' '--exclude=data/backups/homejam-*.db')
+  skip=(--exclude=data/tmp --exclude=data/transfer --exclude=data/restore --exclude=data/restic-cache '--exclude=data/before-*' '--exclude=data/homejam.db*' '--exclude=data/backups/homejam-*.db')
   if is_split; then
     mounts=("${mounts[@]}" -v "$(absolute "$(media_folder)"):/homejam/media:ro")
     for part in $MEDIA_PARTS; do
@@ -1982,6 +1982,7 @@ restore_node() {
 restore_tool() {
   local options=(-v "$(absolute "$(data_folder)"):/data" -e DATA_DIR=/data -e PUBLIC_URL=http://localhost)
   if is_split; then options=("${options[@]}" -v "$(absolute "$(media_folder)"):/media" -e MEDIA_DIR=/media); fi
+  if has_part compose.library.yaml; then options=("${options[@]}" -v "$(env_get LIBRARY_FOLDER):/library" -e LIBRARY_FOLDER=/library); fi
   while [[ $1 != -- ]]; do options=("${options[@]}" "$1"); shift; done
   shift
   $DOCKER run --rm -i --network none --user 0:0 --entrypoint python "${options[@]}" "$(image)" -m homejam.restore "$@"
@@ -1990,7 +1991,12 @@ restore_tool() {
 finish_restore() {
   local secret
   in_data 0:0 "chown -R $APP_ID:$APP_ID /data && chmod 700 /data && chmod 600 /data/homejam.db" </dev/null
-  if is_split; then own_media "$(absolute "$(media_folder)")"; fi
+  if is_split; then
+    own_media "$(absolute "$(media_folder)")"
+    # What was there before, and music folders that wait.
+    in_folder "$(absolute "$(media_folder)")" 0:0 "for part in before-* restore; do [ ! -e \"\$part\" ] || chown -R $APP_ID:$APP_ID \"\$part\"; done" </dev/null
+  fi
+  if has_part compose.library.yaml; then in_folder "$(env_get LIBRARY_FOLDER)" 0:0 "chown -R $APP_ID:$APP_ID ." </dev/null; fi
   # The tokens of bridges and analyzers count only with the secret they were made with.
   secret=$(in_data 0:0 'cat /data/backups/settings.json' </dev/null | sed -n 's/.*"session_secret": *"\([^"\\]*\)".*/\1/p')
   if ((${#secret} >= 32)); then env_set SESSION_SECRET "$secret"; fi

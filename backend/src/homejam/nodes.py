@@ -133,17 +133,24 @@ class NodeHub:
         self._reports: dict[int, Report] = {}
         self._sampled_at: dict[int, datetime] = {}
         self.disconnected_at: dict[int, float] = {}
+        # Why a node is not to be trusted any more: it handed out something no honest one has.
+        self.hostile: dict[int, str] = {}
         # Bytes that backups moved, for the speed.
         self.moved: Counter[int] = Counter()
         # The last refusal, because restic only knows that something failed.
         self.refusals: dict[int, int] = {}
         # The backups look whether there is something to do now.
         self.wake: Callable[[], None] = lambda: None
+        # Bytes per second for backups to a node. Counts at once, also for one that runs.
+        self.limits: dict[int, float] = {}
+        self._next_at: dict[int, float] = {}
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     # --- connection -----------------------------------------------------------------------------------------
 
     def connect(self, node_id: int) -> object:
         connection = object()
+        self._loop = asyncio.get_running_loop()
         self._connections[node_id] = connection
         self.disconnected_at.pop(node_id, None)
         self.publish()
@@ -164,7 +171,11 @@ class NodeHub:
         self.publish()
 
     def forget(self, node_id: int) -> None:
-        """It was removed, or has another token."""
+        """It was removed, or has another token. Thread-safe."""
+        if self._loop is not None and not self._loop.is_closed():
+            self._loop.call_soon_threadsafe(self._forget, node_id)
+
+    def _forget(self, node_id: int) -> None:
         self._node_events.close_streams(node_id)
         if node_id in self._connections:
             self._gone(node_id)
@@ -246,12 +257,26 @@ class NodeHub:
             raise NodeError(410, "This request has no body")
 
         async def chunks() -> AsyncIterator[bytes]:
-            async for chunk in body:
-                exchange.touched = time.monotonic()
-                self.moved[node_id] += len(chunk)
-                yield chunk
+            try:
+                async for chunk in body:
+                    await self._pace(node_id, len(chunk))
+                    exchange.touched = time.monotonic()
+                    self.moved[node_id] += len(chunk)
+                    yield chunk
+            except NodeError as exc:
+                # restic ended, for example because of a pause. The node gets a file that is too short.
+                exchange.fail(exc)
 
         return chunks()
+
+    async def _pace(self, node_id: int, size: int) -> None:
+        limit = self.limits.get(node_id)
+        if limit is None:
+            return
+        now = time.monotonic()
+        begin = max(self._next_at.get(node_id, now), now)
+        self._next_at[node_id] = begin + size / limit
+        await asyncio.sleep(begin - now)
 
     async def answer(
         self, node_id: int, exchange_id: str, status: int, size: int | None, chunks: AsyncIterator[bytes]
@@ -371,12 +396,24 @@ def is_slow(values: Sequence[float], harmless: float, *, more_is_better: bool) -
 
 
 def last_runs(db: Session, node_id: int) -> tuple[BackupRun | None, BackupRun | None]:
-    """The last one that ended, and the last one that worked."""
+    """The last one that ended, and the last one with every file. By the id: the clock may have been wrong."""
     ended = select(BackupRun).where(BackupRun.node_id == node_id, BackupRun.status != "running")
-    newest = BackupRun.started_at.desc(), BackupRun.id.desc()
-    last = db.scalar(ended.order_by(*newest).limit(1))
-    done = db.scalar(ended.where(BackupRun.status == "done").order_by(*newest).limit(1))
-    return last, done
+    last = db.scalar(ended.order_by(BackupRun.id.desc()).limit(1))
+    complete = ended.where(BackupRun.status == "done", ~BackupRun.unreadable)
+    return last, db.scalar(complete.order_by(BackupRun.id.desc()).limit(1))
+
+
+# After these nobody can tell whether the older backups are still there.
+_LOST = ("backup_gone", "other_key", "untrusted", "damaged")
+
+
+def has_copy(node: Node, last: BackupRun | None, done: BackupRun | None, report: Report | None) -> bool:
+    """Whether everything could be brought back from this node, as far as anybody knows."""
+    if done is None or node.last_check_ok is False:
+        return False
+    if report is not None and report.storage_problem is not None:
+        return False
+    return not (last is not None and last.status == "failed" and last.error_code in _LOST)
 
 
 def problems(
@@ -405,6 +442,8 @@ def problems(
     keeps_backups = done is not None or (report is not None and report.storage is not None)
     if last is not None and last.status == "failed":
         found.append("backup_failed")
+    if last is not None and last.status == "done" and last.unreadable:
+        found.append("files_missing")
     if node.paused_at is not None:
         if node.paused_at < now - PAUSE_MAX_AGE:
             found.append("paused_long")

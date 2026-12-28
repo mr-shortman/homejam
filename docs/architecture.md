@@ -682,12 +682,20 @@ Decided on 2026-12-28: backups in several places that belong to other people as 
   talks to `node_repository.py`, which speaks its REST protocol on a socket only the user of the server can open.
 - **A complete copy on every node** instead of parts on several: bringing it back needs one node and the key, not enough nodes at the same time.
 - **The node does not trust the server.** It never replaces a file, compares every file with its name, which is its hash, and keeps deleted ones for 30 days.
-  It cannot know whether a deletion is right, because it cannot read anything. Only locks are deleted at once.
-- **The server does not trust the node.** Names from a node are checked before restic sees them, and restic notices every changed byte.
+  It cannot know whether a deletion is right, because it cannot read anything. Only locks are deleted at once. The days count while the node runs
+  (`Store._grow_older`), because a Raspberry Pi has no clock of its own.
+- **The server does not trust the node.** Names from a node are checked before restic sees them, and restic notices every changed byte. Only key files are
+  read before anybody can tell who wrote them, and they say how much memory they need: `node_repository.is_harmless_key` refuses the greedy ones.
 - **A pause ends restic.** `repair index` finds what was uploaded, so a pause, a lost line and a restart are the same thing and may last for days.
   Stopping the process instead (`SIGSTOP`) would keep its memory, a lock and open requests.
+- **What an admin wants is in the database** (`wanted`, `paused_at`, `skip_until`, `ending`), and `_claim` chooses the next backup in one transaction with
+  it. In memory a pause could come a moment too late, and a restart forgot what was waiting.
+- **The event loop never waits for the database.** It sends the music, and SQLite has one writer: everything of the backups that writes runs in threads.
+- **An incomplete backup is no copy.** It has a tag in restic, and nothing older goes until there is a complete one.
+- **The limit is ours and not the one of restic,** so it can change while a backup runs.
 - **An empty folder is no new beginning** when there was a backup before: more likely the disk is not mounted.
-- **The backups begin when the admin has confirmed the key.** It lies in the data folder, in clear text like everything else there: it protects
+- **The backups begin when the admin has confirmed the key,** and the database keeps its fingerprint: a key that is gone is asked for and never replaced
+  in silence. It lies in the data folder, in clear text like everything else there: it protects
   against whoever has the node, not against whoever has the server.
 - **One backup at a time,** with two processor cores and a small heap: 130 MB of memory for 30 GB of music instead of 425 MB, and still faster than any line.
 - **Slow means slower than usual,** by the median of three values against the last two weeks. A fixed limit would always warn about a Raspberry Pi

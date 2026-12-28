@@ -177,6 +177,7 @@ export function HomePage() {
   if (empty) {
     return (
       <div className="page mx-auto max-w-md pt-14! text-center">
+        <NodeNotice />
         <Logo className="mx-auto h-20 w-20 text-accent" />
         <h1>{t(online ? "welcomeTitle" : "offlineTitle")}</h1>
         <p className="text-text-muted">{t(online ? "welcomeBody" : "offlineBody")}</p>

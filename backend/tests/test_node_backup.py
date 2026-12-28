@@ -22,12 +22,24 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from homejam import node_backup
 from homejam.config import Settings
 from homejam.main import create_app
-from homejam.models import BackupRun, MusicFolder, Node, set_server_state, utcnow
-from homejam.node_backup import KEY_SAVED, BackupManager, backup_key, key_path, last_due
+from homejam.models import BackupRun, MusicFolder, Node, utcnow
+from homejam.node_backup import (
+    BackupManager,
+    Current,
+    clean_key,
+    confirm_key,
+    key_path,
+    last_due,
+    make_key,
+    read_key,
+    restic_environment,
+    write_key,
+)
 from homejam.nodes import Report, Storage
-from homejam.restore import Restore, RestoreError, clean_key
+from homejam.restore import Restore, RestoreError
 from tests.helpers import db_session
 
 NODE = Path(__file__).parents[2] / "node"
@@ -37,35 +49,68 @@ needs_restic = pytest.mark.skipif(shutil.which("restic") is None, reason="restic
 # --- the key --------------------------------------------------------------------------------------------
 
 
-def test_the_key_is_made_once_and_only_for_us(settings: Settings) -> None:
+def test_the_key(settings: Settings) -> None:
     settings.data_dir.mkdir(parents=True)
-    key = backup_key(settings)
-    assert len(key) == 39 and key == backup_key(settings)
+    key = make_key()
+    assert len(key) == 39 and key != make_key()
+    write_key(settings, key)
+    assert read_key(settings) == key
     assert key_path(settings).stat().st_mode & 0o777 == 0o600
     assert clean_key(key.lower().replace("-", " ")) == key
     assert clean_key(key.replace("-", "")) == key
     assert clean_key(" my own password \n") == "my own password"
 
 
-def test_backups_begin_only_after_the_key_is_saved(admin_client: TestClient) -> None:
+def test_backups_begin_only_after_the_key_is_saved(admin_client: TestClient, app: FastAPI) -> None:
     node_id = admin_client.post("/api/nodes", json={"name": "a"}).json()["id"]
     refused = admin_client.post(f"/api/nodes/{node_id}/backup/start")
     assert (refused.status_code, refused.json()["error"]["code"]) == (409, "backup_key_not_saved")
-    assert admin_client.get("/api/node-backups/key").json()["saved"] is False
-    assert admin_client.post("/api/node-backups/key/saved").json()["key_saved"] is True
-    assert admin_client.get("/api/node-backups/key").json()["saved"] is True
+    assert admin_client.get("/api/nodes").json()["key"] == "new"
+    key = admin_client.get("/api/node-backups/key").json()["key"]
+    assert admin_client.get("/api/node-backups/key").json()["key"] == key
+    assert admin_client.post("/api/node-backups/key/saved", json={"key": "x"}).status_code == 409
+    assert admin_client.post("/api/node-backups/key/saved", json={"key": key}).json()["key"] == "saved"
+    assert admin_client.post(f"/api/nodes/{node_id}/backup/start").status_code == 200
+
+
+def test_a_lost_key_is_never_replaced_in_silence(admin_client: TestClient, settings: Settings) -> None:
+    key = admin_client.get("/api/node-backups/key").json()["key"]
+    admin_client.post("/api/node-backups/key/saved", json={"key": key})
+    node_id = admin_client.post("/api/nodes", json={"name": "a"}).json()["id"]
+    for damage in (lambda: key_path(settings).unlink(), lambda: write_key(settings, make_key())):
+        damage()
+        assert admin_client.get("/api/nodes").json()["key"] == "missing"
+        shown = admin_client.get("/api/node-backups/key")
+        assert (shown.status_code, shown.json()["error"]["code"]) == (409, "backup_key_missing")
+        assert admin_client.post(f"/api/nodes/{node_id}/backup/start").status_code == 409
+        wrong = admin_client.post("/api/node-backups/key/restore", json={"key": make_key()})
+        assert (wrong.status_code, wrong.json()["error"]["code"]) == (422, "wrong_backup_key")
+        typed = key.lower().replace("-", " ")
+        answer = admin_client.post("/api/node-backups/key/restore", json={"key": typed})
+        assert answer.json()["key"] == "saved" and read_key(settings) == key
+    # Giving up is only possible when it is lost.
+    assert admin_client.post("/api/node-backups/key/forget").json()["key"] == "saved"
+    key_path(settings).unlink()
+    assert admin_client.post("/api/node-backups/key/forget").json()["key"] == "new"
+    assert admin_client.get("/api/node-backups/key").json()["key"] != key
 
 
 # --- when -----------------------------------------------------------------------------------------------
 
 
+NOW = datetime(2026, 12, 28, 12, 0)
+
+
 @pytest.fixture
-def manager(admin_client: TestClient, app: FastAPI) -> BackupManager:
+def manager(admin_client: TestClient, app: FastAPI, settings: Settings) -> BackupManager:
     backups: BackupManager = app.state.node_backups
     backups.restic = (sys.executable,)
+    backups.now = lambda: NOW
+    key = make_key()
+    write_key(settings, key)
     with db_session(admin_client) as db:
-        set_server_state(db, KEY_SAVED, "x")
-        db.add(Node(name="a", token_hash="a", created_at=utcnow()))
+        confirm_key(db, key)
+        db.add(Node(name="a", token_hash="a", created_at=NOW))
         db.commit()
     app.state.nodes.online = lambda _node_id: True
     storage = Storage(total_bytes=1, free_bytes=1, used_bytes=0)
@@ -73,7 +118,10 @@ def manager(admin_client: TestClient, app: FastAPI) -> BackupManager:
     return backups
 
 
-NOW = datetime(2026, 12, 28, 12, 0)
+def add_run(client: TestClient, status: str, started: datetime, error: str | None = None) -> None:
+    with db_session(client) as db:
+        db.add(BackupRun(node_id=1, status=status, started_at=started, error_code=error))
+        db.commit()
 
 
 @pytest.mark.parametrize(
@@ -89,6 +137,9 @@ NOW = datetime(2026, 12, 28, 12, 0)
         # An hour does not bring a disk back.
         ("failed", "backup_gone", NOW - timedelta(minutes=70), False),
         ("failed", "backup_gone", NOW - timedelta(hours=11), True),
+        # The clock was set back by some minutes, or it was wrong by years.
+        ("done", None, NOW + timedelta(minutes=10), False),
+        ("done", None, NOW + timedelta(days=5000), True),
     ],
 )
 def test_when_a_backup_is_due(
@@ -99,24 +150,86 @@ def test_when_a_backup_is_due(
     started: datetime,
     due: bool,
 ) -> None:
-    manager.now = lambda: NOW
-    assert manager._next() == 1  # the first one, at once
-    with db_session(admin_client) as db:
-        db.add(BackupRun(node_id=1, status=status, started_at=started, error_code=error))
-        db.commit()
-    assert (manager._next() == 1) is due
+    add_run(admin_client, status, started, error)
+    assert (manager._claim() is not None) is due
+
+
+def test_the_first_backup_begins_at_once(manager: BackupManager) -> None:
+    assert manager._claim() is not None
+
+
+def test_failures_rest_whatever_the_clock_says(manager: BackupManager) -> None:
+    assert manager._claim() is not None
+    # Nobody asked for the next one, so it waits. "Interrupted" alone would begin at once, again and again.
+    manager._ended_at[1] = time.monotonic()
+    assert manager._claim() is None
+    manager._ended_at[1] = time.monotonic() - 61
+    assert manager._claim() is not None
 
 
 def test_a_pause_holds_backups_back(admin_client: TestClient, manager: BackupManager) -> None:
     assert admin_client.post("/api/nodes/1/backup/pause").json()["nodes"][0]["paused_at"] is not None
-    assert manager._next() is None
+    assert manager._claim() is None
     shown = admin_client.post("/api/nodes/1/backup/start").json()["nodes"][0]
     assert (shown["paused_at"], shown["queued"]) == (None, True)
-    # Twice is once.
-    admin_client.post("/api/nodes/1/backup/start")
-    assert manager.queue == [1]
-    assert admin_client.post("/api/nodes/1/backup/cancel").json()["nodes"][0]["queued"] is False
+    assert manager._claim() is not None
+    assert admin_client.get("/api/nodes").json()["nodes"][0]["queued"] is False
     assert admin_client.post("/api/nodes/1/backup/explode").status_code == 422
+
+
+def test_what_was_asked_for_survives_a_restart(admin_client: TestClient, manager: BackupManager) -> None:
+    add_run(admin_client, "done", NOW)
+    assert manager._claim() is None
+    admin_client.post("/api/nodes/1/backup/start")
+    again = BackupManager(manager._settings, manager._engine, manager._sessions, manager._hub)
+    again.restic, again.now = manager.restic, manager.now
+    assert again._claim() is not None
+
+
+def test_a_cancelled_backup_waits_for_the_next_night(
+    admin_client: TestClient, manager: BackupManager
+) -> None:
+    # It waited, and nothing was ever backed up: without the wish of the admin it would begin at once.
+    admin_client.post("/api/nodes/1/backup/start")
+    assert admin_client.post("/api/nodes/1/backup/cancel").json()["nodes"][0]["queued"] is False
+    assert manager._claim() is None
+    # Begun before two and cancelled after it: this night is over.
+    add_run(admin_client, "cancelled", NOW.replace(hour=1, minute=58))
+    assert manager._claim() is None
+    manager.now = lambda: NOW + timedelta(hours=13)
+    assert manager._claim() is None
+    manager.now = lambda: NOW + timedelta(hours=14)
+    assert manager._claim() is not None
+
+
+def test_an_answered_pause_is_a_pause(admin_client: TestClient, manager: BackupManager) -> None:
+    """Whatever happens at the same moment: before the choice, after it, and in a server that then ends."""
+    claimed = manager._claim()
+    assert claimed is not None
+    admin_client.post("/api/nodes/1/backup/pause")
+    assert manager._write_phase(claimed.run_id, "snapshot") == "paused"
+    # The server ends here. The next one does not go on.
+    assert manager._claim() is None
+    with db_session(admin_client) as db:
+        run = db.get(BackupRun, claimed.run_id)
+        assert run is not None and (run.status, run.steps) == ("paused", [])
+    # "Go on" while the last one is still being stopped is not lost either.
+    admin_client.post("/api/nodes/1/backup/start")
+    claimed = manager._claim()
+    assert claimed is not None
+    admin_client.post("/api/nodes/1/backup/pause")
+    shown = admin_client.post("/api/nodes/1/backup/start").json()["nodes"][0]
+    assert shown["queued"] is True and shown["paused_at"] is None
+    assert manager._write_phase(claimed.run_id, "snapshot") == "paused"
+    assert manager._claim() is not None
+
+
+def test_progress_never_makes_nonsense() -> None:
+    current = Current(1, 1, NOW)
+    current.progress({"bytes_done": 208, "total_bytes": 180, "seconds_remaining": 1415690675285})
+    assert (current.bytes_done, current.bytes_total, current.seconds_left) == (208, 208, None)
+    current.progress({"bytes_done": 10, "total_bytes": 180, "seconds_remaining": 60})
+    assert (current.bytes_done, current.bytes_total, current.seconds_left) == (10, 180, 60)
 
 
 def test_the_hour_of_the_backup(admin_client: TestClient) -> None:
@@ -156,7 +269,7 @@ def test_what_is_backed_up(tmp_path: Path) -> None:
             db.commit()
         assert backups.sources() == [*parts, folder]
         excluded = backups.excludes()
-        assert data / "homejam.db*" in excluded and data / "audio" in excluded
+        assert f"{data}/homejam.db*" in excluded and f"{data}/audio" in excluded
 
 
 # --- everything together --------------------------------------------------------------------------------
@@ -165,7 +278,7 @@ def test_what_is_backed_up(tmp_path: Path) -> None:
 class Installation:
     """A server with its background tasks and the node as a program of its own."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, data: str = "data") -> None:
         self.folder = folder
         self.disk = folder / "disk"
         self.disk.mkdir(parents=True)
@@ -174,7 +287,7 @@ class Installation:
             self.port = free.getsockname()[1]
         self.url = f"http://localhost:{self.port}"
         self.settings = Settings(
-            data_dir=folder / "data",
+            data_dir=folder / data,
             public_url=self.url,
             session_secret="s" * 40,
             sound_search=False,
@@ -197,7 +310,8 @@ class Installation:
             account = {"username": "admin", "password": "adminpass1", "code": self.app.state.setup_code.value}
             assert self.http.post("/api/auth/setup", json=account).status_code == 201
             self.token = self.http.post("/api/nodes", json={"name": "Attic"}).json()["token"]
-            self.http.post("/api/node-backups/key/saved")
+            key = self.http.get("/api/node-backups/key").json()
+            assert self.http.post("/api/node-backups/key/saved", json=key).status_code == 200
         else:
             login = {"username": "admin", "password": "adminpass1"}
             assert self.http.post("/api/auth/login", json=login).status_code == 200
@@ -249,10 +363,16 @@ class Installation:
         self.wait(lambda: len(self.runs()) >= runs and self.runs()[0]["status"] != "running")
         return self.runs()[0]
 
+    @property
+    def key(self) -> str:
+        key = read_key(self.settings)
+        assert key is not None
+        return key
+
     def restic(self, *arguments: str) -> str:
         environment = {
             **os.environ,
-            "RESTIC_PASSWORD": backup_key(self.settings),
+            "RESTIC_PASSWORD": self.key,
             "RESTIC_REPOSITORY": str(self.disk),
         }
         result = subprocess.run(
@@ -320,7 +440,7 @@ def test_a_backup_and_the_way_back(installation: Installation, tmp_path: Path) -
         restore.fetch(str(installation.disk), "wrong")
     with pytest.raises(RestoreError, match="Nothing was fetched"):
         restore.apply(NOW)
-    assert restore.fetch(str(installation.disk), backup_key(installation.settings).lower()) == []
+    assert restore.fetch(str(installation.disk), installation.key.lower()) == []
     before = restore.apply(NOW)
     assert before == tmp_path / "new" / "before-2026-12-28-120000"
     assert (before / "homejam.db").read_text() == "the empty library of the new server"
@@ -441,6 +561,134 @@ def test_the_backup_of_another_server_is_not_touched(installation: Installation,
     assert {name: after[name] for name in before} == before
 
 
+@needs_restic
+def test_files_that_cannot_be_read(installation: Installation, tmp_path: Path) -> None:
+    installation.start_node()
+    assert installation.finish(1)["status"] == "done"
+    precious = installation.settings.audio_dir / "aa" / "aa1.m4a"
+    content = precious.read_bytes()
+    (installation.settings.audio_dir / "aa" / "new.m4a").write_bytes(b"new")
+    # Changed as well: otherwise restic knows it from the last time and does not read it.
+    os.utime(precious, (1, 1))
+    precious.chmod(0)
+    installation.do("start")
+    run = installation.finish(2)
+    assert (run["status"], run["unreadable"]) == ("done", True) and "aa1.m4a" in run["error_text"]
+    # The old complete one may not be sorted out now.
+    assert "expire" not in [step["phase"] for step in run["steps"]]
+    answer = installation.http.get("/api/nodes").json()
+    assert answer["copies"] == 1 and answer["nodes"][0]["problems"] == ["files_missing"]
+    # Bringing it back takes the song from the night before, and the rest from the last one.
+    restore = Restore(Settings(data_dir=tmp_path / "new", public_url="http://testserver"))
+    restore.fetch(str(installation.disk), installation.key)
+    restore.apply(NOW)
+    audio = restore.settings.audio_dir / "aa"
+    assert (audio / "aa1.m4a").read_bytes() == content and (audio / "new.m4a").read_bytes() == b"new"
+    with closing(sqlite3.connect(restore.settings.db_path)) as db:
+        assert db.execute("SELECT count(*) FROM backup_runs").fetchone() == (2,)
+    precious.chmod(0o600)
+    installation.do("start")
+    assert installation.finish(3)["unreadable"] is False
+    assert installation.node()["problems"] == []
+
+
+@needs_restic
+def test_a_lock_that_a_crash_left(installation: Installation) -> None:
+    installation.start_node()
+    assert installation.finish(1)["status"] == "done"
+    # `prune` locks everything for itself. Ended like by a power cut, it takes nothing back.
+    pruning = subprocess.Popen(
+        ["restic", "--no-cache", "prune", "--max-unused", "0"],
+        env={**os.environ, "RESTIC_PASSWORD": installation.key, "RESTIC_REPOSITORY": str(installation.disk)},
+        stdout=subprocess.DEVNULL,
+    )
+    installation.wait(lambda: any((installation.disk / "locks").iterdir()))
+    pruning.kill()
+    pruning.wait()
+    if not any((installation.disk / "locks").iterdir()):
+        pytest.skip("restic was faster")
+    installation.do("start")
+    assert installation.finish(2)["status"] == "done"
+    assert list((installation.disk / "locks").iterdir()) == []
+
+
+@needs_restic
+def test_removing_a_node_that_is_busy(installation: Installation) -> None:
+    installation.http.patch("/api/nodes/1", json={"limit_mbit": 4})
+    installation.start_node()
+    installation.wait(lambda: (installation.node()["current"] or {}).get("phase") == "upload")
+    assert installation.http.delete("/api/nodes/1").status_code == 204
+    assert installation.http.get("/api/nodes").json()["nodes"] == []
+    # restic could take its lock back before the connection ended.
+    assert list((installation.disk / "locks").iterdir()) == []
+
+
+@needs_restic
+def test_a_new_limit_counts_at_once(installation: Installation) -> None:
+    installation.http.patch("/api/nodes/1", json={"limit_mbit": 2})
+    installation.start_node()
+    installation.wait(lambda: (installation.node()["current"] or {}).get("phase") == "upload")
+    time.sleep(3)
+    # 9 MB would need 36 seconds.
+    assert installation.node()["current"] is not None
+    installation.http.patch("/api/nodes/1", json={"limit_mbit": None})
+    start = time.monotonic()
+    assert installation.finish(1)["status"] == "done"
+    assert time.monotonic() - start < 12
+
+
+@needs_restic
+def test_a_check_that_could_not_look_proves_nothing(installation: Installation, tmp_path: Path) -> None:
+    fake = tmp_path / "restic"
+    fake.write_text(
+        '#!/bin/sh\n[ "$1" = check ] && { echo "Fatal: no luck" >&2; exit 1; }\nexec restic "$@"\n'
+    )
+    fake.chmod(0o700)
+    installation.app.state.node_backups.restic = (str(fake),)
+    installation.start_node()
+    run = installation.finish(1)
+    assert (run["status"], run["error_code"]) == ("failed", "check_failed")
+    assert installation.node()["last_check_ok"] is None
+
+
+@needs_restic
+def test_a_folder_with_signs_that_restic_reads_as_patterns(tmp_path: Path) -> None:
+    installation = Installation(tmp_path / "old", "da[ta] *?")
+    (installation.settings.audio_dir / "aa").mkdir(parents=True)
+    installation.start()
+    try:
+        installation.start_node()
+        assert installation.finish(1)["status"] == "done"
+        names = installation.restic("ls", "latest")
+        assert "latest.db" in names and "homejam.db" not in names and "restic-cache" not in names
+    finally:
+        installation.stop_node()
+        installation.stop()
+
+
+@needs_restic
+def test_the_music_plays_while_the_database_is_busy(installation: Installation) -> None:
+    """Another writer holds the database for seconds. Requests that only read must not notice."""
+    installation.start_node()
+    assert installation.finish(1)["status"] == "done"
+    slowest = 0.0
+    with closing(sqlite3.connect(installation.settings.db_path, isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        pausing = threading.Thread(target=installation.do, args=("pause",))
+        installation.app.state.node_backups.wake()
+        pausing.start()
+        with httpx.Client(base_url=installation.url, timeout=30) as http:
+            for _ in range(40):
+                start = time.monotonic()
+                assert http.get("/api/health").status_code == 200
+                slowest = max(slowest, time.monotonic() - start)
+                time.sleep(0.05)
+        other.execute("ROLLBACK")
+        pausing.join()
+    assert slowest < 0.5
+    assert installation.node()["paused_at"] is not None
+
+
 # --- apply ----------------------------------------------------------------------------------------------
 
 
@@ -487,6 +735,44 @@ def test_apply_goes_on_after_an_error(tmp_path: Path, monkeypatch: pytest.Monkey
     assert (data / "homejam.db").is_file()
 
 
+def test_files_of_a_running_database_do_not_count(tmp_path: Path) -> None:
+    restore = prepared(tmp_path)
+    for name in ("homejam.db", "homejam.db-wal", "homejam.db-shm"):
+        (restore.folder / "data" / name).write_text("from the running server")
+    restore.apply(NOW)
+    data = restore.settings.data_dir
+    assert (data / "homejam.db").read_bytes().startswith(b"SQLite format 3")
+    assert not (data / "homejam.db-wal").exists() and not (data / "homejam.db-shm").exists()
+
+
+def test_a_folder_of_its_own_for_the_originals(tmp_path: Path) -> None:
+    restore = prepared(tmp_path)
+    library = tmp_path / "library"
+    (library / "Old").mkdir(parents=True)
+    (library / "Old" / "1.flac").write_text("old")
+    (restore.folder / "data" / "music" / "New").mkdir(parents=True)
+    (restore.folder / "data" / "music" / "New" / "1.flac").write_text("new")
+    restore.settings = restore.settings.model_copy(update={"library_folder": library})
+    before = restore.apply(NOW)
+    assert before is not None
+    assert contents(library) == {"New/1.flac": b"new", f"{before.name}/Old/1.flac": b"old"}
+
+
+def test_a_second_restore_keeps_the_first(tmp_path: Path) -> None:
+    restore = prepared(tmp_path)
+    first = restore.apply(NOW)
+    data = restore.folder / "data"
+    (data / "backups").mkdir(parents=True)
+    with closing(sqlite3.connect(data / "backups" / "latest.db")) as db:
+        db.execute("CREATE TABLE t (x)")
+        db.commit()
+    (restore.folder / "state.json").write_text('{"complete": true}')
+    second = restore.apply(NOW + timedelta(minutes=1))
+    assert first is not None and second is not None
+    assert (first / "audio" / "old.m4a").read_text() == "old"
+    assert (second / "audio" / "new.m4a").read_text() == "new"
+
+
 def test_a_damaged_database_changes_nothing(tmp_path: Path) -> None:
     restore = prepared(tmp_path)
     (restore.folder / "data" / "backups" / "latest.db").write_bytes(b"SQLite format 3\0" + b"x" * 5000)
@@ -496,27 +782,26 @@ def test_a_damaged_database_changes_nothing(tmp_path: Path) -> None:
 
 
 def test_restic_gets_no_secrets_of_the_server(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
-    from homejam.node_backup import restic_environment
-
     monkeypatch.setenv("SESSION_SECRET", "abc123")
     settings.data_dir.mkdir(parents=True)
+    monkeypatch.setattr(node_backup, "repository_url", lambda _settings, node_id: f"rest:{node_id}")
+    write_key(settings, "the-key")
     environment = restic_environment(settings, 3)
     assert "abc123" not in str(environment) and "SESSION_SECRET" not in environment
-    assert backup_key(settings) not in str(environment)
+    assert "the-key" not in str(environment)
 
 
 def test_the_loop_survives_errors(manager: BackupManager) -> None:
     async def main() -> None:
         calls = 0
 
-        def broken() -> int | None:
+        def broken() -> None:
             nonlocal calls
             calls += 1
             if calls == 1:
                 raise OSError("disk")
-            return None
 
-        manager._next = broken  # type: ignore[method-assign]
+        manager._claim = broken  # type: ignore[method-assign]
         running = asyncio.create_task(manager.run())
         await asyncio.sleep(0.2)
         manager.wake()

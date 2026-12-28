@@ -9,7 +9,7 @@ import sys
 
 from homejam_node.config import ConfigError, backup_folder, load_config
 from homejam_node.link import Link
-from homejam_node.store import Store
+from homejam_node.store import DELETED, Store
 
 
 def undelete() -> None:
@@ -17,8 +17,10 @@ def undelete() -> None:
     folder = backup_folder()
     if folder is None or not folder.is_dir():
         sys.exit("BACKUP_FOLDER is not set or not there")
-    count = Store(folder).bring_back()
-    print(f"{count} files are back. Now run: restic -r {folder} repair index")
+    result = Store(folder).bring_back()
+    print(f"{result.files} files are back. Now run: restic -r {folder} repair index")
+    if result.damaged:
+        print(f"{result.damaged} deleted files are damaged and stay in {folder}/{DELETED}")
 
 
 async def serve() -> None:

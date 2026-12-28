@@ -1,7 +1,8 @@
 /** One node: whether it is well, what its backup does, and the buttons for it. */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronDown, KeyRound, Pause, Pencil, Play, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../../i18n";
+import { errorMessage } from "../../i18n/errors";
 import { formatBytes, formatDuration, formatRelative } from "../../lib/format";
 import type { BackupNode, CurrentBackup } from "../../lib/types";
 import { Button, IconButton } from "../../ui/Button";
@@ -26,7 +27,8 @@ const messages = defineMessages({
     queued: "Waits for its turn",
     queuedOffline: "Begins when the node is online again",
     stopping: "Stopping…",
-    amount: "{done} of {total}",
+    amount: "looked through {done} of {total}",
+    sent: "{size} transferred",
     files: "{done} of {total} files",
     speed: "{speed}/s",
     left: "{time} left",
@@ -53,7 +55,8 @@ const messages = defineMessages({
     queued: "Wartet, bis es dran ist",
     queuedOffline: "Beginnt, sobald die Node wieder online ist",
     stopping: "Wird angehalten…",
-    amount: "{done} von {total}",
+    amount: "{done} von {total} durchgesehen",
+    sent: "{size} übertragen",
     files: "{done} von {total} Dateien",
     speed: "{speed}/s",
     left: "noch {time}",
@@ -70,14 +73,18 @@ export type BackupAction = "start" | "pause" | "cancel";
 interface NodeCardProps {
   node: BackupNode;
   canBackUp: boolean;
+  /** A request is on its way, or there is no connection. */
   busy: boolean;
+  /** Why the last button did not work. */
+  error: Error | null;
   onControl: (action: BackupAction) => void;
   onEdit: () => void;
   onRenew: () => void;
   onDelete: () => void;
+  children?: ReactNode;
 }
 
-export function NodeCard({ node, canBackUp, busy, onControl, onEdit, onRenew, onDelete }: NodeCardProps) {
+export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRenew, onDelete, children }: NodeCardProps) {
   const t = useT(messages);
   const tProblem = useT(problemMessages);
   const tBackup = useT(backupMessages);
@@ -89,7 +96,7 @@ export function NodeCard({ node, canBackUp, busy, onControl, onEdit, onRenew, on
   const facts = [
     node.place || t("here"),
     storage !== null
-      ? t("free", { free: formatBytes(storage.free_bytes), total: formatBytes(storage.total_bytes) })
+      ? t("free", { free: formatBytes(storage.free_bytes, locale), total: formatBytes(storage.total_bytes, locale) })
       : node.online && !node.problems.includes("storage_gone") && t("noStorage"),
   ].filter(Boolean);
 
@@ -98,7 +105,7 @@ export function NodeCard({ node, canBackUp, busy, onControl, onEdit, onRenew, on
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{node.name}</div>
-          <div className="text-xs text-text-muted">
+          <div className="text-xs text-text-muted wrap-anywhere">
             <span className={node.online ? "text-accent" : ""}>
               {node.online
                 ? t("online")
@@ -134,49 +141,76 @@ export function NodeCard({ node, canBackUp, busy, onControl, onEdit, onRenew, on
         </ul>
       )}
 
-      {current !== null ? (
-        <Progress current={current} />
-      ) : (
-        <div className="text-sm">
-          <p>
-            {node.queued
-              ? t(node.online ? "queued" : "queuedOffline")
-              : paused
-                ? t("pausedSince", { when: formatRelative(node.paused_at!, locale) })
-                : node.last_backup_at !== null
-                  ? t("lastBackup", { when: formatRelative(node.last_backup_at, locale) })
-                  : t("noBackup")}
-          </p>
-          {paused && last?.status === "paused" && <p className="text-text-muted">{t("pausedPart")}</p>}
-        </div>
+      {/* The height of the progress is always there: the buttons below must not move away under a finger. */}
+      <div className="min-h-19 sm:min-h-15">
+        {current !== null ? (
+          <Progress current={current} />
+        ) : (
+          <div className="text-sm">
+            <p>
+              {node.queued
+                ? t(node.online ? "queued" : "queuedOffline")
+                : paused
+                  ? t("pausedSince", { when: formatRelative(node.paused_at!, locale) })
+                  : node.last_backup_at !== null
+                    ? t("lastBackup", { when: formatRelative(node.last_backup_at, locale) })
+                    : t("noBackup")}
+            </p>
+            {paused && last?.status === "paused" && <p className="text-text-muted">{t("pausedPart")}</p>}
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <p className="text-sm text-danger" role="alert">
+          {errorMessage(error, locale)}
+        </p>
       )}
 
+      {/* Every button keeps its place. Otherwise a double click on "Back up now" would also hit "Pause". */}
       <div className="flex flex-wrap items-center gap-2">
-        {!stoppable && canBackUp && (storage !== null || paused) && (
-          <Button size="sm" variant={paused ? "primary" : "secondary"} disabled={busy} onClick={() => onControl("start")}>
-            {paused ? <Play size={14} aria-hidden="true" /> : <Upload size={14} aria-hidden="true" />}
-            {t(paused ? "resume" : "backUp")}
-          </Button>
-        )}
-        {!paused && canBackUp && storage !== null && (
-          <Button size="sm" disabled={busy || current?.stopping} onClick={() => onControl("pause")}>
-            <Pause size={14} aria-hidden="true" />
-            {t("pause")}
-          </Button>
+        {canBackUp && (storage !== null || paused || stoppable) && (
+          <>
+            <Button
+              size="sm"
+              className="min-w-38 pointer-coarse:min-h-11"
+              variant={paused ? "primary" : "secondary"}
+              disabled={busy || stoppable}
+              onClick={() => onControl("start")}
+            >
+              {paused ? <Play size={14} aria-hidden="true" /> : <Upload size={14} aria-hidden="true" />}
+              {t(paused ? "resume" : "backUp")}
+            </Button>
+            <Button
+              size="sm"
+              className="pointer-coarse:min-h-11"
+              disabled={busy || paused || current?.stopping}
+              onClick={() => onControl("pause")}
+            >
+              <Pause size={14} aria-hidden="true" />
+              {t("pause")}
+            </Button>
+          </>
         )}
         {stoppable && (
-          <Button size="sm" disabled={busy || current?.stopping} onClick={() => onControl("cancel")}>
+          <Button
+            size="sm"
+            className="pointer-coarse:min-h-11"
+            disabled={busy || current?.stopping}
+            onClick={() => onControl("cancel")}
+          >
             <X size={14} aria-hidden="true" />
             {t("cancel")}
           </Button>
         )}
         {node.last_seen_at !== null && (
-          <Button size="sm" variant="ghost" className="ml-auto" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Button size="sm" variant="ghost" className="ml-auto pointer-coarse:min-h-11" aria-expanded={open} onClick={() => setOpen(!open)}>
             {t("details")}
             <ChevronDown size={16} aria-hidden="true" className={`transition ${open ? "rotate-180" : ""}`} />
           </Button>
         )}
       </div>
+      {children}
       {open && <NodeDetails node={node} />}
     </li>
   );
@@ -186,16 +220,20 @@ function Progress({ current }: { current: CurrentBackup }) {
   const t = useT(messages);
   const tBackup = useT(backupMessages);
   const locale = useLocale((state) => state.locale);
-  const uploading = current.phase === "upload" && current.bytes_total > 0;
-  const percent = uploading ? Math.min(100, (current.bytes_done / current.bytes_total) * 100) : null;
+  const counted = current.phase === "upload" && current.bytes_total > 0;
+  // restic is through with the files long before a slow line has sent them. How long that takes nobody knows.
+  const rest = counted && current.bytes_done >= current.bytes_total;
+  const percent = counted && !rest ? Math.min(99, (current.bytes_done / current.bytes_total) * 100) : null;
   const count = (value: number) => value.toLocaleString(locale);
+  const size = (bytes: number) => formatBytes(bytes, locale);
   const facts = [
-    uploading && t("amount", { done: formatBytes(current.bytes_done), total: formatBytes(current.bytes_total) }),
-    uploading && t("files", { done: count(current.files_done), total: count(current.files_total) }),
-    current.bytes_per_s !== null && t("speed", { speed: formatBytes(current.bytes_per_s) }),
-    uploading && current.seconds_left !== null && t("left", { time: formatDuration(current.seconds_left) }),
+    counted && !rest && t("amount", { done: size(current.bytes_done), total: size(current.bytes_total) }),
+    counted && !rest && t("files", { done: count(current.files_done), total: count(current.files_total) }),
+    counted && t("sent", { size: size(current.moved_bytes) }),
+    current.bytes_per_s !== null && t("speed", { speed: size(current.bytes_per_s) }),
+    counted && !rest && current.seconds_left !== null && t("left", { time: formatDuration(current.seconds_left) }),
   ].filter(Boolean);
-  const label = current.stopping ? t("stopping") : tBackup(current.phase);
+  const label = current.stopping ? t("stopping") : tBackup(rest ? "uploadRest" : current.phase);
   return (
     <div className="text-sm">
       <div className="flex justify-between gap-4">

@@ -4,14 +4,21 @@ Every node has a complete copy, so any single one is enough to bring everything 
 time. A pause ends restic: what was uploaded stays, `repair index` finds it, and the next run goes on from
 there. So a pause may last for days, and a restart of the server or a lost line are the same thing.
 
+What an admin wants is in the database (`Node.wanted`, `paused_at`, `skip_until`, `BackupRun.ending`), and
+`_claim` decides in one transaction with it what runs next. So a pause that was answered is a pause, whatever
+happens at the same moment. The database is only used in threads: it may wait for another writer, and the
+event loop sends the music.
+
 The key is a file in the data folder. The admin has to confirm that a copy of it is somewhere else, because
 without it no backup can be read by anybody."""
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -23,17 +30,20 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, delete, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from homejam import paths
 from homejam.backup import write_latest
 from homejam.config import Settings
+from homejam.db import begin_write
 from homejam.errors import AppError
 from homejam.models import (
     BackupRun,
     MusicFolder,
     Node,
+    ServerState,
     get_server_state,
     set_server_state,
     utcnow,
@@ -43,13 +53,15 @@ from homejam.nodes import NodeHub
 
 logger = logging.getLogger(__name__)
 
-KEY_SAVED = "backup_key_saved_at"
+# The fingerprint of the key that the admin has stored.
+KEY_SAVED = "backup_key_saved"
 HOUR = "node_backup_hour"
 DEFAULT_HOUR = 2
 # What a new installation needs besides the data folder, see `restore.py`.
 SETTINGS_FILE = "settings.json"
-# Besides the database copy these parts of the data folder can be made again or belong to this moment.
 CACHE_DIR = "restic-cache"
+# On a snapshot that lacks files, for `restore.py`.
+INCOMPLETE_TAG = "incomplete"
 
 KEEP = ("--keep-daily", "7", "--keep-weekly", "5", "--keep-monthly", "12")
 PRUNE_INTERVAL = timedelta(days=7)
@@ -57,46 +69,100 @@ CHECK_INTERVAL = timedelta(days=7)
 # This much is read back from the node by every check, chosen at random.
 CHECK_BYTES = "200M"
 RETRY_AFTER = timedelta(hours=1)
+# A run from the future was made with a wrong clock and says nothing.
+WRONG_CLOCK = timedelta(hours=1)
+# At least this long between two runs that begin by themselves, whatever the clock says.
+REST_S = 60
 POLL_S = 30
 # restic itself tries again for 15 minutes. This is longer than most routers need to start.
 LOST_AFTER_S = 5 * 60
 STOP_S = 20
 SPEED_PERIOD_S = 15
+MAX_SECONDS_LEFT = 30 * 24 * 3600
 
+# Exit codes of restic.
 NO_REPOSITORY = 10
 WRONG_KEY = 12
 INCOMPLETE = 3
+# What `restic check` says when it has read everything it wanted and something was wrong.
+DAMAGE = "repository contains errors"
 
 # Errors that may be gone in an hour. Others wait for the next day, or an admin.
-_PASSING = ("node_failed", "restic_failed", "internal")
+_PASSING = ("node_failed", "restic_failed", "check_failed", "internal")
 
 Phase = Literal["snapshot", "connect", "repair", "upload", "expire", "prune", "check"]
-Ending = Literal["paused", "cancelled", "interrupted"]
+Ending = Literal["paused", "cancelled"]
 # Without 0, 1, I and O, which look alike on paper.
 _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+# --- the key ------------------------------------------------------------------------------------------------
 
 
 def key_path(settings: Settings) -> Path:
     return settings.data_dir / "backup.key"
 
 
-def backup_key(settings: Settings) -> str:
-    """The password of all backups of this server; made at the first call. 160 bits."""
+def _fingerprint(key: str) -> str:
+    return hashlib.sha256(f"homejam backup key {key}".encode()).hexdigest()
+
+
+def read_key(settings: Settings) -> str | None:
+    try:
+        return key_path(settings).read_text().strip() or None
+    except FileNotFoundError:
+        return None
+
+
+def write_key(settings: Settings, key: str) -> None:
     path = key_path(settings)
-    with contextlib.suppress(FileNotFoundError):
-        return path.read_text().strip()
-    key = "-".join("".join(secrets.choice(_ALPHABET) for _ in range(4)) for _ in range(8))
     new = path.with_suffix(f".{secrets.token_hex(4)}")
     new.touch(mode=0o600)
     new.write_text(key + "\n")
-    try:
-        # Two at once: the first one counts.
-        os.link(new, path)
-    except FileExistsError:
-        return path.read_text().strip()
-    finally:
-        new.unlink()
-    return key
+    os.replace(new, path)
+
+
+def make_key() -> str:
+    """The password of all backups of this server. 160 bits."""
+    return "-".join("".join(secrets.choice(_ALPHABET) for _ in range(4)) for _ in range(8))
+
+
+def clean_key(text: str) -> str:
+    """People type it from paper: small letters, spaces instead of dashes or nothing at all."""
+    letters = re.sub(r"[^A-Z0-9]", "", text.upper())
+    if len(letters) != 32:
+        # Perhaps a password that somebody chose for a repository of their own.
+        return text.strip()
+    return "-".join(letters[start : start + 4] for start in range(0, 32, 4))
+
+
+KeyState = Literal["new", "saved", "missing"]
+
+
+def key_state(db: Session, settings: Settings) -> KeyState:
+    """`missing`: the admin has stored a key, and the file here is gone or another one. Nothing makes a new
+    one by itself then: the backups would go on with a key that nobody has."""
+    saved, key = get_server_state(db, KEY_SAVED), read_key(settings)
+    if saved is None:
+        return "new"
+    return "saved" if key is not None and _fingerprint(key) == saved else "missing"
+
+
+def confirm_key(db: Session, key: str) -> None:
+    set_server_state(db, KEY_SAVED, _fingerprint(key))
+
+
+def forget_key(db: Session, settings: Settings) -> None:
+    """Nobody has it any more, so nobody can read the backups made with it. The next one is another key."""
+    db.execute(delete(ServerState).where(ServerState.key == KEY_SAVED))
+    key_path(settings).unlink(missing_ok=True)
+
+
+def is_saved_key(db: Session, key: str) -> bool:
+    return get_server_state(db, KEY_SAVED) == _fingerprint(key)
+
+
+# --- one run ------------------------------------------------------------------------------------------------
 
 
 class Failed(Exception):
@@ -126,16 +192,31 @@ class Current:
     ending: Ending | None = None
     # The node has no space left. restic would try again for a long time.
     full: bool = False
+    hostile: str | None = None
+    # What the counter of the hub said at the beginning.
+    moved_before: int = 0
     # Bytes that went over the line, with the time.
     moved: deque[tuple[float, int]] = field(default_factory=lambda: deque(maxlen=600))
 
     def bytes_per_s(self) -> int | None:
-        while len(self.moved) > 2 and self.moved[-1][0] - self.moved[0][0] > SPEED_PERIOD_S:
-            self.moved.popleft()
-        if len(self.moved) < 2 or self.moved[-1][0] - self.moved[0][0] < 1:
+        points = list(self.moved)
+        points = [point for point in points if points[-1][0] - point[0] <= SPEED_PERIOD_S]
+        if len(points) < 2 or points[-1][0] - points[0][0] < 1:
             return None
-        (start, first), (end, last) = self.moved[0], self.moved[-1]
+        (start, first), (end, last) = points[0], points[-1]
         return round((last - first) / (end - start))
+
+    def moved_bytes(self) -> int:
+        return self.moved[-1][1] - self.moved_before if self.moved else 0
+
+    def progress(self, message: dict[str, Any]) -> None:
+        """What restic says. A file that grew after it was counted makes nonsense of the rest of the time."""
+        self.files_done = message.get("files_done", 0)
+        self.files_total = max(message.get("total_files", 0), self.files_done)
+        self.bytes_done = message.get("bytes_done", 0)
+        self.bytes_total = max(message.get("total_bytes", 0), self.bytes_done)
+        left = message.get("seconds_remaining")
+        self.seconds_left = left if left is not None and 0 <= left <= MAX_SECONDS_LEFT else None
 
 
 class BackupManager:
@@ -151,105 +232,129 @@ class BackupManager:
         self.restic: tuple[str, ...] = ("nice", "-n", "19", "restic")
         self.now: Callable[[], datetime] = utcnow
         self.current: Current | None = None
-        self.queue: list[int] = []
-        self._process: asyncio.subprocess.Process | None = None
         self._stop = asyncio.Event()
         self._wakeup = asyncio.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
+        # When a run to a node ended last, by a clock that nobody can change.
+        self._ended_at: dict[int, float] = {}
 
     @property
     def available(self) -> bool:
         return shutil.which(self.restic[-1]) is not None
 
-    # --- what an admin does; on the event loop -------------------------------------------------------------
+    def busy_with(self, node_id: int) -> bool:
+        current = self.current
+        return current is not None and current.node_id == node_id
 
-    def start(self, node_id: int) -> None:
-        """Now, or as soon as the others are done and the node is there."""
+    # --- what an admin does; in the thread of the request ---------------------------------------------------
+
+    def start(self, db: Session, node: Node) -> None:
+        """Now, or as soon as the others are done and the node is there. Also ends a pause."""
         if not self.available:
             raise AppError(409, "restic_missing", "restic is not installed on the server")
-        if self.busy_with(node_id) or node_id in self.queue:
-            return
-        self.queue.append(node_id)
+        if key_state(db, self._settings) != "saved":
+            raise AppError(409, "backup_key_not_saved", "Store the key of the backups somewhere else first")
+        begin_write(db)
+        db.refresh(node)
+        running = db.scalar(_running(node.id))
+        # One that is just being stopped does not count: then the next one follows.
+        node.wanted = running is None or running.ending is not None
+        node.paused_at = node.skip_until = None
+        db.commit()
         self.wake()
 
-    def stop(self, node_id: int, ending: Ending) -> None:
-        if node_id in self.queue:
-            self.queue.remove(node_id)
+    def stop(self, db: Session, node: Node, ending: Ending) -> None:
+        begin_write(db)
+        db.refresh(node)
+        node.wanted = False
+        if ending == "paused":
+            node.paused_at = node.paused_at or self.now()
+        else:
+            node.skip_until = last_due(db, self.now()) + timedelta(days=1)
+        running = db.scalar(_running(node.id))
+        if running is not None:
+            running.ending = ending
+        db.commit()
+        self._from_thread(lambda: self._end(node.id, ending))
+
+    def wait_until_free(self, node_id: int, seconds: float) -> None:
+        """Until restic has taken its lock back."""
+        end = time.monotonic() + seconds
+        while self.busy_with(node_id) and time.monotonic() < end:
+            time.sleep(0.05)
+
+    def _from_thread(self, call: Callable[[], None]) -> None:
+        if self._loop is not None and not self._loop.is_closed():
+            self._loop.call_soon_threadsafe(call)
+
+    def wake(self) -> None:
+        """Something may have to be done now. Thread-safe."""
+        self._from_thread(self._wakeup.set)
+
+    def _end(self, node_id: int, ending: Ending) -> None:
+        # Not there yet: then its first step sees it in the database.
         if self.current is not None and self.current.node_id == node_id:
-            self._end(ending)
-
-    def _end(self, ending: Ending) -> None:
-        if self.current is not None and self.current.ending is None:
-            self.current.ending = ending
+            self.current.ending = self.current.ending or ending
             self._stop.set()
-
-    def busy_with(self, node_id: int) -> bool:
-        return self.current is not None and self.current.node_id == node_id
 
     # --- the loop -------------------------------------------------------------------------------------------
 
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._hub.wake = self.wake
-        await asyncio.to_thread(self._recover)
         while True:
             self._wakeup.clear()
             try:
-                node_id = await asyncio.to_thread(self._next)
-                if node_id is not None:
-                    await self._back_up(node_id)
+                current = await asyncio.to_thread(self._claim)
+                if current is not None:
+                    await self._back_up(current)
                     continue
             except Exception:
                 logger.exception("The loop of the backups failed")
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wakeup.wait(), POLL_S)
 
-    def wake(self) -> None:
-        """Thread-safe."""
-        if self._loop is not None and not self._loop.is_closed():
-            self._loop.call_soon_threadsafe(self._wakeup.set)
-
-    def _recover(self) -> None:
-        """What ran when the server ended goes on by itself."""
-        with self._sessions() as db:
-            db.execute(
-                update(BackupRun)
-                .where(BackupRun.status == "running")
-                .values(status="interrupted", finished_at=self.now())
-            )
-            db.commit()
-
-    def _next(self) -> int | None:
-        for node_id in self.queue:
-            if self._hub.online(node_id):
-                self.queue.remove(node_id)
-                return node_id
-        if not self.available:
-            return None
+    def _claim(self) -> Current | None:
+        """What runs next, already written down. Only called while nothing runs."""
         now = self.now()
         with self._sessions() as db:
-            if get_server_state(db, KEY_SAVED) is None:
+            begin_write(db)
+            # Whatever still says so ran when the server ended. It goes on by itself, unless it was to stop.
+            for run in db.scalars(select(BackupRun).where(BackupRun.status == "running")):
+                run.status, run.finished_at = run.ending or "interrupted", now
+            node = None
+            if self.available and key_state(db, self._settings) == "saved":
+                node = self._next(db, now)
+            if node is None:
+                db.commit()
                 return None
-            due = last_due(db, now)
-            for node in db.scalars(select(Node).where(Node.paused_at.is_(None)).order_by(Node.id)):
-                if self._hub.online(node.id) and self._has_storage(node.id) and _is_due(db, node, due, now):
-                    return node.id
+            node.wanted = False
+            run = BackupRun(node_id=node.id, status="running", started_at=now, steps=[])
+            db.add(run)
+            db.commit()
+            return Current(node.id, run.id, now)
+
+    def _next(self, db: Session, now: datetime) -> Node | None:
+        due = last_due(db, now)
+        nodes = db.scalars(select(Node).where(Node.paused_at.is_(None)).order_by(~Node.wanted, Node.id))
+        for node in nodes:
+            if not self._hub.online(node.id):
+                continue
+            if node.wanted:
+                return node
+            rested = time.monotonic() - self._ended_at.get(node.id, float("-inf")) > REST_S
+            if rested and self._has_storage(node.id) and _is_due(db, node, due, now):
+                return node
         return None
 
     def _has_storage(self, node_id: int) -> bool:
         report = self._hub.report_of(node_id)
         return report is not None and report.storage is not None
 
-    async def _back_up(self, node_id: int) -> None:
+    async def _back_up(self, current: Current) -> None:
         self._stop.clear()
-        with self._sessions() as db:
-            node = db.get(Node, node_id)
-            if node is None:
-                return
-            run = BackupRun(node_id=node_id, status="running", started_at=self.now(), steps=[])
-            db.add(run)
-            db.commit()
-            current = self.current = Current(node_id, run.id, run.started_at)
+        current.moved_before = self._hub.moved[current.node_id]
+        self.current = current
         self._hub.publish()
         watch = asyncio.create_task(self._watch(current))
         result: dict[str, Any] = {}
@@ -257,101 +362,136 @@ class BackupManager:
             await self._steps(current, result)
             result["status"] = "done"
         except Stopped:
-            if current.full:
+            if current.hostile is not None:
+                result.update(status="failed", error_code="untrusted", error_text=current.hostile)
+            elif current.full:
                 result.update(status="failed", error_code="storage_full")
             else:
                 result["status"] = current.ending or "interrupted"
         except asyncio.CancelledError:
-            result["status"] = "interrupted"
+            result["status"] = current.ending or "interrupted"
             raise
         except Failed as exc:
             result.update(status="failed", error_code=exc.code, error_text=exc.text[-2000:] or None)
-            logger.warning("The backup to node %s failed: %s %s", node_id, exc.code, exc.text)
+            logger.warning("The backup to node %s failed: %s %s", current.node_id, exc.code, exc.text)
         except Exception as exc:
             result.update(status="failed", error_code="internal", error_text=str(exc)[-2000:])
-            logger.exception("The backup to node %s failed", node_id)
+            logger.exception("The backup to node %s failed", current.node_id)
         finally:
             watch.cancel()
-            self.current = None
-            with self._sessions() as db:
-                # The node may have been removed meanwhile.
-                db.execute(
-                    update(BackupRun)
-                    .where(BackupRun.id == current.run_id)
-                    .values(finished_at=self.now(), **result)
-                )
-                db.commit()
-            self._hub.publish()
+            await self._finish(current, result)
+
+    async def _finish(self, current: Current, result: dict[str, Any]) -> None:
+        """The page shows the run until its end is written down."""
+        while True:
+            try:
+                await asyncio.to_thread(self._write_end, current.run_id, result)
+                break
+            except OperationalError:
+                logger.warning("The end of a backup could not be written down, trying again")
+                await asyncio.sleep(1)
+        self._ended_at[current.node_id] = time.monotonic()
+        self.current = None
+        self._hub.publish()
+
+    def _write_end(self, run_id: int, result: dict[str, Any]) -> None:
+        with self._sessions() as db:
+            # The node may have been removed meanwhile, and the run with it.
+            db.execute(
+                update(BackupRun).where(BackupRun.id == run_id).values(finished_at=self.now(), **result)
+            )
+            db.commit()
 
     async def _watch(self, current: Current) -> None:
-        """The speed, and the end when the node does not come back."""
+        """The speed, and the end when it makes no sense to go on."""
         while True:
             await asyncio.sleep(1)
             current.moved.append((time.monotonic(), self._hub.moved[current.node_id]))
-            if self._hub.refusals.get(current.node_id) == 507:
-                current.full = True
-                self._stop.set()
+            current.hostile = self._hub.hostile.pop(current.node_id, None)
+            current.full = self._hub.refusals.get(current.node_id) == 507
             lost = self._hub.disconnected_at.get(current.node_id)
-            if lost is not None and time.monotonic() - lost > LOST_AFTER_S:
-                self._end("interrupted")
+            gone = lost is not None and time.monotonic() - lost > LOST_AFTER_S
+            if current.hostile is not None or current.full or gone:
+                self._stop.set()
+                return
 
     # --- one backup -----------------------------------------------------------------------------------------
 
-    def _phase(self, current: Current, phase: Phase) -> None:
+    async def _phase(self, current: Current, phase: Phase) -> None:
         if self._stop.is_set():
             raise Stopped
+        ending = await asyncio.to_thread(self._write_phase, current.run_id, phase)
+        if ending is not None:
+            current.ending = ending
+            raise Stopped
         current.phase = phase
-        with self._sessions() as db:
-            run = db.get(BackupRun, current.run_id)
-            if run is None:
-                raise Stopped
-            run.steps = [*run.steps, {"phase": phase, "started_at": self.now().isoformat() + "Z"}]
-            db.commit()
 
-    def _node(self, node_id: int, **values: Any) -> Node:
-        with self._sessions(expire_on_commit=False) as db:
-            node = db.get(Node, node_id)
-            if node is None:
-                raise Stopped
-            for name, value in values.items():
-                setattr(node, name, value)
+    def _write_phase(self, run_id: int, phase: Phase) -> Ending | None:
+        with self._sessions() as db:
+            begin_write(db)
+            run = db.get(BackupRun, run_id)
+            if run is None:
+                return "cancelled"
+            if run.ending is None:
+                run.steps = [*run.steps, {"phase": phase, "started_at": self.now().isoformat() + "Z"}]
             db.commit()
-            return node
+            ending: Ending | None = run.ending  # type: ignore[assignment]
+            return ending
+
+    async def _node(self, node_id: int, **values: Any) -> Node:
+        def change() -> Node | None:
+            with self._sessions(expire_on_commit=False) as db:
+                node = db.get(Node, node_id)
+                if node is not None:
+                    for name, value in values.items():
+                        setattr(node, name, value)
+                    db.commit()
+                return node
+
+        node = await asyncio.to_thread(change)
+        if node is None:
+            raise Stopped
+        return node
 
     async def _steps(self, current: Current, result: dict[str, Any]) -> None:
         node_id = current.node_id
-        self._phase(current, "snapshot")
+        await self._phase(current, "snapshot")
         await asyncio.to_thread(self._write_snapshot)
 
-        self._phase(current, "connect")
+        await self._phase(current, "connect")
         await self._open(node_id)
-        if self._node(node_id).unclean:
-            self._phase(current, "repair")
-            # Nobody else uses this storage, so every lock is one of a run that ended early.
-            await self._must(node_id, "unlock", "--remove-all")
+        # Nobody else uses this storage, so every lock is one of a run that ended early.
+        await self._must(node_id, "unlock", "--remove-all")
+        if (await self._node(node_id)).unclean:
+            await self._phase(current, "repair")
             await self._must(node_id, "repair", "index")
 
-        self._phase(current, "upload")
-        node = self._node(node_id, unclean=True)
-        await self._upload(current, node.limit_mbit, result)
+        await self._phase(current, "upload")
+        node = await self._node(node_id, unclean=True)
+        set_limit(self._hub, node)
+        complete = await self._upload(current, result)
 
-        self._phase(current, "expire")
-        await self._must(
-            node_id, "forget", "--host", "homejam", "--group-by", "host", *KEEP, "--retry-lock", "2m"
-        )
-        if _is_old(node.last_prune_at, self.now(), PRUNE_INTERVAL):
-            self._phase(current, "prune")
-            await self._must(node_id, "prune", "--max-unused", "10%")
-            self._node(node_id, last_prune_at=self.now())
+        if complete:
+            # Otherwise the last complete one could be among those that go.
+            await self._phase(current, "expire")
+            await self._must(node_id, "forget", "--host", "homejam", "--group-by", "host", *KEEP)
+            if _is_old(node.last_prune_at, self.now(), PRUNE_INTERVAL):
+                await self._phase(current, "prune")
+                await self._must(node_id, "prune", "--max-unused", "10%")
+                await self._node(node_id, last_prune_at=self.now())
         if node.last_check_ok is False or _is_old(node.last_check_at, self.now(), CHECK_INTERVAL):
-            self._phase(current, "check")
-            code, text = await self._restic(node_id, "check", f"--read-data-subset={CHECK_BYTES}")
-            if code != 0 and self._refusal(node_id) is not None:
-                raise self._failure(node_id, text)
-            self._node(node_id, last_check_at=self.now(), last_check_ok=code == 0)
-            if code != 0:
-                raise Failed("damaged", text)
-        self._node(node_id, unclean=False)
+            await self._phase(current, "check")
+            await self._check(node_id)
+        await self._node(node_id, unclean=False)
+
+    async def _check(self, node_id: int) -> None:
+        code, text = await self._restic(node_id, "check", f"--read-data-subset={CHECK_BYTES}")
+        if code != 0 and DAMAGE not in text:
+            # It could not look. That says nothing about the data.
+            raise self._failure(node_id, text, "check_failed")
+        await self._node(node_id, last_check_at=self.now(), last_check_ok=code == 0)
+        if code != 0:
+            raise Failed("damaged", text)
 
     def _write_snapshot(self) -> None:
         write_latest(self._engine, self._settings)
@@ -373,22 +513,24 @@ class BackupManager:
 
     async def _open(self, node_id: int) -> None:
         """The repository on the node, a new one when there was none."""
-        code, text = await self._restic(node_id, "cat", "config")
+        # Without a lock: one that a crash left would be in the way.
+        code, text = await self._restic(node_id, "cat", "config", "--no-lock")
         if code == NO_REPOSITORY:
-            with self._sessions() as db:
-                known = db.scalar(
-                    select(BackupRun.id).where(BackupRun.node_id == node_id, BackupRun.status == "done")
-                )
-            if known is not None:
+            if await asyncio.to_thread(self._had_backup, node_id):
                 # More likely a disk that is not mounted than somebody who wants a new beginning.
                 raise Failed("backup_gone", text)
             await self._must(node_id, "init")
             # There is nothing to clean up in a new one.
-            self._node(node_id, last_prune_at=self.now())
+            await self._node(node_id, last_prune_at=self.now())
         elif code == WRONG_KEY:
             raise Failed("other_key", text)
         elif code != 0:
             raise self._failure(node_id, text)
+
+    def _had_backup(self, node_id: int) -> bool:
+        with self._sessions() as db:
+            done = select(BackupRun.id).where(BackupRun.node_id == node_id, BackupRun.status == "done")
+            return db.scalar(done.limit(1)) is not None
 
     def sources(self) -> list[Path]:
         """The data folder, what of it is on another disk, and the music folders chosen for it."""
@@ -405,46 +547,46 @@ class BackupManager:
             found += [settings.folders[name].resolve() for name in names if name in settings.folders]
         return [folder for folder in found if folder.is_dir()]
 
-    def excludes(self) -> list[Path]:
+    def excludes(self) -> list[str]:
+        """Patterns of restic: `[` and the like have a meaning there, but not in the name of the folder."""
         settings = self._settings
         data, media = settings.data_dir.resolve(), settings.media_root.resolve()
-        found = [data / name for name in ("tmp", "transfer", "restore", "homejam.db*", CACHE_DIR)]
-        found.append(data / "backups" / "homejam-*.db")
+        inside = ["tmp", "transfer", "restore", "before-*", "homejam.db*", CACHE_DIR, "backups/homejam-*.db"]
         if media != data:
             # What is left there from before a move.
-            found += [data / part for part in ("audio", "music", "uploads")]
-        return found
+            inside += ["audio", "music", "uploads"]
+        folder = re.sub(r"([\\*?\[\]])", r"\\\1", str(data))
+        return [f"{folder}/{name}" for name in inside]
 
-    async def _upload(self, current: Current, limit_mbit: int | None, result: dict[str, Any]) -> None:
+    async def _upload(self, current: Current, result: dict[str, Any]) -> bool:
+        """Whether every file could be read."""
         arguments = ["backup", "--json", "--host", "homejam", "--group-by", "host", "--tag", "homejam"]
-        arguments += ["--read-concurrency", "1", "--retry-lock", "2m"]
-        if limit_mbit is not None:
-            arguments += ["--limit-upload", str(max(1, limit_mbit * 1000**2 // 8 // 1024))]
-        arguments += [f"--exclude={path}" for path in self.excludes()]
-        arguments += [str(path) for path in await asyncio.to_thread(self.sources)]
+        arguments += ["--read-concurrency", "1"]
+        arguments += [f"--exclude={pattern}" for pattern in self.excludes()]
+        arguments += ["--", *map(str, await asyncio.to_thread(self.sources))]
+        snapshot = ""
 
         def show(line: str) -> None:
+            nonlocal snapshot
             try:
                 message = json.loads(line)
             except ValueError:
                 return
             if message.get("message_type") == "status":
-                current.files_done = message.get("files_done", 0)
-                current.files_total = message.get("total_files", 0)
-                current.bytes_done = message.get("bytes_done", 0)
-                current.bytes_total = message.get("total_bytes", 0)
-                current.seconds_left = message.get("seconds_remaining")
+                current.progress(message)
             elif message.get("message_type") == "summary":
+                snapshot = message["snapshot_id"]
                 result["files"] = message["total_files_processed"]
                 result["total_bytes"] = message["total_bytes_processed"]
                 result["added_bytes"] = message.get("data_added_packed", message["data_added"])
 
         code, text = await self._restic(current.node_id, *arguments, show=show)
-        if code == INCOMPLETE:
-            result["unreadable"] = True
-            result["error_text"] = text[-2000:]
-        elif code != 0:
+        if code not in (0, INCOMPLETE):
             raise self._failure(current.node_id, text)
+        if code == INCOMPLETE:
+            result.update(unreadable=True, error_text=text[-2000:])
+            await self._must(current.node_id, "tag", "--add", INCOMPLETE_TAG, snapshot)
+        return code == 0
 
     def _refusal(self, node_id: int) -> str | None:
         """Why the node did not do it; None when the node is not the reason."""
@@ -454,8 +596,11 @@ class BackupManager:
             return "node_failed"
         return None
 
-    def _failure(self, node_id: int, text: str) -> Failed:
-        return Failed(self._refusal(node_id) or "restic_failed", text)
+    def _failure(self, node_id: int, text: str, otherwise: str = "restic_failed") -> Failed:
+        hostile = self._hub.hostile.pop(node_id, None)
+        if hostile is not None:
+            return Failed("untrusted", hostile)
+        return Failed(self._refusal(node_id) or otherwise, text)
 
     async def _must(self, node_id: int, *arguments: str) -> None:
         code, text = await self._restic(node_id, *arguments)
@@ -472,7 +617,7 @@ class BackupManager:
         process = await asyncio.create_subprocess_exec(
             *self.restic,
             *arguments,
-            env=restic_environment(self._settings, node_id),
+            env=await asyncio.to_thread(restic_environment, self._settings, node_id),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -506,11 +651,22 @@ class BackupManager:
             await asyncio.gather(finished, reading, return_exceptions=True)
 
 
+def _running(node_id: int) -> Any:
+    return select(BackupRun).where(BackupRun.node_id == node_id, BackupRun.status == "running")
+
+
+def set_limit(hub: NodeHub, node: Node) -> None:
+    """Counts at once, also for a backup that runs."""
+    if node.limit_mbit is None:
+        hub.limits.pop(node.id, None)
+    else:
+        hub.limits[node.id] = node.limit_mbit * 1000**2 / 8
+
+
 def restic_environment(settings: Settings, node_id: int) -> dict[str, str]:
     """Nothing else of the environment: a child has no use for the secrets of the server."""
     temporary = paths.tmp_dir(settings)
     temporary.mkdir(parents=True, exist_ok=True)
-    backup_key(settings)
     return {
         "PATH": os.environ.get("PATH", os.defpath),
         "HOME": str(temporary),
@@ -545,16 +701,16 @@ def last_due(db: Session, now: datetime) -> datetime:
 
 
 def _is_due(db: Session, node: Node, due: datetime, now: datetime) -> bool:
-    last = db.scalar(
-        select(BackupRun)
-        .where(BackupRun.node_id == node.id)
-        .order_by(BackupRun.started_at.desc(), BackupRun.id.desc())
-        .limit(1)
-    )
+    """Whether a backup begins without anybody asking for it."""
+    # A moment further away than a day comes from a wrong clock.
+    if node.skip_until is not None and now < node.skip_until <= now + timedelta(days=1):
+        return False
+    runs = select(BackupRun).where(BackupRun.node_id == node.id)
+    last = db.scalar(runs.order_by(BackupRun.id.desc()).limit(1))
     if last is None:
         # The first one: at once. Until it is through there is no backup at all.
         return True
-    if last.status == "interrupted":
+    if last.status == "interrupted" or last.started_at > now + WRONG_CLOCK:
         return True
     if last.status == "failed" and last.error_code in _PASSING and last.started_at < now - RETRY_AFTER:
         return True
@@ -562,4 +718,4 @@ def _is_due(db: Session, node: Node, due: datetime, now: datetime) -> bool:
 
 
 def _is_old(value: datetime | None, now: datetime, interval: timedelta) -> bool:
-    return value is None or value < now - interval
+    return value is None or value < now - interval or value > now + WRONG_CLOCK

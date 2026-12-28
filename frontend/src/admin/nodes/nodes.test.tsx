@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../../i18n";
 import type { BackupNode, BackupNodes, BackupRun, CurrentBackup } from "../../lib/types";
@@ -65,6 +65,7 @@ function current(overrides: Partial<CurrentBackup> = {}): CurrentBackup {
     bytes_total: 4 * 1024 ** 3,
     seconds_left: 125,
     bytes_per_s: 2 * 1024 ** 2,
+    moved_bytes: 512 * 1024 ** 2,
     ...overrides,
   };
 }
@@ -73,10 +74,11 @@ function state(nodes: BackupNode[], overrides: Partial<BackupNodes> = {}): Backu
   return {
     nodes,
     available: true,
-    key_saved: true,
+    key: "saved",
     hour: 2,
     next_at: ago(-5),
     copies: 0,
+    away: 0,
     places: 0,
     ...overrides,
   };
@@ -87,6 +89,8 @@ const admin = { "GET /api/auth/me": () => ({ id: 1, username: "ada", role: "admi
 beforeEach(() => {
   useLocale.setState({ locale: "en" });
   localStorage.clear();
+  // jsdom has no layout.
+  Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(() => {
   cleanup();
@@ -112,7 +116,7 @@ describe("NodesSection", () => {
     renderWithProviders(<NodesSection />);
     const bar = await screen.findByRole("progressbar", { name: "Uploading" });
     expect(bar.getAttribute("aria-valuenow")).toBe("25");
-    expect(screen.getByText("1.0 GB of 4.0 GB · 1,234 of 5,000 files · 2.0 MB/s · 2:05 left")).toBeTruthy();
+    expect(screen.getByText("looked through 1.0 GB of 4.0 GB · 1,234 of 5,000 files · 512.0 MB transferred · 2.0 MB/s · 2:05 left")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     expect(await screen.findByText(/Backups paused/)).toBeTruthy();
     expect(screen.getByText(/goes on from there/)).toBeTruthy();
@@ -127,14 +131,15 @@ describe("NodesSection", () => {
     let saved = false;
     mockFetch({
       ...admin,
-      "GET /api/nodes": () => state([node({ last_backup_at: null })], { key_saved: saved }),
+      "GET /api/nodes": () => state([node({ last_backup_at: null })], { key: saved ? "saved" : "new" }),
       "GET /api/node-backups/key": () => ({ key: "ABCD-EFGH", saved }),
-      "POST /api/node-backups/key/saved": () => {
+      "POST /api/node-backups/key/saved": (init) => {
+        expect(JSON.parse(String(init?.body))).toEqual({ key: "ABCD-EFGH" });
         saved = true;
         return state([node({ last_backup_at: null })]);
       },
     });
-    renderWithProviders(<NodesSection />);
+    const { queryClient } = renderWithProviders(<NodesSection />);
     expect(((await screen.findByLabelText("Key of the backups")) as HTMLInputElement).value).toBe("ABCD-EFGH");
     expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "I have stored it somewhere else" }));
@@ -142,15 +147,108 @@ describe("NodesSection", () => {
     expect(screen.queryByLabelText("Key of the backups")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show the key of the backups" }));
     expect(await screen.findByLabelText("Key of the backups")).toBeTruthy();
+    // Hidden means gone, also from memory.
+    fireEvent.click(screen.getByRole("button", { name: "Hide the key" }));
+    await waitFor(() => expect(queryClient.getQueryData(["nodes", "key"])).toBeUndefined());
+  });
+
+  it("asks for the stored key when the server has lost it", async () => {
+    const calls: string[] = [];
+    mockFetch({
+      ...admin,
+      "GET /api/nodes": () => state([node()], { key: "missing" }),
+      "POST /api/node-backups/key/restore": (init) => {
+        calls.push(String(init?.body));
+        return new Response(JSON.stringify({ error: { code: "wrong_backup_key", message: "" } }), {
+          status: 422,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+      "POST /api/node-backups/key/forget": () => {
+        calls.push("forget");
+        return state([node()], { key: "new" });
+      },
+    });
+    renderWithProviders(<NodesSection />);
+    fireEvent.change(await screen.findByLabelText("Key of the backups"), { target: { value: "abcd" } });
+    expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Use this key" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("not the key you stored");
+    fireEvent.click(screen.getByRole("button", { name: "I no longer have it" }));
+    expect(calls).toEqual(['{"key":"abcd"}']);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make a new key" }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+  });
+
+  it("keeps the buttons in their places, so that a double click does nothing else", async () => {
+    let shown = node();
+    mockFetch({
+      ...admin,
+      "GET /api/nodes": () => state([shown]),
+      "POST /api/nodes/1/backup/start": () => state([(shown = node({ queued: true }))]),
+    });
+    renderWithProviders(<NodesSection />);
+    const names = () => screen.getAllByRole("button").map((button) => button.textContent);
+    const start = await screen.findByRole("button", { name: "Back up now" });
+    const before = names();
+    fireEvent.click(start);
+    await screen.findByText("Waits for its turn");
+    expect(screen.getByRole("button", { name: "Back up now" })).toBe(start);
+    expect((start as HTMLButtonElement).disabled).toBe(true);
+    expect(names().slice(0, before.indexOf("Pause") + 1)).toEqual(before.slice(0, before.indexOf("Pause") + 1));
+  });
+
+  it("does not say 100 % while something is still sent", async () => {
+    const all = 4 * 1024 ** 3;
+    mockFetch({ ...admin, "GET /api/nodes": () => state([node({ current: current({ bytes_done: all, bytes_total: all }) })]) });
+    renderWithProviders(<NodesSection />);
+    const bar = await screen.findByRole("progressbar", { name: "Sending the rest" });
+    expect(bar.getAttribute("aria-valuenow")).toBeNull();
+    expect(screen.getByText("512.0 MB transferred · 2.0 MB/s")).toBeTruthy();
+  });
+
+  it("shows what went wrong where it happened, and keeps what was typed", async () => {
+    const broken = () => new Response(JSON.stringify({ error: { code: "forbidden", message: "" } }), { status: 403, headers: { "Content-Type": "application/json" } });
+    mockFetch({
+      ...admin,
+      "GET /api/nodes": () => state([node(), node({ id: 2, name: "Cellar" })]),
+      "POST /api/nodes/2/backup/pause": broken,
+      "PATCH /api/nodes/2": broken,
+    });
+    renderWithProviders(<NodesSection />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Pause" }))[1]!);
+    const card = screen.getByText("Cellar").closest("li")!;
+    expect((await within(card).findByRole("alert")).textContent).toBe("You are not allowed to do that.");
+    fireEvent.click(screen.getByRole("button", { name: "Change Cellar" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Name of the node"), { target: { value: "Attic 2" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await dialog.findByRole("alert")).toBeTruthy();
+    expect((dialog.getByLabelText("Name of the node") as HTMLInputElement).value).toBe("Attic 2");
+  });
+
+  it.each([
+    [1, 0, 0, "1 complete copy, at the same place"],
+    [2, 0, 0, "2 complete copies, all at the same place"],
+    [1, 1, 1, "1 complete copy, away from the server."],
+    [2, 1, 1, "2 complete copies, 1 of them away from the server."],
+    [2, 2, 1, "2 complete copies, in one place away"],
+    [3, 3, 2, "3 complete copies, in 2 places away"],
+  ])("counts %i copies, %i away in %i places", async (copies, away, places, text) => {
+    mockFetch({ ...admin, "GET /api/nodes": () => state([node()], { copies, away, places }) });
+    renderWithProviders(<NodesSection />);
+    expect(await screen.findByText(text, { exact: false })).toBeTruthy();
   });
 
   it("adds a node and shows token and compose file once", async () => {
     const bodies: unknown[] = [];
+    let list: BackupNode[] = [];
     mockFetch({
       ...admin,
-      "GET /api/nodes": () => state([]),
+      "GET /api/nodes": () => state(list),
       "POST /api/nodes": (init) => {
         bodies.push(JSON.parse(String(init?.body)));
+        list = [node({ last_seen_at: null, online: false, storage: null })];
         return { id: 1, token: "bd_secret" };
       },
     });
@@ -178,7 +276,7 @@ describe("NodesSection", () => {
     renderWithProviders(<NodesSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Change Attic" }));
     const dialog = within(await screen.findByRole("dialog"));
-    fireEvent.change(dialog.getByLabelText("Upload at most (Mbit/s)"), { target: { value: "" } });
+    fireEvent.change(dialog.getByLabelText("Highest upload speed (Mbit/s)"), { target: { value: "" } });
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(bodies).toEqual([{ name: "Attic", place: "", limit_mbit: null }]));
   });
@@ -200,6 +298,7 @@ describe("NodesSection", () => {
     renderWithProviders(<NodesSection />);
     fireEvent.click(await screen.findByRole("button", { name: "New token for Attic" }));
     expect(calls).toEqual([]);
+    expect(screen.getByRole("dialog", { name: "New token for Attic?" })).toBeTruthy();
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make a new token" }));
     expect(((await screen.findByLabelText("Token")) as HTMLInputElement).value).toBe("bd_new");
     fireEvent.click(screen.getByRole("button", { name: "Remove Attic" }));
@@ -227,10 +326,11 @@ describe("NodesSection", () => {
     const chart = await screen.findByRole("slider", { name: "Response time" });
     // Values that were never measured have no chart.
     expect(screen.queryByRole("slider", { name: "From the node to the server" })).toBeNull();
-    fireEvent.keyDown(chart, { key: "ArrowLeft" });
     expect(chart.getAttribute("aria-valuetext")).toContain("30 ms");
     fireEvent.keyDown(chart, { key: "ArrowLeft" });
     expect(chart.getAttribute("aria-valuetext")).toContain("20 ms");
+    fireEvent.keyDown(chart, { key: "End" });
+    expect(chart.getAttribute("aria-valuetext")).toContain("30 ms");
     expect(await screen.findByText("Fatal: no answer")).toBeTruthy();
     expect(screen.getByText("The node stopped answering.")).toBeTruthy();
     expect(screen.getByText("took 1:00:00 · 5.0 MB new of 30.0 GB")).toBeTruthy();
@@ -262,6 +362,14 @@ describe("Warnings", () => {
     expect(asked).not.toHaveBeenCalled();
   });
 
+  it("disappear with the rights of an admin", async () => {
+    mockFetch({ ...admin, "GET /api/nodes": () => state([troubled]) });
+    const { queryClient } = renderWithProviders(<NodeNotice />);
+    expect(await screen.findByRole("status")).toBeTruthy();
+    act(() => queryClient.setQueryData(["me"], { id: 1, username: "ada", role: "user" }));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
   it("mark the admin area", async () => {
     mockFetch({ ...admin, "GET /api/nodes": () => state([troubled]) });
     renderWithProviders(<SettingsLayout active="account">x</SettingsLayout>);
@@ -272,7 +380,7 @@ describe("Warnings", () => {
 describe("Texts and charts", () => {
   it("has a text in both languages for every code of the server", () => {
     expect(Object.keys(problemMessages.de)).toEqual(Object.keys(problemMessages.en));
-    for (const code of ["node_failed", "storage_full", "backup_gone", "other_key", "damaged", "restic_failed", "internal"]) {
+    for (const code of ["node_failed", "storage_full", "backup_gone", "other_key", "damaged", "restic_failed", "check_failed", "untrusted", "internal"]) {
       expect(errorKey(code) in backupMessages.en).toBe(true);
     }
     expect(errorKey("something new")).toBe("internal");

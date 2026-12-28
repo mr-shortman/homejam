@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 
 from homejam.db import get_db
 from homejam.errors import AppError
-from homejam.models import BackupRun, Node, NodeSample, User, get_server_state, utcnow
-from homejam.node_backup import KEY_SAVED, BackupManager, backup_hour, last_due
-from homejam.nodes import SAMPLE_RETENTION, NodeHub, Storage, last_runs, problems, speeds
+from homejam.models import BackupRun, Node, NodeSample, User, utcnow
+from homejam.node_backup import BackupManager, KeyState, backup_hour, key_state, last_due, set_limit
+from homejam.nodes import SAMPLE_RETENTION, NodeHub, Storage, has_copy, last_runs, problems, speeds
 from homejam.schemas import ApiModel, UtcDateTime
 from homejam.security import new_node_token, require_admin
 
@@ -61,6 +61,8 @@ class CurrentOut(BaseModel):
     bytes_total: int
     seconds_left: int | None
     bytes_per_s: int | None
+    # What went over the line so far. restic looks through files faster than it can send them.
+    moved_bytes: int
 
 
 class NodeOut(BaseModel):
@@ -88,12 +90,14 @@ class NodesOut(BaseModel):
     nodes: list[NodeOut]
     # Whether restic is there; only a server without Docker may lack it.
     available: bool
-    key_saved: bool
+    # `new`: the admin has not stored it yet. `missing`: stored, but the server has lost it.
+    key: KeyState
     # The hour of the daily backup, in UTC.
     hour: int
     next_at: UtcDateTime
-    # Nodes with a complete backup, and in how many places other than the one of the server they are.
+    # Nodes with a complete backup; how many of them are away from the server, and in how many places.
     copies: int
+    away: int
     places: int
 
 
@@ -170,19 +174,21 @@ def _current(backups: BackupManager, node_id: int) -> CurrentOut | None:
         bytes_total=current.bytes_total,
         seconds_left=current.seconds_left,
         bytes_per_s=current.bytes_per_s(),
+        moved_bytes=current.moved_bytes(),
     )
 
 
 def overview(request: Request, db: Session) -> NodesOut:
     hub, backups, now = _hub(request), _backups(request), utcnow()
-    nodes, places, copies = [], set(), 0
+    nodes, places, copies, away = [], set(), 0, 0
     for node in db.scalars(select(Node).order_by(Node.id)):
         online, report = hub.online(node.id), hub.report_of(node.id)
         speed = speeds(db, node.id, now)
         last, done = last_runs(db, node.id)
-        if done is not None and node.last_check_ok is not False:
+        if has_copy(node, last, done, report):
             copies += 1
             if node.place:
+                away += 1
                 places.add(node.place.casefold())
         nodes.append(
             NodeOut(
@@ -200,7 +206,7 @@ def overview(request: Request, db: Session) -> NodesOut:
                 ),
                 paused_at=node.paused_at,
                 limit_mbit=node.limit_mbit,
-                queued=node.id in backups.queue,
+                queued=node.wanted,
                 current=_current(backups, node.id),
                 last_run=RunOut.model_validate(last) if last is not None else None,
                 last_backup_at=done.finished_at if done is not None else None,
@@ -211,10 +217,11 @@ def overview(request: Request, db: Session) -> NodesOut:
     return NodesOut(
         nodes=nodes,
         available=backups.available,
-        key_saved=get_server_state(db, KEY_SAVED) is not None,
+        key=key_state(db, request.app.state.settings),
         hour=backup_hour(db),
         next_at=last_due(db, now) + timedelta(days=1),
         copies=copies,
+        away=away,
         places=len(places),
     )
 
@@ -243,6 +250,7 @@ def change_node(node_id: NodeId, body: NodePatch, request: Request, _user: Admin
     for name in body.model_fields_set:
         setattr(node, name, getattr(body, name))
     db.commit()
+    set_limit(_hub(request), node)
     _hub(request).publish()
     return overview(request, db)
 
@@ -258,10 +266,11 @@ def renew_token(node_id: NodeId, request: Request, _user: Admin, db: Db) -> Node
 
 
 @router.delete("/{node_id}", status_code=204)
-async def delete_node(node_id: NodeId, request: Request, _user: Admin, db: Db) -> None:
+def delete_node(node_id: NodeId, request: Request, _user: Admin, db: Db) -> None:
     """What is stored on the node stays there."""
-    node = _node(db, node_id)
-    _backups(request).stop(node_id, "cancelled")
+    node, backups = _node(db, node_id), _backups(request)
+    backups.stop(db, node, "cancelled")
+    backups.wait_until_free(node_id, 10)
     db.delete(node)
     db.commit()
     _hub(request).forget(node_id)
@@ -310,16 +319,13 @@ def node_runs(
     _node(db, node_id)
     return list(
         db.scalars(
-            select(BackupRun)
-            .where(BackupRun.node_id == node_id)
-            .order_by(BackupRun.started_at.desc(), BackupRun.id.desc())
-            .limit(limit)
+            select(BackupRun).where(BackupRun.node_id == node_id).order_by(BackupRun.id.desc()).limit(limit)
         )
     )
 
 
 @router.post("/{node_id}/backup/{action}", response_model=NodesOut)
-async def control_backup(
+def control_backup(
     node_id: NodeId,
     action: Literal["start", "pause", "cancel"],
     request: Request,
@@ -327,18 +333,11 @@ async def control_backup(
     db: Db,
 ) -> NodesOut:
     """`start` also ends a pause, and goes on where the backup stopped. `pause` holds the backups to this node
-    back until then, `cancel` only ends the one that runs. On the event loop, like the backups."""
+    back until then, `cancel` only ends the one that runs or waits: the next one comes at the usual time."""
     node, backups = _node(db, node_id), _backups(request)
     if action == "start":
-        if get_server_state(db, KEY_SAVED) is None:
-            raise AppError(409, "backup_key_not_saved", "Store the key of the backups somewhere else first")
-        backups.start(node_id)
-        node.paused_at = None
-    elif action == "pause":
-        node.paused_at = node.paused_at or utcnow()
-        backups.stop(node_id, "paused")
+        backups.start(db, node)
     else:
-        backups.stop(node_id, "cancelled")
-    db.commit()
+        backups.stop(db, node, "paused" if action == "pause" else "cancelled")
     _hub(request).publish()
     return overview(request, db)
