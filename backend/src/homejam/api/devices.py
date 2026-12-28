@@ -30,6 +30,8 @@ class DeviceOut(TargetOut):
     last_seen_at: str | None
     # Whether it can be a speaker of a party.
     party: bool
+    # Speakers with the same one can play together. Null: only alone.
+    group_key: str | None = None
 
 
 class BridgeRefOut(ApiModel):

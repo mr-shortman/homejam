@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.serializer
@@ -34,7 +35,8 @@ val AppJson = Json {
 }
 
 /** The server answered with an error; `code` is one of the error codes of the server. Every other [IOException] means no connection. */
-class ApiException(val status: Int, val code: String) : IOException("$status $code")
+class ApiException(val status: Int, val code: String, val speakers: List<SpeakerUse> = emptyList()) :
+    IOException("$status $code")
 
 /** `scheme://host[:port]` of what the user typed, https unless something else is given; null when it is no address. */
 fun originOf(input: String): String? {
@@ -149,7 +151,7 @@ class Api(
 
     private fun answerOf(response: Response): String {
         val text = response.body.string()
-        if (!response.isSuccessful) throw ApiException(response.code, errorCode(text))
+        if (!response.isSuccessful) throw errorOf(response.code, text)
         return text
     }
 
@@ -205,6 +207,19 @@ class Api(
         AppJson.parseToJsonElement(text).jsonObject["status"]?.jsonPrimitive?.content
     } catch (_: IllegalArgumentException) {
         null
+    }
+
+    private fun errorOf(status: Int, text: String): ApiException {
+        val code = errorCode(text)
+        val speakers = if (code != "speaker_in_use") emptyList() else try {
+            val error = AppJson.parseToJsonElement(text).jsonObject.getValue("error").jsonObject
+            AppJson.decodeFromJsonElement<List<SpeakerUse>>(error.getValue("speakers"))
+        } catch (_: IllegalArgumentException) {
+            emptyList()
+        } catch (_: NoSuchElementException) {
+            emptyList()
+        }
+        return ApiException(status, code, speakers)
     }
 
     private fun errorCode(text: String): String = try {

@@ -3,8 +3,12 @@ package app.homejam
 import app.homejam.net.Api
 import app.homejam.net.ApiException
 import app.homejam.net.ApiJson
+import app.homejam.net.Device
 import app.homejam.net.MediaPath
+import app.homejam.net.SpeakerRef
+import app.homejam.net.SpeakerUse
 import app.homejam.net.StreamEvent
+import app.homejam.net.Target
 import app.homejam.net.Track
 import app.homejam.player.toEntry
 import app.homejam.net.await
@@ -50,6 +54,18 @@ class ApiTest {
     fun stop() {
         server.close()
         other.close()
+    }
+
+    @Test
+    fun `a speaker that somebody uses`() = runBlocking {
+        val answer = """{"error":{"code":"speaker_in_use","message":"","speakers":[{"name":"Bath","user":"anna"}]}}"""
+        server.enqueue(MockResponse(code = 409, body = answer))
+        val error = runCatching { api.send("POST", "/api/player/transfer") }.exceptionOrNull() as ApiException
+        assertEquals("speaker_in_use", error.code)
+        assertEquals(listOf(SpeakerUse("Bath", "anna")), error.speakers)
+        val target = Target("output", "3", speakers = listOf(SpeakerRef("3"), SpeakerRef("4")))
+        assertTrue(target.plays(Device("output", "4")) && !target.plays(Device("client", "4")) && !target.plays(Device("output", "5")))
+        assertTrue(Target("output", "3").plays(Device("output", "3")))
     }
 
     @Test

@@ -13,6 +13,7 @@ import { StartParty } from "../party/StartParty";
 import { DEVICE_ICONS } from "./deviceIcons";
 import { usePanels } from "./panelStore";
 import { playerSync } from "./session";
+import { useTakeSpeaker } from "./TakeSpeaker";
 import { useTargetVolume, VolumeSlider } from "./sliders";
 import { usePlayer } from "./store";
 
@@ -29,6 +30,7 @@ const messages = defineMessages({
     noOthers: "No other device is online.",
     setup: "Set up speakers",
     volume: "Volume of {name}",
+    together: "Also play on {name}",
   },
   de: {
     active: "Aktuelles Gerät",
@@ -42,6 +44,7 @@ const messages = defineMessages({
     noOthers: "Kein anderes Gerät ist online.",
     setup: "Lautsprecher einrichten",
     volume: "Lautstärke von {name}",
+    together: "Auch auf {name} abspielen",
   },
 });
 
@@ -51,17 +54,20 @@ interface DeviceRowProps {
   hint?: string;
   disabled?: boolean;
   onSelect: () => void;
+  /** Only for speakers that can play together with others: whether it plays along. */
+  together?: { checked: boolean; disabled: boolean; onChange: () => void };
 }
 
-function DeviceRow({ type, name, hint, disabled = false, onSelect }: DeviceRowProps) {
+function DeviceRow({ type, name, hint, disabled = false, onSelect, together }: DeviceRowProps) {
+  const t = useT(messages);
   const Icon = DEVICE_ICONS[type];
   return (
-    <li>
+    <li className="flex items-center">
       <button
         type="button"
         disabled={disabled}
         onClick={onSelect}
-        className="flex min-h-14 w-full items-center gap-3.5 rounded-2xl px-3.5 py-2 text-left hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+        className="flex min-h-14 min-w-0 flex-1 items-center gap-3.5 rounded-2xl px-3.5 py-2 text-left hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
       >
         <Icon size={20} aria-hidden="true" className="shrink-0" />
         <span className="min-w-0 flex-1">
@@ -69,6 +75,18 @@ function DeviceRow({ type, name, hint, disabled = false, onSelect }: DeviceRowPr
           {hint !== undefined && <span className="block text-sm text-text-muted">{hint}</span>}
         </span>
       </button>
+      {together !== undefined && (
+        <label className="flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl hover:bg-surface-raised">
+          <input
+            type="checkbox"
+            className="size-5 accent-accent"
+            aria-label={t("together", { name })}
+            checked={together.checked}
+            disabled={together.disabled}
+            onChange={together.onChange}
+          />
+        </label>
+      )}
     </li>
   );
 }
@@ -86,14 +104,26 @@ export function DevicesPanel() {
     staleTime: 0,
   });
 
-  function choose(kind: Target["kind"], id: string) {
-    playerSync.transfer({ kind, id }).catch((error: unknown) => showToast(errorMessage(error, locale)));
+  const { ask, dialog } = useTakeSpeaker((error) => showToast(errorMessage(error, locale)));
+
+  function choose(kind: Target["kind"], id: string, others: string[] = []) {
+    ask((take) => playerSync.transfer({ kind, id }, others, take));
   }
 
   const here = target?.kind === "client" && target.id === clientId;
-  const others = (devices.data ?? []).filter(
+  const all = devices.data ?? [];
+  const isActive = (device: Device) => device.kind === target?.kind && device.id === target.id;
+  const speakers = target?.kind === "output" ? (target.speakers?.map(({ id }) => id) ?? [target.id]) : [];
+  const isPlaying = (device: Device) => device.kind === "output" && speakers.includes(device.id);
+  /** The speakers that can play together with this one; those that are away only count while they play. */
+  const mates = (device: Device) =>
+    device.group_key == null
+      ? []
+      : all.filter((other) => other.group_key === device.group_key && (other.online || isPlaying(other)));
+  const others = all.filter(
     (device) =>
-      !(device.kind === target?.kind && device.id === target.id) &&
+      // One of several speakers stays in the list with its checkbox, also when it plays.
+      (!isActive(device) || mates(device).length > 1) &&
       !(device.kind === "client" && (device.id === clientId || device.device_id === deviceId)) &&
       // The active device for the short time in which it lost its connection.
       !(device.kind === "client" && !device.online && device.device_id === target?.device_id),
@@ -106,6 +136,28 @@ export function DevicesPanel() {
     }
     if (!device.online) return t("notReachable");
     return device.is_group ? t("group") : undefined;
+  }
+
+  function together(device: Device): DeviceRowProps["together"] {
+    const group = mates(device);
+    if (group.length < 2 || !group.includes(device)) return undefined;
+    const checked = isPlaying(device);
+    const rest = group.filter((other) => isPlaying(other) && other.id !== device.id);
+    return {
+      checked,
+      // The last one stays: the music has to play somewhere.
+      disabled: checked && rest.length === 0,
+      onChange: () => {
+        const [first, ...more] = checked ? rest : [...rest, device];
+        if (first !== undefined) {
+          choose(
+            "output",
+            first.id,
+            more.map((other) => other.id),
+          );
+        }
+      },
+    };
   }
 
   const activeName = target === null || here ? t("thisDevice") : target.name;
@@ -150,6 +202,7 @@ export function DevicesPanel() {
               hint={hint(device)}
               disabled={!device.online}
               onSelect={() => choose(device.kind, device.id)}
+              together={together(device)}
             />
           ))}
         </ul>
@@ -159,6 +212,7 @@ export function DevicesPanel() {
       </section>
 
       <StartParty />
+      {dialog}
 
       <Link
         to="/settings/devices"

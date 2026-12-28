@@ -1,0 +1,11 @@
+# Add to COMPOSE_FILE to keep the originals with readable names somewhere else than in `music` of the data folder.
+services:
+  homejam:
+    environment:
+      LIBRARY_FOLDER: /library
+    volumes:
+      - type: bind
+        source: ${LIBRARY_FOLDER:?Set the absolute folder on the host}
+        target: /library
+        bind:
+          create_host_path: false

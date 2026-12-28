@@ -185,8 +185,7 @@ async def put_model_file(
             # The admin may have revoked access during the transfer.
             token_analyzer(request, session)
             target = model_file(settings, model.key, name)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            temporary.replace(target)
+            paths.move(temporary, target)
             hub.switch_models(session)
 
     try:

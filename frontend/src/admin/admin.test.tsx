@@ -4,6 +4,7 @@ import { useLocale } from "../i18n";
 import type { AdminStats, AdminUser, Invite, Me } from "../lib/types";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { AdminPage } from "./AdminPage";
+import { StorageSection } from "./StorageSection";
 
 function me(overrides: Partial<Me> = {}): Me {
   return {
@@ -46,6 +47,8 @@ function stats(overrides: Partial<AdminStats> = {}): AdminStats {
       backups_bytes: 0,
       disk_free_bytes: 50 * 1024 ** 3,
       disk_total_bytes: 100 * 1024 ** 3,
+      media_disk_free_bytes: null,
+      media_disk_total_bytes: null,
     },
     ytdlp: {
       version: "2024.01.01",
@@ -94,6 +97,7 @@ const baseHandlers = {
   "GET /api/invites": () => [],
   "GET /api/import/jobs": () => [],
   "GET /api/analyzers": () => ({ analyzers: [], progress: [] }),
+  "GET /api/admin/music-folders": () => [],
   "GET /api/admin/transfer": () => ({ incoming: null, outgoing: null }),
 };
 
@@ -120,6 +124,18 @@ describe("AdminPage", () => {
     expect(await screen.findByText("2.0 KB")).toBeDefined();
     expect(await screen.findByRole("progressbar")).toBeDefined();
     expect(await screen.findByText("All imports")).toBeDefined();
+  });
+
+  it("shows both disks when the music has its own", () => {
+    const storage = {
+      ...stats().storage,
+      media_disk_free_bytes: 300 * 1024 ** 3,
+      media_disk_total_bytes: 400 * 1024 ** 3,
+    };
+    renderWithProviders(<StorageSection storage={storage} tracks={stats().tracks} />);
+    const bars = screen.getAllByRole("progressbar");
+    expect(bars.map((bar) => bar.getAttribute("aria-valuenow"))).toEqual(["25", "50"]);
+    expect(screen.getByText(/^Music: 300/)).toBeDefined();
   });
 
   it("shows German texts when the locale is German", async () => {

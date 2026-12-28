@@ -2,7 +2,7 @@
 
 `waiting` for the other server, `review` of what it sent, `copying` of the files, `merging`, `done`. The other
 server always calls, this one never does: it may stand behind a proxy that only lets visitors in. Everything
-lies in `transfer/` of the data folder until the merge, so a restart loses nothing and cancelling changes
+lies in `transfer/` next to the audio until the merge, so a restart loses nothing and cancelling changes
 nothing in the library."""
 
 from __future__ import annotations
@@ -120,7 +120,7 @@ class TransferReceiver:
 
     @property
     def _folder(self) -> Path:
-        return self._settings.data_dir / "transfer"
+        return self._settings.media_root / "transfer"
 
     @property
     def _database(self) -> Path:
@@ -202,7 +202,8 @@ class TransferReceiver:
             self._count_remaining(state)
             state.total_files = len(self._remaining or {})
             state.total_bytes = sum((self._remaining or {}).values())
-            if not paths.has_space(self._settings, state.total_bytes):
+            covers = sum(size for path, size in (self._remaining or {}).items() if path.startswith("covers/"))
+            if not paths.has_space(self._settings, state.total_bytes, covers=covers):
                 self._remaining = None
                 raise AppError(507, "storage_full", "No space left on the server")
             state.status = "copying"

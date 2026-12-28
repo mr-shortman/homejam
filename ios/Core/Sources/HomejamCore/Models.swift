@@ -672,6 +672,24 @@ public struct Target: Codable, Hashable, Sendable {
     public var name: String
     public var type: String
     public var volume: Double?
+    /// All speakers that play together, the one in `id` first; older servers only know one.
+    public var speakers: [SpeakerRef]?
+
+    public func plays(_ device: Device) -> Bool {
+        guard kind == device.kind else { return false }
+        return id == device.id || (kind == "output" && speakers?.contains { $0.id == device.id } == true)
+    }
+}
+
+public struct SpeakerRef: Codable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+}
+
+/// Who hears music on a speaker, of the error `speaker_in_use`.
+public struct SpeakerUse: Codable, Hashable, Sendable {
+    public var name: String
+    public var user: String
 }
 
 public struct Device: Codable, Hashable, Identifiable, Sendable {
@@ -686,6 +704,8 @@ public struct Device: Codable, Hashable, Identifiable, Sendable {
     public var isGroup: Bool
     /// Whether it can be a speaker of a party; older servers do not say.
     public var party: Bool?
+    /// Speakers with the same one can play together; nil: only alone.
+    public var groupKey: String?
 }
 
 public struct PlayerSession: Codable, Hashable, Sendable {

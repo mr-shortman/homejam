@@ -188,7 +188,7 @@ private fun OtherSpeakers(party: Party, host: Boolean) {
         val old = on == null && (row.kind to row.id) in outdated
         val note = if (old) text(R.string.party_outdated) else owner?.username
         SpeakerRow(row.name, note, on, !old && (owner == null || host)) { value ->
-            account.attempt { account.party.setSpeaker(row.kind, row.id, value) }
+            account.takeSpeaker { take -> account.party.setSpeaker(row.kind, row.id, value, take) }
         }
     }
 }

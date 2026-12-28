@@ -61,6 +61,16 @@ class TargetOut(BaseModel):
     volume: float | None
 
 
+class SpeakerRefOut(BaseModel):
+    id: str
+    name: str
+
+
+class ActiveOut(TargetOut):
+    # All speakers that play, the one in `id` first; empty for an app. Older apps only know the name.
+    speakers: list[SpeakerRefOut] = []
+
+
 class PlayerSessionOut(BaseModel):
     epoch: str
     seq: int
@@ -77,7 +87,7 @@ class PlayerSessionOut(BaseModel):
     position_ms: int
     position_revision: int
     duration_ms: int | None
-    active: TargetOut | None
+    active: ActiveOut | None
     # The device that was asked to take over the music and has not answered yet.
     pending: TargetOut | None
     notice: Literal["target_lost", "taken_over", "play_blocked", "tracks_failed", "transfer_failed"] | None
@@ -120,6 +130,10 @@ class TransferIn(BaseModel):
     id: str = Field(max_length=64)
     # The caller: moving the music to itself needs no confirmation.
     client_id: str | None = Field(default=None, max_length=64)
+    # Speakers that play along with the one in `id`.
+    others: list[Annotated[str, Field(max_length=64)]] = Field(default=[], max_length=50)
+    # False: answer `speaker_in_use` when somebody else hears music there. Older apps just take it.
+    take: bool | None = None
 
 
 class ProgressIn(BaseModel):
@@ -285,7 +299,7 @@ def command(
 def transfer(
     body: TransferIn, user: User = Depends(current_user), player: PlayerHub = Depends(get_player)
 ) -> Any:
-    return player.transfer(user.id, body.kind, body.id, body.client_id)
+    return player.transfer(user.id, body.kind, body.id, body.client_id, body.others, body.take)
 
 
 @router.post("/transfer/{transfer_id}/accept", response_model=PlayerSessionOut)

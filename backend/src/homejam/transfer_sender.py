@@ -24,7 +24,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from homejam import paths
+from homejam import originals, paths
 from homejam.backup import snapshot
 from homejam.config import LOCAL_HOSTS, Settings
 from homejam.errors import AppError
@@ -240,7 +240,12 @@ def make_snapshot(engine: Engine, settings: Settings, admin_id: int, target: Pat
             files = (file for file in folder.rglob("*") if file.is_file() and not file.is_symlink())
             copy.executemany(
                 f"INSERT INTO {FILES_TABLE} VALUES (?, ?)",
-                ((file.relative_to(settings.data_dir).as_posix(), file.stat().st_size) for file in files),
+                ((file.relative_to(folder.parent).as_posix(), file.stat().st_size) for file in files),
+            )
+        with Session(engine) as db:
+            # What a private song shares with others lies in the data folder as well.
+            copy.executemany(
+                f"INSERT OR IGNORE INTO {FILES_TABLE} VALUES (?, ?)", originals.elsewhere(db, settings)
             )
         copy.commit()
         copy.execute("VACUUM")
@@ -456,7 +461,8 @@ class TransferSender:
         """The size, or None when the file is no longer here."""
         try:
             # Only media: the same folder has the database and cookies.
-            file = paths.absolute(self._settings, path)
+            with self._sessions() as db:
+                file = originals.file_of(db, self._settings, path)
         except ValueError as exc:
             raise RefusedError(400, "transfer_invalid") from exc
         try:

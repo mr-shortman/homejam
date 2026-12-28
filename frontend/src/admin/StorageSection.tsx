@@ -11,6 +11,8 @@ const messages = defineMessages({
     database: "Database",
     backups: "Backups",
     diskFree: "{free} free of {total}",
+    musicDisk: "Music: {free} free of {total}",
+    databaseDisk: "Database and covers: {free} free of {total}",
     tracksHeading: "Tracks",
     total: "Total",
     ready: "Ready",
@@ -24,6 +26,8 @@ const messages = defineMessages({
     database: "Datenbank",
     backups: "Backups",
     diskFree: "{free} frei von {total}",
+    musicDisk: "Musik: {free} frei von {total}",
+    databaseDisk: "Datenbank und Cover: {free} frei von {total}",
     tracksHeading: "Titel",
     total: "Gesamt",
     ready: "Bereit",
@@ -39,9 +43,8 @@ interface StorageSectionProps {
 
 export function StorageSection({ storage, tracks }: StorageSectionProps) {
   const t = useT(messages);
-  const usedBytes = Math.max(0, storage.disk_total_bytes - storage.disk_free_bytes);
-  const usedPercent =
-    storage.disk_total_bytes > 0 ? Math.min(100, (usedBytes / storage.disk_total_bytes) * 100) : 0;
+  const disk = { free: formatBytes(storage.disk_free_bytes), total: formatBytes(storage.disk_total_bytes) };
+  const { media_disk_free_bytes: mediaFree, media_disk_total_bytes: mediaTotal } = storage;
 
   const rows: Array<[string, string]> = [
     [t("audio"), formatBytes(storage.audio_bytes)],
@@ -61,23 +64,26 @@ export function StorageSection({ storage, tracks }: StorageSectionProps) {
           </div>
         ))}
       </dl>
-      <div>
-        <div
-          className="h-2 w-full overflow-hidden rounded-full bg-surface-hover"
-          role="progressbar"
-          aria-valuenow={Math.round(usedPercent)}
-          aria-valuemin={0}
-          aria-valuemax={100}
-        >
-          <div className="h-full bg-accent" style={{ width: `${usedPercent}%` }} />
-        </div>
-        <p className="mt-1 text-sm text-text-muted">
-          {t("diskFree", {
-            free: formatBytes(storage.disk_free_bytes),
-            total: formatBytes(storage.disk_total_bytes),
-          })}
-        </p>
-      </div>
+      {mediaFree !== null && mediaTotal !== null ? (
+        <>
+          <DiskBar
+            free={mediaFree}
+            total={mediaTotal}
+            label={t("musicDisk", { free: formatBytes(mediaFree), total: formatBytes(mediaTotal) })}
+          />
+          <DiskBar
+            free={storage.disk_free_bytes}
+            total={storage.disk_total_bytes}
+            label={t("databaseDisk", disk)}
+          />
+        </>
+      ) : (
+        <DiskBar
+          free={storage.disk_free_bytes}
+          total={storage.disk_total_bytes}
+          label={t("diskFree", disk)}
+        />
+      )}
       <div>
         <h3 className="text-sm font-semibold">{t("tracksHeading")}</h3>
         <dl className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-sm">
@@ -100,5 +106,24 @@ export function StorageSection({ storage, tracks }: StorageSectionProps) {
         </dl>
       </div>
     </section>
+  );
+}
+
+function DiskBar({ free, total, label }: { free: number; total: number; label: string }) {
+  const usedPercent = total > 0 ? Math.min(100, (Math.max(0, total - free) / total) * 100) : 0;
+  return (
+    <div>
+      <div
+        className="h-2 w-full overflow-hidden rounded-full bg-surface-hover"
+        role="progressbar"
+        aria-label={label}
+        aria-valuenow={Math.round(usedPercent)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <div className="h-full bg-accent" style={{ width: `${usedPercent}%` }} />
+      </div>
+      <p className="mt-1 text-sm text-text-muted">{label}</p>
+    </div>
   );
 }

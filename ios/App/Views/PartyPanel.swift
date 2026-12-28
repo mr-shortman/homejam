@@ -232,7 +232,9 @@ private struct OtherSpeakers: View {
         return SpeakerRow(
             name: name, note: outdated ? String(localized: "Update the app first") : isMine ? nil : owner?.username,
             symbol: deviceSymbol(type), speaker: speaker, enabled: !outdated && (isMine || isHost)
-        ) { on in account.attempt { try await account.party.setSpeaker(kind: kind, id: id, on: on) } }
+        ) { on in
+            account.takeSpeaker { take in try await account.party.setSpeaker(kind: kind, id: id, on: on, take: take) }
+        }
     }
 }
 

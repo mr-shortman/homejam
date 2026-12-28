@@ -437,8 +437,9 @@ public final class PlayerSync {
         return true
     }
 
-    /// Move the music to another device, or here.
-    public func transfer(kind: String, id: String) async throws {
+    /// Move the music to another device, or here. `others` are speakers that play along. Without `take` a speaker that
+    /// plays for somebody else is refused with `speaker_in_use`, so that the app can ask.
+    public func transfer(kind: String, id: String, others: [String] = [], take: Bool = false) async throws {
         guard !transferring else { return }
         transferring = true
         if kind == "client" && id == clientId && model.role == .remote {
@@ -451,8 +452,12 @@ public final class PlayerSync {
             pump()
         }
         do {
-            let session: PlayerSession = try await send(
-                "POST", "/api/player/transfer", ["kind": kind, "id": id, "client_id": clientId])
+            var body: [String: Any] = ["kind": kind, "id": id, "client_id": clientId]
+            if kind == "output" {
+                body["others"] = others
+                body["take"] = take
+            }
+            let session: PlayerSession = try await send("POST", "/api/player/transfer", body)
             lastActionAt = Date()
             incoming = nil
             receive(session)

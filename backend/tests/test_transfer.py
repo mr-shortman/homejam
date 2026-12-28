@@ -57,10 +57,11 @@ OPUS = {**FLAC, "codec": "opus", "bitrate_kbps": 128, "lossless": False, "flac":
 
 
 class Server:
-    def __init__(self, folder: Path, name: str) -> None:
+    def __init__(self, folder: Path, name: str, media: Path | None = None) -> None:
         self.url = f"http://localhost:{name}"
         self.settings = Settings(
             data_dir=folder,
+            media_dir=media,
             public_url=self.url,
             session_secret=f"secret of {name}",
             run_background_tasks=False,
@@ -676,7 +677,7 @@ def test_a_failed_merge_changes_nothing_and_can_be_repeated(
 def test_not_enough_space(old: Server, new: Server, monkeypatch: pytest.MonkeyPatch) -> None:
     add(old, "song0000000", "Song")
     connect(old, new)
-    monkeypatch.setattr("homejam.paths.has_space", lambda settings, incoming=0: incoming == 0)
+    monkeypatch.setattr("homejam.paths.has_space", lambda settings, incoming=0, covers=0: incoming == 0)
     answer = new.client.post("/api/admin/transfer/incoming/start")
     assert (answer.status_code, answer.json()["error"]["code"]) == (507, "storage_full")
     assert new.transfer["incoming"]["status"] == "review"

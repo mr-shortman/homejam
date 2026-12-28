@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { useConnection } from "../lib/connection";
-import type { PlayerContext, PlayerNoticeCode, RepeatMode, Target, Track } from "../lib/types";
+import type { ActiveTarget, PlayerContext, PlayerNoticeCode, RepeatMode, Target, Track } from "../lib/types";
 import { firstPlayable, isPlayable, nextPlayable, previousPlayable } from "../offline/playable";
 import { coverId } from "../tracks/coverId";
 import {
@@ -54,7 +54,7 @@ export interface PlayerStoreState {
   /** Only in a party: this page is one of its speakers. */
   speaking: boolean;
   /** The active device of the session, also when it is this one. */
-  target: Target | null;
+  target: ActiveTarget | null;
   /** The device that was asked to take over the music. */
   pendingTarget: Target | null;
   notice: PlayerNotice | null;

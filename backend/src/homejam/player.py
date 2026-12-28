@@ -15,7 +15,7 @@ import secrets
 import threading
 import time
 from collections import defaultdict, deque
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
@@ -187,6 +187,8 @@ class PlayerSession:
     advancing: bool = True
     duration_ms: int | None = None
     active: Target | None = None
+    # Speakers that play along with the active one, which is the only one that is told what to play.
+    others: list[int] = field(default_factory=list)
     pending: PendingTransfer | None = None
     notice: Notice | None = None
     notice_name: str | None = None
@@ -203,6 +205,13 @@ class PlayerSession:
     @property
     def track_id(self) -> int | None:
         return self.queue[self.index] if 0 <= self.index < len(self.queue) else None
+
+    @property
+    def outputs(self) -> list[int]:
+        """All speakers of the session, the active one first."""
+        if self.active is None or self.active.kind != "output":
+            return []
+        return [self.active.output_id, *self.others]
 
     @property
     def source(self) -> tuple[str | None, int | None]:
@@ -484,15 +493,19 @@ class PlayerHub:
             return None
         if target.kind == "output":
             output = self.outputs.items[target.output_id]
+            speakers = [self.outputs.items[id] for id in session.outputs if id in self.outputs.items]
+            names = [speaker.name for speaker in speakers]
             return {
                 "kind": "output",
                 "id": target.id,
                 "device_id": None,
-                "name": output.name,
+                "name": " + ".join(names) if len(names) <= 2 else f"{names[0]} + {len(names) - 1}",
                 "type": TARGET_TYPES[output.kind],
                 "volume": output.volume,
+                "speakers": [{"id": str(speaker.id), "name": speaker.name} for speaker in speakers],
             }
-        return self._client_target_out(session.user_id, target)
+        client = self._client_target_out(session.user_id, target)
+        return {**client, "speakers": []} if client is not None else None
 
     def _client_target_out(self, user_id: int, target: Target) -> dict[str, Any] | None:
         client = self.clients.get((user_id, target.id))
@@ -519,14 +532,18 @@ class PlayerHub:
             session.revision += 1
         self.outputs.release(session)
         session.active = None
+        session.others = []
         session.notice = notice
         session.notice_name = target["name"] if notice is not None else None
         self.commit(db, session)
 
-    def _activate(self, session: PlayerSession, target: Target, now: float) -> None:
+    def _activate(
+        self, session: PlayerSession, target: Target, now: float, others: Sequence[int] = ()
+    ) -> None:
         if session.active != target:
             self.outputs.release(session)
         session.active = target
+        session.others = list(others)
         session.paused_since = now
         session.advancing = True
         if target.kind == "client":
@@ -1078,40 +1095,37 @@ class PlayerHub:
             return self.commit(db, session, skip_client=client_id)
 
     def transfer(
-        self, user_id: int, kind: TargetKind, target_id: str, client_id: str | None = None
+        self,
+        user_id: int,
+        kind: TargetKind,
+        target_id: str,
+        client_id: str | None = None,
+        others: Sequence[str] = (),
+        take: bool | None = None,
     ) -> dict[str, Any]:
-        """Move the music. Another client is asked first; the caller itself and speakers get it at once."""
+        """Move the music. Another client is asked first; the caller itself and speakers get it at once.
+        `others` are speakers that play along with the one in `target_id`. With `take` false a speaker that
+        plays for somebody else is refused, so that the app can ask; apps that do not know it just take it."""
         with self.lock, self.session_factory() as db:
             session = self.session(db, user_id)
             now = self.clock()
-            if kind == "client" and target_id == client_id:
+            if kind == "output":
+                return self._transfer_to_outputs(db, session, [target_id, *others], take, now, client_id)
+            if target_id == client_id:
                 # The caller is there, even when its event stream is not yet.
                 self._client(user_id, client_id)
-                online = True
-            elif kind == "client":
+            else:
                 client = self.clients.get((user_id, target_id))
                 if client is None and db.get(Device, (user_id, target_id)) is None:
                     raise AppError(404, "device_not_found", "Device not found")
-                online = client is not None and client.online(now)
-            else:
-                if not target_id.isdecimal() or db.get(UserOutput, (user_id, int(target_id))) is None:
-                    raise AppError(404, "device_not_found", "Device not found")
-                online = self.outputs.is_online(int(target_id))
-            if not online:
-                raise AppError(409, "device_offline", "Device is not reachable")
-            if (
-                kind == "client"
-                and target_id != client_id
-                and not self.clients[(user_id, target_id)].awake(now)
-            ):
-                raise AppError(409, "device_asleep", "The app on this device is not open")
+                if client is None or not client.online(now):
+                    raise AppError(409, "device_offline", "Device is not reachable")
+                if not client.awake(now):
+                    raise AppError(409, "device_asleep", "The app on this device is not open")
             target = Target(kind, target_id)
             if session.active == target:
-                if session.pending is not None:
-                    session.pending = None
-                    return self.publish_session(session, skip_client=client_id)
-                return self.session_out(session)
-            if kind == "client" and target_id != client_id:
+                return self._stays(session, client_id)
+            if target_id != client_id:
                 session.pending = PendingTransfer(secrets.token_hex(8), target, now + TRANSFER_TIMEOUT_S)
                 self.bus.publish(
                     Event(
@@ -1125,6 +1139,57 @@ class PlayerHub:
                 return self.publish_session(session, skip_client=client_id)
             return self._move(db, session, target, now, client_id)
 
+    def _stays(self, session: PlayerSession, client_id: str | None) -> dict[str, Any]:
+        if session.pending is not None:
+            session.pending = None
+            return self.publish_session(session, skip_client=client_id)
+        return self.session_out(session)
+
+    def _transfer_to_outputs(
+        self,
+        db: Session,
+        session: PlayerSession,
+        wanted: Sequence[str],
+        take: bool | None,
+        now: float,
+        client_id: str | None,
+    ) -> dict[str, Any]:
+        user_id = session.user_id
+        ids: list[int] = []
+        for output_id in dict.fromkeys(wanted):
+            if not output_id.isdecimal() or db.get(UserOutput, (user_id, int(output_id))) is None:
+                raise AppError(404, "device_not_found", "Device not found")
+            ids.append(int(output_id))
+        before = session.outputs
+        # One that plays along already may be unplugged for a moment.
+        if any(not self.outputs.is_online(id) and (id not in before or len(ids) == 1) for id in ids):
+            raise AppError(409, "device_offline", "Device is not reachable")
+        if len(ids) > 1 and not self.outputs.can_group(ids):
+            if not all(map(self.outputs.is_online, ids)):
+                # What a speaker can do is only known while its bridge is there.
+                raise AppError(409, "device_offline", "Device is not reachable")
+            raise AppError(422, "speakers_not_groupable", "These speakers cannot play together")
+        if take is False and (used := self.outputs.used_by_others(db, ids, user_id)):
+            raise AppError(409, "speaker_in_use", "Somebody else uses the speaker", {"speakers": used})
+        # The one that was told what to play goes on, so that adding another one makes no pause.
+        ids.sort(key=lambda id: before.index(id) if id in before else len(before))
+        if set(ids) == set(before):
+            return self._stays(session, client_id)
+        if session.is_playing or take is not None:
+            self.outputs.claim(db, ids, session)
+        # Otherwise nobody was asked: whoever plays there keeps it until this session plays as well.
+        target = Target("output", str(ids[0]))
+        if session.active != target:
+            return self._move(db, session, target, now, client_id, ids[1:])
+        session.pending = None
+        session.others = ids[1:]
+        session.revision += 1
+        session.notice = None
+        session.notice_name = None
+        session.last_action_at = now
+        self.outputs.send_members(session)
+        return self.commit(db, session, client_id)
+
     def accept_transfer(self, user_id: int, transfer_id: str) -> dict[str, Any]:
         with self.lock, self.session_factory() as db:
             session = self.session(db, user_id)
@@ -1134,11 +1199,17 @@ class PlayerHub:
             return self._move(db, session, pending.target, self.clock(), pending.target.id)
 
     def _move(
-        self, db: Session, session: PlayerSession, target: Target, now: float, skip_client: str | None
+        self,
+        db: Session,
+        session: PlayerSession,
+        target: Target,
+        now: float,
+        skip_client: str | None,
+        others: Sequence[int] = (),
     ) -> dict[str, Any]:
         session.pending = None
         session.set_position(session.position(now), now)
-        self._activate(session, target, now)
+        self._activate(session, target, now, others)
         session.revision += 1
         session.position_revision = session.revision
         session.notice = None

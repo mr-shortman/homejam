@@ -31,7 +31,7 @@ export const TOPIC_KEYS: Record<Topic, QueryKey[]> = {
   devices: [["devices"], ["outputs"], ["bridges"], ["analyzers"]],
   jobs: [["jobs"], ["job"]],
   spotify_imports: [["spotify-imports"], ["spotify-import"]],
-  uploads: [["uploads"]],
+  uploads: [["uploads"], ["music-folders"]],
   radio: [["radio"]],
 };
 

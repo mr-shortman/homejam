@@ -19,6 +19,23 @@ private func radio(_ entries: [RadioEntry], seed: Track? = song(1)) -> Radio {
     Radio(seedTrackId: 1, title: "Song 1", artist: "Artist", starting: false, seed: seed, entries: entries)
 }
 
+@Test func severalSpeakersPlayTogether() throws {
+    let json = #"{"kind":"output","id":"3","name":"Kitchen + Bath","type":"snapcast","volume":0.5"#
+    let old = try Json.decode(Target.self, from: Data((json + "}").utf8))
+    let new = try Json.decode(
+        Target.self, from: Data((json + #","speakers":[{"id":"3","name":"Kitchen"},{"id":"4","name":"Bath"}]}"#).utf8))
+    func device(_ kind: String, _ id: String) throws -> Device {
+        let json = #"{"kind":"\#(kind)","id":"\#(id)","name":"","type":"","online":true,"active":false,"is_group":false}"#
+        return try Json.decode(Device.self, from: Data(json.utf8))
+    }
+    let kitchen = try device("output", "3"), bath = try device("output", "4"), phone = try device("client", "4")
+    #expect(old.plays(kitchen) && !old.plays(bath))
+    #expect(new.plays(kitchen) && new.plays(bath) && !new.plays(phone))
+    let answer = #"{"error":{"code":"speaker_in_use","message":"","speakers":[{"name":"Bath","user":"anna"}]}}"#
+    let error = API.error(status: 409, body: Data(answer.utf8))
+    #expect(error.code == "speaker_in_use" && error.speakers == [SpeakerUse(name: "Bath", user: "anna")])
+}
+
 @Test func losslessPlaybackKeepsTheDownloadPathStable() throws {
     let json = """
         {"id":5,"youtube_id":"orig","title":"Test","artist":{"id":1,"name":"Band"},

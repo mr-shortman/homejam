@@ -53,6 +53,57 @@ afterEach(() => {
   resetPlayer();
 });
 
+describe("several speakers", () => {
+  const speaker = (id: string, name: string, active = false, online = true) =>
+    device({ kind: "output", id, name, type: "snapcast", group_key: "1", active, online });
+
+  function open(speakers: Device[], answer: (body: Record<string, unknown>) => unknown) {
+    mockFetch({
+      "GET /api/devices": () => [...speakers, device({ kind: "output", id: "9", name: "Sonos", type: "sonos" })],
+      "POST /api/player/transfer": (init) => answer(JSON.parse(String(init?.body)) as Record<string, unknown>),
+    });
+    const active = speakers.filter((item) => item.active);
+    const target = active[0] !== undefined ? { ...active[0], speakers: active } : pc;
+    usePlayer.setState({ queue: [fakeTrack(1)], index: 0, isPlaying: true, role: "remote", target });
+    usePanels.setState({ panel: "devices" });
+    renderWithProviders(
+      <>
+        <SidePanel />
+        <ToastViewport />
+      </>,
+    );
+  }
+
+  it("adds a speaker to the one that plays and takes it out again", async () => {
+    const sent: Record<string, unknown>[] = [];
+    open([speaker("1", "Kitchen", true), speaker("2", "Bath"), speaker("3", "Attic", false, false)], (body) => {
+      sent.push(body);
+      return new Response(JSON.stringify({ error: { code: "device_offline", message: "" } }), { status: 409 });
+    });
+    const kitchen = (await screen.findByRole("checkbox", { name: "Also play on Kitchen" })) as HTMLInputElement;
+    // The music has to play somewhere.
+    expect([kitchen.checked, kitchen.disabled]).toEqual([true, true]);
+    expect(screen.queryByRole("checkbox", { name: /Sonos|Attic/ })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also play on Bath" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ kind: "output", id: "1", others: ["2"], take: false });
+  });
+
+  it("asks before it takes a speaker from somebody", async () => {
+    const takes: unknown[] = [];
+    open([speaker("1", "Kitchen"), speaker("2", "Bath")], (body) => {
+      takes.push(body.take);
+      const error = { code: "speaker_in_use", message: "", speakers: [{ name: "Kitchen", user: "anna" }] };
+      return new Response(JSON.stringify({ error }), { status: 409 });
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Kitchen" }));
+    const dialog = await screen.findByRole("dialog", { name: "Take over the speaker?" });
+    expect(within(dialog).getByText("anna is listening on Kitchen right now.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Take over" }));
+    await waitFor(() => expect(takes).toEqual([false, true]));
+  });
+});
+
 describe("devices panel", () => {
   it("shows where the music plays and opens from that button", async () => {
     playOnPc();
@@ -87,9 +138,9 @@ describe("devices panel", () => {
     renderWithProviders(<SidePanel />);
     act(() => usePanels.setState({ panel: "devices" }));
     fireEvent.click(await screen.findByRole("button", { name: /House/ }));
-    expect(transfer).toHaveBeenCalledWith({ kind: "output", id: "4" });
+    expect(transfer).toHaveBeenCalledWith({ kind: "output", id: "4" }, [], false);
     fireEvent.click(screen.getByRole("button", { name: "This device" }));
-    expect(transfer).toHaveBeenLastCalledWith({ kind: "client", id: clientId });
+    expect(transfer).toHaveBeenLastCalledWith({ kind: "client", id: clientId }, [], false);
   });
 
   it("only has this device as the active one when nothing plays elsewhere", async () => {

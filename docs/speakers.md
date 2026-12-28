@@ -48,10 +48,12 @@ On the computer of the server append `:compose.bridge.yaml` to the `COMPOSE_FILE
 
 **Snapcast:** set `SNAPSERVER` to the address of the computer that runs `snapserver`, for example `192.168.178.20`
 (`host:port` if the control port is not 1705), or `localhost` when it is the bridge computer. Nothing has to be configured
-in `snapserver.conf`. Every connected `snapclient` appears as a speaker; groups are made in Snapweb or the Snapcast app and
-play together. Every speaker or group that plays gets its own stream while it is needed, so several people can play
-different music at the same time. Afterwards the group returns to the stream it had before. `snapserver` fetches the
-audio from the bridge on a random TCP port. Tested with Snapcast 0.31.
+in `snapserver.conf`. Every connected `snapclient` appears as a speaker. Tick several of them in the list of devices to play on all of
+them in sync. Exactly the ticked ones play, whatever groups there are in Snapweb; the groups come back afterwards. Everybody
+who plays gets an own stream while it is needed (with `SNAPSERVER_FIFO` an own FIFO), so several people can play different music at the same time on
+different speakers. `snapserver` fetches the audio from the bridge on a random TCP port. Tested with Snapcast 0.31.
+
+**Several people, one speaker:** when somebody else is listening on a speaker, the app asks before it takes it. They keep their other speakers.
 
 **Snapcast in Docker:** the speakers appear, but nothing plays, when the container cannot reach the bridge. One of these helps:
 

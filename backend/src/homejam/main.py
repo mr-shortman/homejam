@@ -22,6 +22,8 @@ from homejam.db import make_engine, make_sessionmaker
 from homejam.downloader import YtDlpDownloader
 from homejam.errors import install_error_handlers
 from homejam.events import EventBus, publish_on_commit
+from homejam.filing import Filer
+from homejam.folders import FolderScanner
 from homejam.guests import GuestLookup
 from homejam.importer import PreviewCache
 from homejam.logging_setup import setup_logging
@@ -113,6 +115,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         worker_task: asyncio.Task[None] | None = None
         matcher_task: asyncio.Task[None] | None = None
         scanner_task: asyncio.Task[None] | None = None
+        folders_task: asyncio.Task[None] | None = None
+        filer_task: asyncio.Task[None] | None = None
         scheduler_task: asyncio.Task[None] | None = None
         player_task: asyncio.Task[None] | None = None
         party_task: asyncio.Task[None] | None = None
@@ -123,6 +127,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             worker_task = asyncio.create_task(worker.run())
             matcher_task = asyncio.create_task(app.state.matcher.run())
             scanner_task = asyncio.create_task(app.state.scanner.run())
+            folders_task = asyncio.create_task(app.state.folders.run())
+            filer_task = asyncio.create_task(app.state.filer.run())
             scheduler_task = asyncio.create_task(app.state.scheduler.run())
             player_task = asyncio.create_task(app.state.player.run())
             party_task = asyncio.create_task(app.state.player.party.run())
@@ -135,6 +141,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             scanner_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await scanner_task
+        if folders_task is not None:
+            folders_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await folders_task
+        if filer_task is not None:
+            filer_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await filer_task
         if worker_task is not None:
             worker_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -227,6 +241,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.musicbrainz = MusicBrainz()
     app.state.scanner = Scanner(settings, app.state.sessionmaker, app.state.events, app.state.worker)
+    app.state.folders = FolderScanner(settings, app.state.sessionmaker, app.state.events, app.state.worker)
+    app.state.filer = Filer(
+        settings, app.state.sessionmaker, lambda: app.state.events.shared_version("library")
+    )
     app.state.release_watch = ReleaseWatch(
         app.state.sessionmaker,
         app.state.events,

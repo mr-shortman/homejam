@@ -29,6 +29,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
@@ -423,8 +425,11 @@ class PlayerSync(
         return true
     }
 
-    /** Move the music to another device, or here. */
-    suspend fun transfer(kind: String, id: String) {
+    /**
+     * Move the music to another device, or here. [others] are speakers that play along. Without [take] a speaker that plays
+     * for somebody else is refused with `speaker_in_use`, so that the app can ask.
+     */
+    suspend fun transfer(kind: String, id: String, others: List<String> = emptyList(), take: Boolean = false) {
         if (transferring) return
         transferring = true
         if (kind == "client" && id == clientId && model.role == PlayerRole.REMOTE) {
@@ -436,6 +441,10 @@ class PlayerSync(
             val session: PlayerSession = transport.request("POST", "/api/player/transfer", mine {
                 put("kind", kind)
                 put("id", id)
+                if (kind == "output") {
+                    put("others", buildJsonArray { others.forEach { add(it) } })
+                    put("take", take)
+                }
             })
             lastActionAt = clock()
             incoming = null

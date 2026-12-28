@@ -594,7 +594,19 @@ data class Target(
     val name: String = "",
     val type: String = "",
     val volume: Float? = null,
-)
+    /** All speakers that play together, the one in [id] first. Older servers only know one. */
+    val speakers: List<SpeakerRef> = emptyList(),
+) {
+    fun plays(device: Device): Boolean =
+        kind == device.kind && (id == device.id || kind == "output" && speakers.any { it.id == device.id })
+}
+
+@Serializable
+data class SpeakerRef(val id: String, val name: String = "")
+
+/** Who hears music on a speaker, of the error `speaker_in_use`. */
+@Serializable
+data class SpeakerUse(val name: String, val user: String)
 
 @Serializable
 data class Device(
@@ -608,6 +620,8 @@ data class Device(
     val active: Boolean = false,
     /** Whether it can be a speaker of a party. */
     val party: Boolean = false,
+    /** Speakers with the same one can play together; null: only alone. */
+    val groupKey: String? = null,
 )
 
 @Serializable

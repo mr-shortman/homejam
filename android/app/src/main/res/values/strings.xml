@@ -266,6 +266,11 @@
     <string name="this_device">This device</string>
     <string name="not_reachable">Not reachable</string>
     <string name="devices_note">Other devices with your account show up here while Homejam is open on them.</string>
+    <string name="speaker_together">Also play on %1$s</string>
+    <string name="speaker_used">%1$s is listening on %2$s right now.</string>
+    <string name="speaker_take_title">Take over the speaker?</string>
+    <string name="speaker_take_text">The music there stops or goes on without this speaker.</string>
+    <string name="speaker_take">Take over</string>
     <string name="volume">Volume</string>
     <string name="volume_of">%1$s: %2$d %%</string>
     <string name="notice_device">The device</string>
@@ -542,6 +547,8 @@
     <string name="error_device_offline">The device is not reachable.</string>
     <string name="error_device_asleep">Open Homejam on this device first.</string>
     <string name="error_transfer_not_found">The other device answered too late.</string>
+    <string name="error_speaker_in_use">Somebody else is listening on this speaker.</string>
+    <string name="error_speakers_not_groupable">These speakers cannot play together.</string>
     <string name="error_sound_search_failed">The search by sound does not work right now. Try again later.</string>
     <string name="error_ytmusic_unavailable">YouTube Music could not be reached. Try again later.</string>
     <string name="error_ytmusic_rate_limited">YouTube Music is limiting requests right now. Try again in a few minutes.</string>

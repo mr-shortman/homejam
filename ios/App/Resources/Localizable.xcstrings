@@ -31,6 +31,16 @@
         }
       }
     },
+    "%@ is listening on %@ right now.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ hört gerade auf %2$@."
+          }
+        }
+      }
+    },
     "%@ is no longer reachable. The music is paused.": {
       "localizations": {
         "de": {
@@ -487,6 +497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Auch Gäste mit dem Link"
+          }
+        }
+      }
+    },
+    "Also play on %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch auf %@ abspielen"
           }
         }
       }
@@ -3091,6 +3111,16 @@
         }
       }
     },
+    "Somebody else is listening on this speaker.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Lautsprecher hört gerade jemand anderes."
+          }
+        }
+      }
+    },
     "Something went wrong.": {
       "localizations": {
         "de": {
@@ -3301,6 +3331,26 @@
         }
       }
     },
+    "Take over": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übernehmen"
+          }
+        }
+      }
+    },
+    "Take over the speaker?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lautsprecher übernehmen?"
+          }
+        }
+      }
+    },
     "That is not a link.": {
       "localizations": {
         "de": {
@@ -3417,6 +3467,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Die Musik hört für alle auf. Deine eigene Warteschlange kommt zurück."
+          }
+        }
+      }
+    },
+    "The music there stops or goes on without this speaker.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Musik dort hält an oder spielt ohne diesen Lautsprecher weiter."
           }
         }
       }
@@ -3717,6 +3777,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gerade gibt es nichts Neues, was passt."
+          }
+        }
+      }
+    },
+    "These speakers cannot play together.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Lautsprecher können nicht zusammen spielen."
           }
         }
       }

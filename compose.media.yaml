@@ -1,0 +1,12 @@
+# Add to COMPOSE_FILE to keep the audio on another disk than the database: a large one for the music, a fast one for the rest.
+# `./setup.sh move` moves an existing library.
+services:
+  homejam:
+    environment:
+      MEDIA_DIR: /media
+    volumes:
+      - type: bind
+        source: ${HOMEJAM_MEDIA:?Set the folder for the music on the host}
+        target: /media
+        bind:
+          create_host_path: false

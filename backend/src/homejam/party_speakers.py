@@ -38,12 +38,47 @@ class PartySpeakers:
     def _party(self, item: OutputItem) -> Party | None:
         return self.party_hub.parties.get(item.party_id or "")
 
-    def drive(self, db: Session, party: Party) -> None:
+    def _leaders(self, party: Party) -> list[tuple[OutputItem, list[int]]]:
+        """The speakers that are told what to play, each with those that play along: a bridge that keeps
+        speakers in sync does it better than the timeline."""
+        groups: dict[str, list[OutputItem]] = {}
         for speaker in party.speakers:
             item = self.outputs.items.get(int(speaker.id)) if speaker.kind == "output" else None
             if item is not None and item.party_id == party.id:
-                self._drive(db, party, item)
-                self._offer_next(db, party, item)
+                key = f"bridge {item.bridge_id}" if item.groups else f"output {item.id}"
+                groups.setdefault(key, []).append(item)
+        leaders = []
+        for items in groups.values():
+            # The one that plays goes on. One that is away cannot be told anything.
+            leader = max(items, key=lambda item: (item.online, item.play_id is not None))
+            leaders.append((leader, [item.id for item in items if item is not leader]))
+        return leaders
+
+    def drive(self, db: Session, party: Party) -> None:
+        for item, others in self._leaders(party):
+            for other in others:
+                self._follow(self.outputs.items[other])
+            if item.others != others:
+                item.others = others
+                if item.play_id is not None:
+                    members = self.outputs.members(item, others)
+                    self.outputs._send(item, "members", item.play_id, **members)
+            self._drive(db, party, item)
+            self._offer_next(db, party, item)
+
+    def _follow(self, item: OutputItem) -> None:
+        """It plays along with another one from now on and is told nothing itself."""
+        if item.play_id is not None:
+            self.outputs._send(item, "stop", item.play_id)
+        self._forget(item)
+
+    def _forget(self, item: OutputItem) -> None:
+        item.play_id = None
+        item.entry = -1
+        item.playing = False
+        item.offers = []
+        item.others = []
+        item.previous_play_id = None
 
     def _drive(self, db: Session, party: Party, item: OutputItem) -> None:
         entry = party.current
@@ -85,6 +120,7 @@ class PartySpeakers:
             item.play_id,
             track=track_out(track, party.duration_ms, self._normalizes(db, party, item)),
             position_ms=self._position(party, item.load_lead_ms),
+            **self.outputs.members(item, item.others),
         )
 
     def _normalizes(self, db: Session, party: Party, item: OutputItem) -> bool:
@@ -170,8 +206,10 @@ class PartySpeakers:
             item.play_id = None
             item.playing = False
         elif status == "taken_over" or (status == "paused" and party.is_playing and since > SETTLE_S):
+            gone = [item.id, *item.others]
             item.play_id = None
-            self.party_hub.output_gone(db, item.id)
+            for output_id in gone:
+                self.party_hub.output_gone(db, output_id)
         elif status == "playing" and party.is_playing and since >= CHECK_AFTER_S:
             self._correct(party, item, position_ms - party.raw_position(self.party_hub.hub.clock()))
         return True
@@ -188,11 +226,8 @@ class PartySpeakers:
 
     def take(self, db: Session, party: Party, output_id: int) -> None:
         """The output leaves whoever used it and belongs to the party."""
-        hub = self.party_hub.hub
         item = self.outputs.items[output_id]
-        previous = self.outputs._session_of(item)
-        if previous is not None:
-            hub.drop_active(db, previous, "taken_over")
+        self.outputs.claim(db, [output_id])
         if item.party_id is not None:
             self.party_hub.output_gone(db, output_id)
         item.party_id = party.id
@@ -208,12 +243,7 @@ class PartySpeakers:
 
     def reconnected(self, db: Session, item: OutputItem) -> None:
         """The bridge was away and may have missed anything."""
+        self._forget(item)
         party = self._party(item)
-        item.entry = -1
-        item.play_id = None
-        item.playing = False
-        item.offers = []
-        item.previous_play_id = None
         if party is not None:
-            self._drive(db, party, item)
-            self._offer_next(db, party, item)
+            self.drive(db, party)

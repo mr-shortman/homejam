@@ -398,8 +398,9 @@ export class PlayerSync {
     );
   }
 
-  /** Move the music to another device, or here. */
-  async transfer(target: Pick<Target, "kind" | "id">): Promise<void> {
+  /** Move the music to another device, or here. `others` are speakers that play along. Without `take` a speaker
+   * that plays for somebody else is refused with `speaker_in_use`, so that the page can ask. */
+  async transfer(target: Pick<Target, "kind" | "id">, others: string[] = [], take = false): Promise<void> {
     if (this.transferring) return;
     this.transferring = true;
     const here = target.kind === "client" && target.id === this.clientId;
@@ -413,6 +414,7 @@ export class PlayerSync {
         kind: target.kind,
         id: target.id,
         client_id: this.clientId,
+        ...(target.kind === "output" && { others, take }),
       });
       this.lastActionAt = performance.now();
       this.incoming = null;

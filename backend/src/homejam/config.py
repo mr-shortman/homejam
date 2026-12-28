@@ -3,8 +3,11 @@
 import ipaddress
 import os
 import re
+import sqlite3
+from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import Field, ValidationError, field_validator
@@ -15,6 +18,15 @@ MIN_SECRET_LENGTH = 32
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
+def _parse_folders(value: str) -> dict[str, Path]:
+    folders: dict[str, Path] = {}
+    for item in value.split(";"):
+        path, _, name = item.strip().partition("=")
+        if path:
+            folders[name or path] = Path(path)
+    return folders
+
+
 class ConfigError(RuntimeError):
     """A setting is missing or wrong; the message is meant for the person who runs the server."""
 
@@ -23,6 +35,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     data_dir: Path = Path("./data")
+    # Another disk for everything big: audio, originals, uploads and unfinished files. Without it they are
+    # in the data folder, under the same names.
+    media_dir: Path | None = None
     max_parallel_downloads: int = 2
     # Uploaded own files converted at the same time, besides the downloads.
     max_parallel_uploads: int = 2
@@ -33,6 +48,12 @@ class Settings(BaseSettings):
     import_user_id: int | None = Field(default=None, gt=0)
     import_private: bool = True
     import_scan_seconds: int = Field(default=60, ge=5)
+    # Folders whose music is played where it is, `;` between them. `path=name` when the path is only one in a
+    # container: people know the folder by the name.
+    music_folders: str = ""
+    music_scan_minutes: float = Field(default=15, ge=1)
+    # Where originals get readable names, `music` next to the audio unless it is set.
+    library_folder: Path | None = None
     # Leave space for the database and backups when taking in new files.
     min_free_space_mb: int = Field(default=512, ge=0)
     # Minimum seconds between two download starts on average, 0 = no pause (YouTube rate limit).
@@ -66,6 +87,20 @@ class Settings(BaseSettings):
             raise ValueError("PUBLIC_URL needs a valid host and port")
         return value.rstrip("/").lower()
 
+    @field_validator("music_folders")
+    @classmethod
+    def _absolute_folders(cls, value: str) -> str:
+        folders = _parse_folders(value)
+        if any(not folder.is_absolute() for folder in folders.values()):
+            raise ValueError("MUSIC_FOLDERS needs absolute paths")
+        return value
+
+    @field_validator("library_folder", "media_dir", mode="before")
+    @classmethod
+    def _no_empty_folder(cls, value: Any) -> Any:
+        # Compose passes a variable without a value on as an empty one.
+        return value or None
+
     @field_validator("trusted_proxies")
     @classmethod
     def _proxy_addresses(cls, value: str) -> str:
@@ -81,8 +116,12 @@ class Settings(BaseSettings):
         return self.data_dir / "homejam.db"
 
     @property
+    def media_root(self) -> Path:
+        return self.media_dir or self.data_dir
+
+    @property
     def audio_dir(self) -> Path:
-        return self.data_dir / "audio"
+        return self.media_root / "audio"
 
     @property
     def covers_dir(self) -> Path:
@@ -90,11 +129,20 @@ class Settings(BaseSettings):
 
     @property
     def uploads_dir(self) -> Path:
-        return self.data_dir / "uploads"
+        return self.media_root / "uploads"
 
     @property
     def models_dir(self) -> Path:
         return self.data_dir / "models"
+
+    @property
+    def library_dir(self) -> Path:
+        return self.library_folder or self.media_root / "music"
+
+    @property
+    def folders(self) -> dict[str, Path]:
+        """The music folders by name."""
+        return _parse_folders(self.music_folders)
 
     @property
     def apps_dir(self) -> Path:
@@ -139,18 +187,44 @@ def check_settings(settings: Settings) -> None:
 
 def check_data_dir(settings: Settings) -> None:
     """Docker creates a missing folder on the host as root. SQLite only says that it cannot open a file."""
-    folder = settings.data_dir
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise ConfigError(f"The data folder {folder} cannot be created: {exc.strerror}") from exc
-    for path, mode in ((folder, os.R_OK | os.W_OK | os.X_OK), (settings.db_path, os.R_OK | os.W_OK)):
+    folders = dict.fromkeys((settings.data_dir, settings.media_root))
+    for folder in folders:
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise ConfigError(f"The data folder {folder} cannot be created: {exc.strerror}") from exc
+    whole = os.R_OK | os.W_OK | os.X_OK
+    for path, mode in (*((folder, whole) for folder in folders), (settings.db_path, os.R_OK | os.W_OK)):
         if path.exists() and not os.access(path, mode):
             uid, gid = os.getuid(), os.getgid()
             raise ConfigError(
                 f"{path} belongs to user {path.stat().st_uid}, but the server runs as user {uid} "
                 f"and has to write there. On the host: sudo chown -R {uid}:{gid} <data folder>"
             )
+    if settings.media_dir is not None and _has_songs(settings.db_path) and not _has_files(settings.audio_dir):
+        # Otherwise every song would look lost, and new ones would fill the disk below the mount point.
+        raise ConfigError(
+            f"The library has songs, but there is no audio in {settings.media_dir}. Is the disk mounted? "
+            "`./setup.sh move` moves the music to another folder"
+        )
+
+
+def _has_songs(db_path: Path) -> bool:
+    if not db_path.is_file():
+        return False
+    try:
+        with closing(sqlite3.connect(db_path)) as db:
+            return db.execute("SELECT 1 FROM tracks WHERE status = 'ready' LIMIT 1").fetchone() is not None
+    except sqlite3.Error:
+        # Whatever is wrong with the database, the start of the server says it better.
+        return False
+
+
+def _has_files(folder: Path) -> bool:
+    try:
+        return next(folder.iterdir(), None) is not None
+    except OSError:
+        return False
 
 
 @lru_cache

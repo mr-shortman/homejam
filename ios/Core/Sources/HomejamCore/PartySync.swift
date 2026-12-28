@@ -406,9 +406,11 @@ public final class PartySync {
         try await change("POST", "/invitations/\(escaped(invitation.partyId))/decline")
     }
 
-    /// Switch a device on or off as a speaker.
-    public func setSpeaker(kind: String, id: String, on: Bool) async throws {
-        try await change("PUT", "/speakers", ["kind": kind, "id": id, "on": on])
+    /// Switch a device on or off as a speaker; `take` as in `PlayerSync.transfer`.
+    public func setSpeaker(kind: String, id: String, on: Bool, take: Bool = false) async throws {
+        var body: [String: Any] = ["kind": kind, "id": id, "on": on]
+        if kind == "output" { body["take"] = take }
+        try await change("PUT", "/speakers", body)
     }
 
     public func setSpeaking(_ on: Bool) async throws {

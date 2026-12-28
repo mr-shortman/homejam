@@ -9,6 +9,7 @@ import type { AdminStats } from "../lib/types";
 import { AnalyzersSection } from "./AnalyzersSection";
 import { CookiesSection } from "./CookiesSection";
 import { InvitesSection } from "./InvitesSection";
+import { MusicFoldersSection } from "./MusicFoldersSection";
 import { StorageSection } from "./StorageSection";
 import { TransferSection } from "./TransferSection";
 import { UsersSection } from "./UsersSection";
@@ -52,6 +53,7 @@ export function AdminPage() {
           <UsersSection />
           <InvitesSection />
           <StorageSection storage={stats.data.storage} tracks={stats.data.tracks} />
+          <MusicFoldersSection />
           <TransferSection />
           <AnalyzersSection />
           <YtdlpSection stats={stats.data} />

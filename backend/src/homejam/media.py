@@ -340,6 +340,95 @@ def to_flac(
         part.unlink(missing_ok=True)
 
 
+def audio_hash(path: Path) -> str:
+    """Of the packets of the first audio stream: tags, pictures and the container do not change it."""
+    proc = run_ffmpeg(
+        [
+            "-v",
+            "error",
+            *_AUDIO_INPUT,
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            "-c",
+            "copy",
+            "-f",
+            "hash",
+            "-hash",
+            "sha256",
+            "-",
+        ]
+    )
+    return proc.stdout.strip().rpartition("=")[2].lower()
+
+
+# How audio is put into a file that other programs can read, and whether a picture fits in there.
+_CONTAINERS = {
+    "opus": (".opus", "opus", False),
+    "vorbis": (".ogg", "ogg", False),
+    "aac": (".m4a", "ipod", True),
+    "alac": (".m4a", "ipod", True),
+    "mp3": (".mp3", "mp3", True),
+    "flac": (".flac", "flac", True),
+}
+
+
+def tagged_suffix(codec: str) -> str | None:
+    """The ending of a file made by `write_tagged`; None when it cannot make one of this codec."""
+    return _CONTAINERS[codec][0] if codec in _CONTAINERS else None
+
+
+def write_tagged(src: Path, dest: Path, codec: str, tags: dict[str, str], cover: Path | None) -> None:
+    """Write the audio of `src` to `dest` with these tags and this JPEG instead of its own. The packets are
+    copied, and that is checked: `dest` replaces the only original."""
+    _, container, takes_picture = _CONTAINERS[codec]
+
+    def escaped(text: str) -> str:
+        return re.sub(r"([=;#\\\n])", r"\\\1", text)
+
+    lines = [f"{escaped(name)}={escaped(value)}" for name, value in tags.items()]
+    described = dest.with_name(f"{dest.name}.txt")
+    picture = ["-i", str(cover)] if cover is not None and takes_picture else []
+    try:
+        described.write_text("\n".join([";FFMETADATA1", *lines, ""]), encoding="utf-8")
+        run_ffmpeg(
+            [
+                *_AUDIO_INPUT,
+                "-i",
+                str(src),
+                "-protocol_whitelist",
+                "file",
+                "-f",
+                "ffmetadata",
+                "-i",
+                str(described),
+                *(IMAGE_INPUT if picture else ()),
+                *picture,
+                "-map",
+                "0:a:0",
+                *(["-map", "2:v:0", "-disposition:v:0", "attached_pic"] if picture else []),
+                "-c",
+                "copy",
+                "-map_metadata",
+                "1",
+                "-map_metadata:s:a",
+                "-1",
+                "-map_chapters",
+                "-1",
+                *(["-id3v2_version", "3"] if codec == "mp3" else []),
+                *(["-movflags", "+faststart"] if container == "ipod" else []),
+                "-f",
+                container,
+                str(dest),
+            ]
+        )
+    finally:
+        described.unlink(missing_ok=True)
+    if audio_hash(src) != audio_hash(dest):
+        raise MediaError("The audio changed while its tags were written")
+
+
 def duration_ms(path: Path) -> int:
     proc = _run(
         "ffprobe",

@@ -73,6 +73,8 @@ class Output(ABC):
     # It goes on to the prepared track by itself, and lets two tracks overlap.
     follows = False
     fades = False
+    # Several of them can play one track in sync, see `members`.
+    groups = False
 
     def __init__(self, external_id: str, name: str, model: str | None = None, is_group: bool = False) -> None:
         self.external_id = external_id
@@ -80,6 +82,8 @@ class Output(ABC):
         self.model = model
         self.is_group = is_group
         self.volume: float | None = None
+        # The external ids of all outputs that play what this one loads, None when the server does not say it.
+        self.members: list[str] | None = None
         # Asks the channel to poll at once; set by the channel.
         self.wake: Callable[[], None] = lambda: None
 
@@ -89,6 +93,10 @@ class Output(ABC):
 
     async def prepare(self, media: Media | None, fade_ms: int) -> None:  # noqa: B027
         """What follows the loaded track by itself; None: nothing. Only called when `follows`."""
+
+    async def set_members(self, members: list[str]) -> None:
+        """Other speakers play along from now on. Before a load only remembered."""
+        self.members = members
 
     @abstractmethod
     async def play(self) -> None: ...
@@ -121,4 +129,5 @@ class Output(ABC):
             "volume": self.volume,
             "follows": self.follows,
             "fades": self.fades,
+            "groups": self.groups,
         }

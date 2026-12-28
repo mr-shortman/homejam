@@ -358,7 +358,7 @@ class Worker:
                 work_dir.mkdir(parents=True, exist_ok=True)
                 result: DownloadResult | None = None
                 if job.url == UPLOAD_JOB_URL:
-                    source, thumbnail, uploaded = self._open_upload(item, work_dir)
+                    source, thumbnail, uploaded = self._open_upload(db, item, work_dir)
                     quality = uploaded.audio.source(source)
                     recording_id, isrc = recording_tags(uploaded.tags)
                 else:
@@ -400,7 +400,7 @@ class Worker:
                     source_id = track.source_id
                     cut = Cut(start_ms=track.cut_start_ms or 0, end_ms=track.cut_end_ms)
                 prepared = originals.prepare(
-                    self._settings, source, source_id, quality, work_dir, item.youtube_id, cut
+                    db, self._settings, source, source_id, quality, work_dir, item.youtube_id, cut
                 )
                 if audio_path != final_audio:
                     prepared.files.append((audio_path, final_audio))
@@ -496,21 +496,29 @@ class Worker:
         if code is not None:
             raise DownloadError(code, "YouTube blocks the server at the moment")
 
-    def _open_upload(self, item: ImportJobItem, work_dir: Path) -> tuple[Path, Path | None, media.UploadInfo]:
-        """The uploaded file and its embedded cover."""
+    def _open_upload(
+        self, db: Session, item: ImportJobItem, work_dir: Path
+    ) -> tuple[Path, Path | None, media.UploadInfo]:
+        """The uploaded file, or the one in a music folder, and its cover: the embedded one, else the picture
+        next to a file in a folder."""
         source = paths.absolute(self._settings, paths.upload_rel_path(item.youtube_id))
+        beside: Path | None = None
         if not source.is_file():
-            raise media.MediaError("The uploaded file no longer exists")
+            foreign = originals.locate_foreign(db, self._settings, item.youtube_id)
+            if foreign is None:
+                raise media.MediaError("The uploaded file no longer exists")
+            source = foreign
+            beside = originals.find_cover(foreign)
         uploaded = media.probe_upload(source)
         stream = uploaded.cover_stream
         if stream is None:
-            return source, None, uploaded
+            return source, beside, uploaded
         cover = work_dir / "cover.png"
         try:
             media.extract_cover(source, stream, cover)
         except media.MediaError:
             logger.warning("Unreadable cover in the file of item %s", item.id, exc_info=True)
-            return source, None, uploaded
+            return source, beside, uploaded
         return source, cover, uploaded
 
     def _is_in_use(

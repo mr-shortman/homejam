@@ -1,0 +1,33 @@
+# Add to COMPOSE_FILE to play the music of folders on the host where it lies, read-only. Up to five: MUSIC_FOLDER, MUSIC_FOLDER_2 to
+# MUSIC_FOLDER_5 in .env. An admin puts them into use in the admin area of the app.
+x-folder: &folder
+  type: bind
+  read_only: true
+  bind:
+    create_host_path: false
+services:
+  homejam:
+    environment:
+      # Where a folder is in the container, and its name in the app.
+      MUSIC_FOLDERS: "/music/1=${MUSIC_FOLDER:?Set the absolute music folder on the host}\
+        ${MUSIC_FOLDER_2:+;/music/2=${MUSIC_FOLDER_2}}\
+        ${MUSIC_FOLDER_3:+;/music/3=${MUSIC_FOLDER_3}}\
+        ${MUSIC_FOLDER_4:+;/music/4=${MUSIC_FOLDER_4}}\
+        ${MUSIC_FOLDER_5:+;/music/5=${MUSIC_FOLDER_5}}"
+    volumes:
+      # Compose cannot leave a volume out, so the unused ones show the first folder once more.
+      - <<: *folder
+        source: ${MUSIC_FOLDER}
+        target: /music/1
+      - <<: *folder
+        source: ${MUSIC_FOLDER_2:-${MUSIC_FOLDER}}
+        target: /music/2
+      - <<: *folder
+        source: ${MUSIC_FOLDER_3:-${MUSIC_FOLDER}}
+        target: /music/3
+      - <<: *folder
+        source: ${MUSIC_FOLDER_4:-${MUSIC_FOLDER}}
+        target: /music/4
+      - <<: *folder
+        source: ${MUSIC_FOLDER_5:-${MUSIC_FOLDER}}
+        target: /music/5

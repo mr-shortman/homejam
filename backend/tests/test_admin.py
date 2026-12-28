@@ -69,7 +69,11 @@ def test_stats_as_admin(admin_client: TestClient, settings: Settings) -> None:
         "backups_bytes",
         "disk_free_bytes",
         "disk_total_bytes",
+        "media_disk_free_bytes",
+        "media_disk_total_bytes",
     }
+    # One disk for everything.
+    assert body["storage"]["media_disk_free_bytes"] is None
     assert body["storage"]["db_bytes"] > 0
     assert set(body["ytdlp"]) == {
         "version",

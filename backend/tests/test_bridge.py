@@ -5,6 +5,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -183,6 +184,7 @@ def test_speakers_are_only_devices_after_adding_them(
         "is_group": False,
         "last_seen_at": None,
         "party": True,
+        "group_key": None,
     }
     assert alice.get("/api/devices").json() == []
     assert bob.delete(f"/api/outputs/{kitchen['id']}/added").status_code == 204
@@ -765,3 +767,176 @@ def test_unused_outputs_are_deleted_after_30_days(
         db.commit()
         player.hub.outputs.delete_unused(db, utcnow() - timedelta(days=30))
         assert set(db.scalars(select(Output.external_id))) == {"kitchen", "added"}
+
+
+# --- several speakers at once -----------------------------------------------------------------------------
+
+
+def names(session: dict[str, Any]) -> list[str]:
+    active = session["active"]
+    return [speaker["name"] for speaker in active["speakers"]] if active else []
+
+
+@pytest.fixture
+def rooms(alice: TestClient, bridge: FakeBridge) -> dict[str, str]:
+    """Three speakers that can play together, and one that cannot, all in the account of alice."""
+    groupable = [output(name, "snapcast", name=name, groups=True) for name in ("bath", "kitchen", "attic")]
+    bridge.outputs(*groupable, output("sonos", "sonos", name="sonos"))
+    listed = {item["name"]: str(item["id"]) for item in alice.get("/api/outputs").json()}
+    for output_id in listed.values():
+        assert alice.put(f"/api/outputs/{output_id}/added").is_success
+    return listed
+
+
+def move(browser: Browser, ids: list[str], **values: Any) -> Any:
+    body = {"kind": "output", "id": ids[0], "others": ids[1:], "client_id": browser.id, **values}
+    return browser.http.post("/api/player/transfer", json=body)
+
+
+def test_several_speakers_play_together(
+    client: TestClient, player: Player, bridge: FakeBridge, a: Browser, rooms: dict[str, str]
+) -> None:
+    tracks = make_tracks(client, 2)
+    a.patch(queue=tracks, index=0, is_playing=True)
+    kitchen, bath, attic = rooms["kitchen"], rooms["bath"], rooms["attic"]
+    session = move(a, [kitchen, bath]).json()
+    assert session["active"]["name"] == "kitchen + bath" and names(session) == ["kitchen", "bath"]
+    (load,) = bridge.commands()
+    assert (load["action"], load["external_id"]) == ("load", "kitchen")
+    assert load["members"] == ["kitchen", "bath"]
+    play_id = load["play_id"]
+    bridge.report(play_id, "playing", 0)
+    active = {d["name"] for d in a.http.get("/api/devices").json() if d["active"]}
+    assert active == {"kitchen", "bath"}
+
+    # Another one more, in another order: the music goes on without a new load.
+    session = move(a, [attic, bath, kitchen]).json()
+    assert session["active"]["name"] == "kitchen + 2" and session["active"]["id"] == kitchen
+    assert [(c["action"], c.get("members")) for c in bridge.commands()] == [
+        ("members", ["kitchen", "bath", "attic"])
+    ]
+    assert move(a, [kitchen, bath, attic]).json()["revision"] == session["revision"]
+    assert bridge.commands() == []
+
+    # Without the one that had the track another one goes on from the same place.
+    player.advance(10)
+    bridge.report(play_id, "playing", 10_000)
+    session = move(a, [bath, attic]).json()
+    assert session["active"]["id"] == bath and session["is_playing"]
+    stop, load = bridge.commands()
+    assert (stop["action"], stop["external_id"]) == ("stop", "kitchen")
+    assert (load["external_id"], load["members"]) == ("bath", ["bath", "attic"])
+    assert 9_000 <= load["position_ms"] <= 11_000
+
+    assert code(move(a, [kitchen, rooms["sonos"]])) == "speakers_not_groupable"
+    assert code(move(a, [kitchen, "999"])) == "device_not_found"
+    session = move(a, [rooms["sonos"]]).json()
+    assert names(session) == ["sonos"]
+    assert "members" not in bridge.commands()[-1]
+
+
+def test_only_one_speaker_of_a_group_is_taken(
+    client: TestClient,
+    client_factory: Factory,
+    player: Player,
+    bridge: FakeBridge,
+    a: Browser,
+    rooms: dict[str, str],
+) -> None:
+    ben = client_factory("ben", "user")
+    for name in ("kitchen", "bath", "sonos"):
+        assert ben.put(f"/api/outputs/{rooms[name]}/added").is_success
+    b = Browser(player, ben, "ben", "b")
+    tracks = make_tracks(client, 2)
+    a.patch(queue=tracks, index=0, is_playing=True)
+    b.patch(queue=tracks, index=1, is_playing=True)
+    kitchen, bath = rooms["kitchen"], rooms["bath"]
+    move(a, [kitchen, bath])
+    bridge.commands()
+
+    refused = move(b, [kitchen], take=False)
+    assert refused.status_code == 409 and code(refused) == "speaker_in_use"
+    assert refused.json()["error"]["speakers"] == [{"name": "kitchen", "user": "alice"}]
+    assert bridge.commands() == []
+    # Free speakers and the own ones need no question.
+    assert move(b, [rooms["sonos"]], take=False).is_success
+    assert move(a, [kitchen, bath], take=False).is_success
+    bridge.commands()
+
+    assert names(move(b, [kitchen], take=True).json()) == ["kitchen"]
+    commands = [(c["action"], c["external_id"]) for c in bridge.commands()]
+    assert commands == [("stop", "kitchen"), ("load", "bath"), ("stop", "sonos"), ("load", "kitchen")]
+    session = a.session()
+    assert names(session) == ["bath"] and session["is_playing"]
+    assert (session["notice"], session["notice_name"]) == ("taken_over", "kitchen")
+
+    # The last one: the music of alice pauses.
+    assert names(move(b, [kitchen, bath], take=True).json()) == ["kitchen", "bath"]
+    session = a.session()
+    assert session["active"] is None and not session["is_playing"]
+    # Paused music is nobody's loss.
+    b.patch(is_playing=False)
+    assert move(a, [bath], take=False).is_success
+    assert names(b.session()) == ["kitchen"]
+
+
+def test_a_group_goes_on_without_a_speaker_that_is_unplugged(
+    client: TestClient, bridge: FakeBridge, a: Browser, rooms: dict[str, str]
+) -> None:
+    a.patch(queue=make_tracks(client, 1), index=0, is_playing=True)
+    move(a, [rooms["kitchen"], rooms["bath"]])
+    bridge.commands()
+    bridge.outputs(output("bath", "snapcast", name="bath", groups=True))
+    session = a.session()
+    assert names(session) == ["bath"] and session["is_playing"] and session["notice"] is None
+    assert [(c["action"], c["external_id"]) for c in bridge.commands()][-1] == ("load", "bath")
+
+
+def test_several_speakers_survive_a_server_restart(
+    app: FastAPI, client: TestClient, bridge: FakeBridge, a: Browser, rooms: dict[str, str]
+) -> None:
+    a.patch(queue=make_tracks(client, 1), index=0, is_playing=True)
+    move(a, [rooms["kitchen"], rooms["bath"]])
+    old = app.state.player
+    hub = PlayerHub(app.state.sessionmaker, app.state.events, app.state.bridge_events)
+    hub.clock = old.clock
+    hub.start()
+    assert hub.sessions[a.user_id].outputs == [int(rooms["kitchen"]), int(rooms["bath"])]
+
+
+def test_speakers_of_a_party_play_in_sync(
+    client: TestClient,
+    client_factory: Factory,
+    player: Player,
+    bridge: FakeBridge,
+    a: Browser,
+    rooms: dict[str, str],
+) -> None:
+    a.patch(queue=make_tracks(client, 2), index=0, is_playing=True)
+    kitchen, bath, attic = rooms["kitchen"], rooms["bath"], rooms["attic"]
+    move(a, [kitchen, bath])
+    bridge.commands()
+    view = a.http.post("/api/party", json={"public": False}).json()
+    assert {speaker["name"] for speaker in view["party"]["speakers"]} == {"kitchen", "bath"}
+    loads = [c for c in bridge.commands() if c["action"] == "load"]
+    assert [sorted(load["members"]) for load in loads][-1] == ["bath", "kitchen"]
+
+    def speaker(http: TestClient, output_id: str, on: bool, **values: Any) -> Any:
+        return http.put("/api/party/speakers", json={"kind": "output", "id": output_id, "on": on, **values})
+
+    leader = loads[-1]["external_id"]
+    assert speaker(a.http, attic, True).is_success
+    (command,) = bridge.commands()
+    assert command["action"] == "members" and sorted(command["members"]) == ["attic", "bath", "kitchen"]
+    # Without the one that was told what to play another one goes on.
+    assert speaker(a.http, rooms[leader], False).is_success
+    commands = bridge.commands()
+    assert (commands[0]["action"], commands[0]["external_id"]) == ("stop", leader)
+    assert commands[-1]["action"] == "load" and len(commands[-1]["members"]) == 2
+
+    # Somebody outside of the party asks before taking a speaker of it.
+    ben = client_factory("ben", "user")
+    ben.put(f"/api/outputs/{attic}/added")
+    b = Browser(player, ben, "ben", "b")
+    refused = move(b, [attic], take=False)
+    assert refused.json()["error"]["speakers"] == [{"name": "attic", "user": "alice"}]

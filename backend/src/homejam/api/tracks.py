@@ -8,12 +8,12 @@ from collections.abc import Collection
 from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import asc, desc, nulls_last, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from homejam import catalog, paths
+from homejam import catalog, originals, paths
 from homejam.api.imports import get_downloader, get_preview_cache
 from homejam.config import Settings
 from homejam.cuts import Cut, set_cut
@@ -23,7 +23,8 @@ from homejam.descriptions import analysis_of, encode_descriptions, set_descripti
 from homejam.downloader import Downloader, DownloadError
 from homejam.errors import AppError
 from homejam.events import EventBus, track_deleted_event, track_event
-from homejam.files import send_file
+from homejam.files import send_file, send_flac
+from homejam.flac import FlacView
 from homejam.importer import (
     PreviewCache,
     detach_items,
@@ -389,10 +390,11 @@ def stream_response(
     user_ids: Collection[int],
     version: str | None = None,
     *,
-    flac: bool = False,
-) -> FileResponse:
+    flac_for: Request | None = None,
+) -> Response:
     """A ready track that one of the users sees, with HTTP range support; Starlette's FileResponse parses
-    `Range`. With the id of the whole audio as `version` a cut track is played uncut."""
+    `Range`. With the id of the whole audio as `version` a cut track is played uncut. `flac_for` is the
+    request that wants the lossless audio."""
     track = get_visible_track_for_any(db, track_id, user_ids)
     if track.status != "ready":
         # A file upgrade keeps the existing version available until the new audio is complete.
@@ -414,19 +416,25 @@ def stream_response(
     file_path = paths.absolute(
         settings, paths.audio_rel_path(version) if whole and version else track.file_path
     )
-    if flac:
+    cache = "private, no-store" if track.private_to is not None else STREAM_CACHE_CONTROL
+    if flac_for is not None:
         if (
             not track.source_audio
             or not track.source_audio["flac"]
             or (version and version != track.youtube_id)
         ):
             raise AppError(404, "track_not_found", "No lossless stream for this version")
-        file_path = paths.absolute(settings, paths.flac_rel_path(track.youtube_id))
+        lossless = originals.lossless(db, settings, track.youtube_id)
+        if isinstance(lossless, FlacView):
+            return send_flac(db, flac_for, lossless, cache)
+        if lossless is None:
+            # In a music folder that is away. The players go on with the other stream.
+            raise AppError(404, "track_not_found", "Track file not found")
+        return send_file(db, lossless, "audio/flac", cache)
     if not file_path.is_file():
         logger.error("Track %s file is missing: %s", track_id, file_path)
         raise AppError(404, "track_not_found", "Track file not found")
-    cache = "private, no-store" if track.private_to is not None else STREAM_CACHE_CONTROL
-    return send_file(db, file_path, "audio/flac" if flac else "audio/mp4", cache)
+    return send_file(db, file_path, "audio/mp4", cache)
 
 
 @router.get("/{track_id}/stream.flac")
@@ -436,8 +444,8 @@ def stream_flac(
     v: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
-) -> FileResponse:
-    return stream_response(db, _settings(request), track_id, (user.id,), v, flac=True)
+) -> Response:
+    return stream_response(db, _settings(request), track_id, (user.id,), v, flac_for=request)
 
 
 @router.get("/{track_id}/stream")
@@ -447,7 +455,7 @@ def stream_track(
     v: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
-) -> FileResponse:
+) -> Response:
     return stream_response(db, _settings(request), track_id, (user.id,), v)
 
 

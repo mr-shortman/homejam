@@ -5,7 +5,6 @@ and stays on the server when another one is chosen, so it can always be taken ba
 picture gets an id made of its content: a new picture is a new address, and no cache can show the old one."""
 
 import hashlib
-import os
 import re
 import secrets
 from base64 import urlsafe_b64encode
@@ -179,9 +178,7 @@ def save_cover(settings: Settings, data: bytes) -> str:
         # In the form of a YouTube id, because bridges and apps expect one.
         cover_id = urlsafe_b64encode(digest).decode()[:11]
         for size, part in parts.items():
-            target = paths.absolute(settings, paths.cover_rel_path(cover_id, size))
-            target.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(part, target)
+            paths.move(part, paths.absolute(settings, paths.cover_rel_path(cover_id, size)))
     except media.MediaError as exc:
         raise AppError(400, "invalid_image", "Cover image could not be processed") from exc
     finally:

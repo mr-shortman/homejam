@@ -8,20 +8,31 @@ from base64 import urlsafe_b64encode
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from homejam import catalog, media, paths
+from homejam import catalog, media, originals, paths
 from homejam.config import Settings
 from homejam.errors import AppError
 from homejam.importer import detach_items, refresh_job
 from homejam.matching import comparable_title, strip_featuring
 from homejam.metadata import title_with_guests
-from homejam.models import Album, Artist, ImportJob, ImportJobItem, Track, Upload, User, utcnow
+from homejam.models import (
+    Album,
+    Artist,
+    FolderFile,
+    ImportJob,
+    ImportJobItem,
+    Track,
+    Upload,
+    User,
+    utcnow,
+)
+from homejam.schemas import SourceAudio
 from homejam.visibility import in_library, usable_tracks, visible_to
 
 # `import_jobs.url` of an import of own files.
@@ -35,8 +46,15 @@ UNUSED_FILE_AGE_S = 3600
 # Discs of one album follow each other: `track_number` only orders the album.
 DISC_OFFSET = 1000
 UNKNOWN_ARTIST = "Unknown artist"
+# Folders of these names hold songs of many artists.
+_SAMPLERS = frozenset(("various artists", "various", "va", "compilations", "soundtracks", "sampler"))
 
 _NUMBER_PREFIX = re.compile(r"^(?:\d{1,3}\s*[-._)]\s*|0\d\s+)(?=\S)")
+# "1999 - Album" and "Album (1999)", as folders are called.
+_YEAR_FIRST = re.compile(r"[\[(]?((?:19|20)\d\d)[\])]?\s*[-._]?\s+(?=\S)(.+)")
+_YEAR_LAST = re.compile(r"(.+?)\s*[\[(]((?:19|20)\d\d)[\])]")
+# "2-03 Title": the disc, then the number.
+_DISC_PREFIX = re.compile(r"^(\d)-(\d\d)\b\s*[-._)]?\s*(?=\S)")
 _ARTIST_SEPARATOR = re.compile(r"\s*[,;&/]\s*|\s+(?:x|and|und|vs\.?)\s+", re.IGNORECASE)
 
 
@@ -76,16 +94,65 @@ def _leading_int(value: str | None) -> int | None:
     return int(match[1]) or None if match is not None else None
 
 
-def read_metadata(tags: Mapping[str, str], file_name: str) -> FileMetadata:
-    """The tags of the file; without them `01 - Artist - Title.mp3` is read from the file name."""
+@dataclass(frozen=True)
+class PathNames:
+    """What the place of a file says: `Artist/Album/01 - Title.flac`, with `CD 1` between the last two."""
+
+    artist: str | None = None
+    album: str | None = None
+    year: int | None = None
+    disc: int | None = None
+
+
+def read_path(path: PurePosixPath) -> PathNames:
+    """`path` begins below the folder of the music."""
+    folders = [name for folder in path.parent.parts if (name := _clean(folder.replace("_", " ")))]
+    disc = originals.disc_of(folders[-1]) if len(folders) > 1 else None
+    if disc is not None:
+        folders.pop()
+    if len(folders) < 2:
+        return PathNames(artist=folders[0] if folders else None, disc=disc)
+    artist, album = folders[-2:]
+    year = None
+    if match := _YEAR_LAST.fullmatch(album):
+        album, year = match[1], int(match[2])
+    elif match := _YEAR_FIRST.fullmatch(album):
+        year, album = int(match[1]), match[2]
+    prefix = f"{artist} - ".casefold()
+    if album.casefold().startswith(prefix) and len(album) > len(prefix):
+        album = album[len(prefix) :]
+    return PathNames(artist, album.strip(), year, disc)
+
+
+def read_metadata(tags: Mapping[str, str], file_name: str, place: PathNames | None = None) -> FileMetadata:
+    """The tags of the file; what they do not say comes from its place, or for the artist and the title from a
+    name like `01 - Artist - Title.mp3`."""
+    place = place or PathNames()
 
     def tag(*names: str) -> str | None:
         return next((tags[name] for name in names if tags.get(name, "").strip()), None)
 
     stem = _clean(Path(file_name).stem.replace("_", " ")) or "Unknown title"
-    name = _NUMBER_PREFIX.sub("", stem)
+    number_of_name: int | None = None
+    if place.album is not None and (match := _DISC_PREFIX.match(stem)):
+        name = stem[match.end() :]
+        number_of_name = (int(match[1]) - 1) * DISC_OFFSET + int(match[2])
+    else:
+        name = _NUMBER_PREFIX.sub("", stem)
+        if place.album is not None and name != stem:
+            number_of_name = _leading_int(stem)
+            if number_of_name is not None and place.disc:
+                number_of_name += (place.disc - 1) * DISC_OFFSET
     left, separator, right = name.partition(" - ")
     artist_of_name = left.strip() if separator and right.strip() else None
+    # "Song - Live" in the folder of an artist has no second artist in its name. A sampler does.
+    if (
+        place.artist is not None
+        and artist_of_name is not None
+        and artist_of_name.casefold() != place.artist.casefold()
+        and catalog.normalize_name(place.artist) not in _SAMPLERS
+    ):
+        artist_of_name = None
 
     title = _clean(tag("title"))
     # Picard lists the artists one by one in `ARTISTS`; `ARTIST` is then a text like `A & B`.
@@ -95,21 +162,27 @@ def read_metadata(tags: Mapping[str, str], file_name: str) -> FileMetadata:
         title = right.strip() if artist_of_name is not None else name
     if artist is None:
         artist = _first_name(tag("album_artist", "albumartist", "album artist")) or artist_of_name
-    artist = artist or UNKNOWN_ARTIST
+    artist = artist or place.artist or UNKNOWN_ARTIST
 
     album_artist = _first_name(tag("album_artist", "albumartist", "album artist"))
     if album_artist is None and tags.get("compilation", "").strip() == "1":
         album_artist = "Various Artists"
+    album = _clean(tag("album"))
+    if album is None and place.album is not None:
+        album = place.album
+        album_artist = album_artist or place.artist
     number = _leading_int(tag("track", "tracknumber"))
-    disc = _leading_int(tag("disc", "discnumber"))
+    disc = _leading_int(tag("disc", "discnumber")) or place.disc
     if number is not None and disc is not None:
         number += (disc - 1) * DISC_OFFSET
-    year = _leading_int(tag("date", "year"))
+    if number is None:
+        number = number_of_name
+    year = _leading_int(tag("date", "year")) or place.year
     return FileMetadata(
         title=title,
         artist=artist,
         guests=artists[1:],
-        album=_clean(tag("album")),
+        album=album,
         album_artist=album_artist if album_artist != artist else None,
         track_number=number,
         year=year if year is not None and 1900 <= year <= 2100 else None,
@@ -191,6 +264,7 @@ def add_upload(
     file_name: str,
     *,
     auto_private: bool | None = None,
+    place: PathNames | None = None,
 ) -> Upload:
     """Take over the received `file`. A file that already waits is not added twice. Commits."""
     try:
@@ -214,33 +288,15 @@ def add_upload(
 
     target = paths.absolute(settings, paths.upload_rel_path(source_id))
     target.parent.mkdir(parents=True, exist_ok=True)
-    size = file.stat().st_size
     file.replace(target)
     waiting = db.scalar(select(Upload).where(Upload.user_id == user_id, Upload.source_id == source_id))
     if waiting is not None:
         if auto_private is None and waiting.auto_private is not None:
             raise AppError(409, "awaiting_review", "The file is waiting under Audio quality")
         return waiting
-    metadata = read_metadata(info.tags, file_name)
-    recording_id, isrc = recording_tags(info.tags)
-    upload = Upload(
-        user_id=user_id,
-        source_id=source_id,
-        file_name=file_name,
-        recording_id=recording_id,
-        isrc=isrc,
-        source_audio=info.audio.source(target).model_dump(),
-        auto_private=auto_private,
-        file_size=size,
-        title=metadata.title,
-        artist=metadata.artist,
-        guests=metadata.guests,
-        album=metadata.album,
-        album_artist=metadata.album_artist,
-        track_number=metadata.track_number,
-        year=metadata.year,
-        duration_s=info.duration_s,
-        created_at=utcnow(),
+    metadata = read_metadata(info.tags, file_name, place)
+    upload = new_upload(
+        user_id, source_id, file_name, info, info.audio.source(target), metadata, auto_private
     )
     db.add(upload)
     try:
@@ -252,6 +308,37 @@ def add_upload(
             select(Upload).where(Upload.user_id == user_id, Upload.source_id == source_id)
         ).one()
     return upload
+
+
+def new_upload(
+    user_id: int,
+    source_id: str,
+    file_name: str,
+    info: media.UploadInfo,
+    quality: SourceAudio,
+    metadata: FileMetadata,
+    auto_private: bool | None,
+) -> Upload:
+    recording_id, isrc = recording_tags(info.tags)
+    return Upload(
+        user_id=user_id,
+        source_id=source_id,
+        file_name=file_name,
+        recording_id=recording_id,
+        isrc=isrc,
+        source_audio=quality.model_dump(),
+        auto_private=auto_private,
+        file_size=quality.size_bytes,
+        title=metadata.title,
+        artist=metadata.artist,
+        guests=metadata.guests,
+        album=metadata.album,
+        album_artist=metadata.album_artist,
+        track_number=metadata.track_number,
+        year=metadata.year,
+        duration_s=info.duration_s,
+        created_at=utcnow(),
+    )
 
 
 def _album_order(upload: Upload) -> tuple[str, str, int, str, int]:
@@ -296,6 +383,18 @@ class Song:
     recording_id: str | None = None
 
 
+def _in_folders(db: Session, source_ids: Sequence[str] | None) -> set[str]:
+    """Which of these sources, or which of all, lie in a music folder."""
+    statement = select(FolderFile.source_id).where(FolderFile.source_id.is_not(None))
+    if source_ids is None:
+        return {source_id for source_id in db.scalars(statement) if source_id}
+    found: set[str] = set()
+    for start in range(0, len(source_ids), catalog.ID_CHUNK):
+        chunk = source_ids[start : start + catalog.ID_CHUNK]
+        found |= {id for id in db.scalars(statement.where(FolderFile.source_id.in_(chunk))) if id}
+    return found
+
+
 class LibrarySongs:
     """Finds tracks in the library of the user that may be the same song as an upload: same title and artist,
     nearly the same length."""
@@ -304,8 +403,14 @@ class LibrarySongs:
         self._tracks: dict[tuple[str, str], list[Track]] = {}
         self._recordings: dict[str, list[Track]] = {}
         self._restore: dict[str, Track] = {}
+        # A collection has a song on the album and on a sampler, and both belong into the library: files in
+        # music folders are only compared with songs from elsewhere.
+        self._foreign: set[str] = set()
         if not uploads:
             return
+        ids_of_uploads = [upload.source_id for upload in uploads if isinstance(upload, Upload)]
+        if ids_of_uploads and _in_folders(db, ids_of_uploads):
+            self._foreign = _in_folders(db, None)
         wanted = {key for upload in uploads for key in _artist_keys(upload.artist)}
         artists = db.execute(select(Artist.id, Artist.name)).all()
         ids = [artist_id for artist_id, name in artists if _artist_keys(name) & wanted]
@@ -346,6 +451,7 @@ class LibrarySongs:
             for track in self._tracks.get((title, artist), ())
             if track.youtube_id != upload.source_id and difference(track) <= SAME_SONG_TOLERANCE_S
         }
+        is_foreign = upload.source_id in self._foreign
         if upload.recording_id:
             found = {key: t for key, t in found.items() if not t.recording_id}
             for t in self._recordings.get(upload.recording_id, []):
@@ -353,7 +459,11 @@ class LibrarySongs:
                     found[t.id] = t
         # One without audio only counts when there is nothing better, and the user's own copy comes first.
         return sorted(
-            found.values(),
+            (
+                track
+                for track in found.values()
+                if not (is_foreign and (track.source_id or track.youtube_id) in self._foreign)
+            ),
             key=lambda track: (
                 track.status == "failed",
                 bool(upload.recording_id) and track.recording_id != upload.recording_id,
@@ -463,6 +573,7 @@ def import_uploads(
     skip: Collection[int] = (),
     keep: Collection[int] = (),
     only: Collection[Upload] | None = None,
+    targets: Mapping[str, Track] | None = None,
 ) -> UploadImport:
     """Import what waits for `user`. A file whose song is already in the library is only imported when its id
     is in `replace` (the track gets the file as its audio) and dropped when it is in `skip`; without a
@@ -470,7 +581,9 @@ def import_uploads(
     to lose, so it gets the file without a decision.
 
     A private import never touches a shared track, because its file would be heard by everybody: instead of
-    `replace` there is `keep`, a private track next to the shared one. Commits."""
+    `replace` there is `keep`, a private track next to the shared one. `targets` are the tracks whose own file
+    in a music folder has other audio now, by the new source; they get it without a decision. Commits."""
+    targets = targets or {}
     if only is None:
         uploads = waiting_uploads(db, user.id)
     else:
@@ -497,7 +610,8 @@ def import_uploads(
             else:
                 status = "reused"
         else:
-            track = songs.find(upload)
+            target = targets.get(upload.source_id)
+            track = target or songs.find(upload)
             if private and track is not None and track.private_to is None:
                 if track.status != "failed" and upload.id not in keep:
                     continue
@@ -506,7 +620,9 @@ def import_uploads(
                 track = _new_track(db, user, upload, private)
                 created.append(track)
                 songs.add(track)
-            elif (upload.id not in replace and track.status != "failed") or is_busy(db, track):
+            elif (upload.id not in replace and target is None and track.status != "failed") or is_busy(
+                db, track
+            ):
                 continue
             else:
                 detach_items(db, track)
