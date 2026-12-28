@@ -10,7 +10,7 @@ import time
 import urllib.error
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol, TypeVar, cast
 
 from homejam.spotify import HttpFetch, urllib_fetch
@@ -354,6 +354,25 @@ def _parse_artist_row(row: dict[str, Any]) -> YtmArtistRef | None:
     return YtmArtistRef(channel_id=channel_id, name=name, thumbnail_url=_thumbnail(row.get("thumbnail")))
 
 
+def _name_key(name: str) -> str:
+    return re.sub(r"[\W_]+", "", name.casefold())
+
+
+def _with_searched_name(
+    artist: YtmArtistRef, query: str, items: tuple[YtmTrack | YtmRelease, ...]
+) -> YtmArtistRef:
+    """An artist who renamed has one channel with the new name, but old releases keep the old one: who
+    searches for "RAF 3.0" gets "RAF Camora (RAF 3.0)", otherwise the artist seems to be missing."""
+    searched = _name_key(query)
+    if not searched or searched == _name_key(artist.name):
+        return artist
+    for item in items:
+        for name, channel_id in zip(item.artists, item.artist_ids, strict=False):
+            if channel_id == artist.channel_id and _name_key(name) == searched:
+                return replace(artist, name=f"{artist.name} ({name})")
+    return artist
+
+
 def _parse_radio_song(row: dict[str, Any]) -> YtmRadioSong | None:
     """An entry of a radio. The second line is `artists • album • year` for songs and `artists • views •
     likes` for music videos, so only what links to an album is one."""
@@ -459,7 +478,9 @@ class WebYtMusicClient:
             songs = pool.submit(self.search_songs, query)
             albums = pool.submit(self.search_albums, query)
             artists = pool.submit(self._search, query, _ARTISTS_FILTER, _parse_artist_row)
-            return YtmSearchResult(songs=songs.result(), albums=albums.result(), artists=artists.result())
+            items: tuple[YtmTrack | YtmRelease, ...] = (*songs.result(), *albums.result())
+            named = tuple(_with_searched_name(artist, query, items) for artist in artists.result())
+            return YtmSearchResult(songs=songs.result(), albums=albums.result(), artists=named)
 
     def search_songs(self, query: str) -> tuple[YtmTrack, ...]:
         return self._search(query, _SONGS_FILTER, _parse_song)

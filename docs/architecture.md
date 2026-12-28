@@ -245,6 +245,8 @@ All of these are unofficial and change without notice.
 - **The YouTube search** goes through yt-dlp as well (`ytsearch`).
 - **YouTube Music** is read like by its anonymous web client. All users share the IP of the server, so all requests share one limit.
   After a block nothing is requested for minutes instead of retrying: retries make the block longer.
+- **An artist who renamed has one channel with the new name,** while old releases keep the old one. The search adds the searched name
+  ("RAF Camora (RAF 3.0)"), otherwise the artist seems to be missing.
 - **Album pages link the music video** of a song when there is one. The tracks are therefore read from the album's playlist
   (`OLAK5uy_…`), which has the album recordings.
 - **What of an artist is already imported** (`ytmusic_library.py`) needs the songs of every release, which the list of an artist does not

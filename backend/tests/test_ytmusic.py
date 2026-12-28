@@ -203,6 +203,33 @@ def test_search_reads_songs_albums_and_artists() -> None:
     assert [(ref.channel_id, ref.name) for ref in result.artists] == [(ARTIST_ID, "Daft Punk")]
 
 
+@pytest.mark.parametrize(
+    ("query", "name"),
+    [
+        ("raf 3.0", "RAF Camora (RAF 3.0)"),
+        ("raf camora", "RAF Camora"),
+        ("hoch 2", "RAF Camora"),
+        ("nazar", "RAF Camora"),
+        ("...", "RAF Camora"),
+    ],
+)
+def test_search_names_an_artist_who_renamed_as_searched(query: str, name: str) -> None:
+    album = row(
+        runs("Hoch 2"),
+        runs("Album", " • ", ("RAF 3.0", ARTIST_ID), " & ", "Nazar", " • ", "2013"),
+        browse_id=ALBUM_ID,
+    )
+    artist = row(runs("RAF Camora"), runs("Artist"), browse_id=ARTIST_ID)
+
+    def reply(endpoint: str, body: dict[str, Any]) -> Reply:
+        pages = {"EgWKAQIY": search_page(album), "EgWKAQIg": search_page(artist)}
+        return pages.get(body["params"][:8], search_page())
+
+    result = client_for(FakeApi(reply)).search(query)
+
+    assert [(artist.channel_id, artist.name) for artist in result.artists] == [(ARTIST_ID, name)]
+
+
 def test_album_takes_the_audio_tracks_of_the_playlist_not_the_music_videos() -> None:
     rows = [
         row(runs("Give Life Back to Music"), runs("Daft Punk"), video_id="zKSsP2084nU", duration="4:36"),
