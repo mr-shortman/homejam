@@ -338,6 +338,33 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     #expect(library.answer("/api/party/users", last: nil) == nil)
 }
 
+@Test func playlistsOfASongWithoutAConnection() throws {
+    func list(_ id: Int, _ entries: String = "") -> String {
+        """
+        {"id": \(id), "name": "List \(id)", "description": "", "visibility": "private", "owner": {"id": 1, "username": "me"},
+        "track_count": 0, "duration_s": 0, "cover_youtube_ids": [], "has_custom_cover": false, "followed": false, "is_owner": true,
+        "can_add": true, "can_reorder": true, "created_at": "", "updated_at": ""\(entries)}
+        """
+    }
+    func entry(_ id: Int, canRemove: Bool) throws -> String {
+        let song = String(decoding: try Json.encode(track(id)), as: UTF8.self)
+        return "{\"track\": \(song), \"position\": 0, \"added_at\": \"\", \"can_remove\": \(canRemove)}"
+    }
+    let last = [
+        "/api/playlists?scope=library": "[\(list(1)), \(list(2)), \(list(3)), \(list(4))]",
+        "/api/playlists/1": list(1, ", \"entries\": [\(try entry(8, canRemove: true)), \(try entry(7, canRemove: true))]"),
+        "/api/playlists/2": list(2, ", \"entries\": [\(try entry(8, canRemove: true))]"),
+        "/api/playlists/3": list(3, ", \"entries\": [\(try entry(7, canRemove: false))]"),
+        // What the fourth one contains was never seen.
+    ]
+    let library = OfflineLibrary(plan: OfflinePlan(userId: 1), stored: [])
+    let answer = try #require(library.answer("/api/tracks/7/playlists") { last[$0].map { Data($0.utf8) } })
+    #expect(
+        try Json.decode([TrackPlaylist].self, from: answer)
+            == [TrackPlaylist(playlistId: 1, canRemove: true), TrackPlaylist(playlistId: 3, canRemove: false)])
+    #expect(library.answer("/api/likes") { $0 == "/api/likes" ? Data("[]".utf8) : nil } == Data("[]".utf8))
+}
+
 @Test func downloadsListASongUnderAllOfItsArtists() throws {
     let duet = Track(
         id: 4, youtubeId: "yt4", title: "Under Pressure", artist: ArtistRef(id: 5, name: "Queen"),

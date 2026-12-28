@@ -94,9 +94,29 @@ public struct OfflineLibrary {
             albums: (last?.albums ?? []).filter { albums.contains($0.id) }, unheard: only(last?.unheard))
     }
 
+    /// The answer to `path`; `last` gives what the server said last to a path.
+    public func answer(_ path: String, last: (String) -> Data?) -> Data? {
+        let names = path.split(separator: "/")
+        guard names.count == 4, names[1] == "tracks", names[3] == "playlists", let track = Int(names[2]) else {
+            return answer(path, last: last(path))
+        }
+        return playlists(with: track, last)
+    }
+
+    /// The playlists that have a song, as far as this device knows what they contain.
+    private func playlists(with track: Int, _ last: (String) -> Data?) -> Data? {
+        func read<T: Decodable>(_ path: String) -> T? { answer(path, last: last(path)).flatMap { try? Json.decode(T.self, from: $0) } }
+        guard let lists: [Playlist] = read("/api/playlists?scope=library") else { return nil }
+        return encoded(
+            lists.compactMap { list in
+                let detail: PlaylistDetail? = read("/api/playlists/\(list.id)")
+                return detail?.entries.first { $0.track.id == track }.map { TrackPlaylist(playlistId: list.id, canRemove: $0.canRemove) }
+            })
+    }
+
     /// The answer to `path`; `last` is what the server said last. Playlists and liked songs stay as they were, with
     /// everything that is not here grayed out. Nil when this device cannot answer.
-    public func answer(_ path: String, last: Data?) -> Data? {
+    func answer(_ path: String, last: Data?) -> Data? {
         guard let parts = URLComponents(string: path) else { return last }
         let query = Dictionary(
             (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })

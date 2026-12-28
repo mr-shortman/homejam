@@ -19,6 +19,8 @@ final class Navigator {
     var tab = AppTab.home
     var paths: [AppTab: [Route]] = [:]
     var showsPlayer = false
+    /// The song whose playlists are chosen. Not in its row, which may go away with the playlist it is taken out of.
+    var playlistsOf: Track?
 
     func open(_ route: Route) {
         showsPlayer = false
@@ -64,6 +66,9 @@ struct MainView: View {
                 .environment(navigator)
                 .tint(palette(.accent))
                 .toasts()
+        }
+        .sheet(item: $navigator.playlistsOf) { track in
+            PlaylistsOfTrack(track: track).environment(\.palette, palette).tint(palette(.accent))
         }
         .toasts()
         .environment(navigator)

@@ -15,9 +15,9 @@ struct TrackRow: View {
     @Environment(Account.self) private var account
     @Environment(PlayerModel.self) private var player
     @Environment(Downloads.self) private var downloads
+    @Environment(Navigator.self) private var navigator
     @Environment(\.palette) private var palette
     @Environment(\.editMode) private var editMode
-    @State private var addsToPlaylist = false
 
     private var isEdited: Bool { editMode?.wrappedValue.isEditing == true }
     private var isCurrent: Bool { player.current?.id == track.id }
@@ -88,7 +88,6 @@ struct TrackRow: View {
         .opacity(isPlayable ? 1 : 0.45)
         .contextMenu { menu }
         .queueSwipe(track.isReady && !isEdited ? { account.addToQueue([track]) } : nil) { otherSwipes }
-        .sheet(isPresented: $addsToPlaylist) { AddToPlaylist(tracks: [track]) }
     }
 
     private var statusText: LocalizedStringKey {
@@ -132,7 +131,7 @@ struct TrackRow: View {
     }
 
     @ViewBuilder private var menu: some View {
-        TrackMenu(track: track, remove: remove, addToPlaylist: { addsToPlaylist = true })
+        TrackMenu(track: track, remove: remove, addToPlaylist: { navigator.playlistsOf = track })
     }
 }
 
@@ -342,57 +341,6 @@ struct RingStyle: ProgressViewStyle {
             Circle().trim(from: 0, to: configuration.fractionCompleted ?? 0)
                 .stroke(palette(.accent), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-        }
-    }
-}
-
-struct AddToPlaylist: View {
-    let tracks: [Track]
-    @Environment(Account.self) private var account
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.palette) private var palette
-    @State private var creates = false
-
-    var body: some View {
-        NavigationStack {
-            Loaded(path: "/api/playlists?scope=library", topics: ["playlists"]) { (lists: [Playlist]) in
-                List {
-                    Button { creates = true } label: {
-                        Label("New playlist", systemImage: "plus").style(.title).frame(minHeight: 48)
-                    }
-                    .plainRow()
-                    ForEach(lists.filter(\.canAdd)) { list in
-                        Button { add(to: list) } label: { PlaylistRow(list: list) }.plainRow()
-                    }
-                }
-                .listStyle(.plain)
-            }
-            .buttonStyle(.plain)
-            .page()
-            .navigationTitle("Add to playlist")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } } }
-        }
-        .presentationDetents([.medium, .large])
-        .sheet(isPresented: $creates) {
-            PlaylistForm { created in add(to: created) }
-        }
-    }
-
-    private func add(to list: Playlist) {
-        dismiss()
-        Task {
-            do {
-                // A single one can also wait for a connection.
-                let isNew = try await tracks.count == 1
-                    ? account.changes.add(tracks[0], to: list.id) : account.changes.add(tracks, to: list.id)
-                account.live.bump(["playlists"])
-                for track in tracks { account.sync.acceptSuggestion(track.id, to: PlayerContext(type: "playlist", id: list.id)) }
-                account.toast = Toast(
-                    text: isNew
-                        ? String(localized: "Added to “\(list.name)”")
-                        : String(localized: "Already in “\(list.name)”"))
-            } catch { account.toast = Toast(text: errorText(error)) }
         }
     }
 }

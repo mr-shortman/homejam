@@ -661,6 +661,24 @@ struct ServerTests {
         await #expect(throws: APIError(status: 404, code: "playlist_not_found", message: "Playlist not found")) { _ = try await playlist() }
     }
 
+    @Test func knowsThePlaylistsOfASong() async throws {
+        let one = Phone("One", token: try await login("changes"))
+        let song = try #require(try await tracks(one).last)
+        let me: Me = try await one.api.get("/api/auth/me")
+        let changes = ChangeOutbox(transport: one.api, me: UserRef(id: me.id, username: me.username), isOnline: { true })
+        let made = try await changes.create(name: "Ticked")
+        func member() async throws -> TrackPlaylist? {
+            let all: [TrackPlaylist] = try await one.api.get("/api/tracks/\(song.id)/playlists")
+            return all.first { $0.playlistId == made.id }
+        }
+        #expect(try await member() == nil)
+        try await changes.add(song, to: made.id)
+        #expect(try await member()?.canRemove == true)
+        try await changes.remove(song.id, from: made.id)
+        #expect(try await member() == nil)
+        try await changes.delete(made.id)
+    }
+
     @Test func searchesOnYouTubeAndBySound() async throws {
         let one = Phone("One", token: try await login("likes"))
         let videos: [YoutubeVideo] = try await one.api.get("/api/youtube/search?q=live")

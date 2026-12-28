@@ -110,6 +110,8 @@ struct RouteButton<Label: View>: View {
 
 struct PlaylistRow: View {
     let list: Playlist
+    /// In place of the second line.
+    var note: LocalizedStringKey?
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -118,7 +120,9 @@ struct PlaylistRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(list.name).style(.title)
                 Group {
-                    if list.isOwner {
+                    if let note {
+                        Text(note)
+                    } else if list.isOwner {
                         Text("\(list.trackCount) tracks")
                     } else {
                         Text(verbatim: list.owner.username)
@@ -131,6 +135,22 @@ struct PlaylistRow: View {
             Spacer(minLength: 0)
         }
         .contentShape(.rect)
+    }
+}
+
+/// A playlist that can be ticked.
+struct ChosenPlaylistRow: View {
+    let list: Playlist
+    let isChosen: Bool
+    var note: LocalizedStringKey?
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: isChosen ? "checkmark.circle.fill" : "circle").font(.title3)
+                .foregroundStyle(palette(isChosen ? .accent : .muted))
+            PlaylistRow(list: list, note: note)
+        }
     }
 }
 

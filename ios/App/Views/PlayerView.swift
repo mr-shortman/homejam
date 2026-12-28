@@ -91,7 +91,8 @@ struct PlayerView: View {
     @Environment(Navigator.self) private var navigator
     @Environment(\.palette) private var palette
     @State private var sheet: Sheet?
-    @State private var addsToPlaylist = false
+    /// The song whose playlists are chosen: it stays when the next one begins.
+    @State private var playlistsOf: Track?
     @State private var swipe = TrackSwipe()
     /// The playlist that a suggestion can be added to.
     @State private var list: Playlist?
@@ -151,8 +152,8 @@ struct PlayerView: View {
             .environment(\.palette, palette)
             .tint(palette(.accent))
         }
-        .sheet(isPresented: $addsToPlaylist) {
-            if let track = player.current { AddToPlaylist(tracks: [track]).environment(\.palette, palette) }
+        .sheet(item: $playlistsOf) { track in
+            PlaylistsOfTrack(track: track).environment(\.palette, palette).tint(palette(.accent))
         }
         .modifier(PlayingList(list: $list))
         .onChange(of: player.current == nil) { _, isEmpty in if isEmpty { navigator.showsPlayer = false } }
@@ -177,7 +178,7 @@ struct PlayerView: View {
             Spacer()
             if let track = player.current {
                 Menu {
-                    TrackMenu(track: track, addToPlaylist: { addsToPlaylist = true })
+                    TrackMenu(track: track, addToPlaylist: { playlistsOf = track })
                 } label: {
                     Image(systemName: "ellipsis").font(.title3).frame(width: 44, height: 44).contentShape(.rect)
                 }
