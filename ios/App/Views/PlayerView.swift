@@ -190,7 +190,8 @@ struct PlayerView: View {
         let suggested = player.isSuggestion(at: player.index)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(track.title).font(.custom("Instrument Sans", size: 24, relativeTo: .title).weight(.semibold)).tracking(-0.4)
+                RunningText(track.title).id(track.id)
+                    .font(.custom("Instrument Sans", size: 24, relativeTo: .title).weight(.semibold)).tracking(-0.4)
                     .accessibilityIdentifier("player-title")
                 Button { navigator.open(.artist(track.artist.id)) } label: {
                     Text(track.artist.name).font(.custom("Instrument Sans", size: 17, relativeTo: .body)).opacity(0.8)
@@ -201,7 +202,7 @@ struct PlayerView: View {
                 }
             }
             .lineLimit(1)
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if account.isBorrowed(track) { KeepButton(track: track).font(.title2) }
             if suggested { KeepSuggestionButton(track: track, list: list, hasHeart: true).font(.title2) }
             Button { account.toggleLike(track) } label: {

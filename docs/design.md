@@ -89,6 +89,7 @@ Times and counts use tabular figures. Sentence case everywhere, no capitals for 
 | Swiped track | Follows the finger, goes back in 200 ms |
 | Track swiped in the player | Follows the finger with its neighbor beside it, 200 ms to the end |
 | Bars at the current track | Move while it plays, stand still when paused |
+| Title too long for the player of the apps | Waits 2.5 s, then runs through once and waits again; cut off with "reduce motion" |
 
 With "reduce motion" in the system nothing moves; colors change at once.
 

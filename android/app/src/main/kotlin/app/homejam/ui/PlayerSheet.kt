@@ -494,7 +494,7 @@ private fun Title(track: Track) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         AnimatedContent(track, Modifier.weight(1f), { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, contentKey = Track::id, label = "title") {
             Column {
-                Heading(it.title, style = Type.large, lines = 1)
+                RunningHeading(it.title, Type.large)
                 Label(
                     it.artist.name, Modifier.clip(Shapes.small).tap { ui.open(Route.Artist(it.artist.id)) }.padding(vertical = 4.dp),
                     role = Role.MUTED, lines = 1,
