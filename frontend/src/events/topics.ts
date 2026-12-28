@@ -28,7 +28,7 @@ export const TOPIC_KEYS: Record<Topic, QueryKey[]> = {
   // Playlists know when they were last heard.
   history: [["history"], ["home"], ["playlists"]],
   me: [["me"]],
-  devices: [["devices"], ["outputs"], ["bridges"], ["analyzers"]],
+  devices: [["devices"], ["outputs"], ["bridges"], ["analyzers"], ["nodes"]],
   jobs: [["jobs"], ["job"]],
   spotify_imports: [["spotify-imports"], ["spotify-import"]],
   uploads: [["uploads"], ["music-folders"]],

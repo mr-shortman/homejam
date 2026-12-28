@@ -226,6 +226,7 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 | `bs_` (iOS shortcut) | only `POST /api/shortcut/import` | no |
 | `bb_` (bridge) | only `/api/bridge/` | no |
 | `bn_` (analyzer) | only `/api/analyzer/`, as long as its owner is an admin | no |
+| `bd_` (node) | only `/api/node/`; what it gets there is encrypted | no |
 
 The database stores HMACs of login and API tokens. A party stores a hash of each guest token. HTTPS cookies are Secure,
 HttpOnly and SameSite=Lax, scoped to the host with path `/`. Local HTTP development drops the `__Host-` prefix and Secure flag.
@@ -670,7 +671,31 @@ one: it cannot check it first (the page may talk only to its own server), and an
 - The description of the analyzer is kept because it takes hours to make: another text model could use it again.
 - The code of MOSS-Music is copied into the analyzer from its repository. The copy next to its weights computes something else.
 
-## 11. Not yet tried on real devices
+## 11. Nodes (`nodes.py`, `node_backup.py`, `node/`)
+
+Decided on 2026-12-28: backups in several places that belong to other people as well. Next step: [music from nodes](plans/nodes.md).
+
+- **The node always calls,** like bridges and analyzers. The server sends requests through the event stream, and the node fetches the body or
+  brings the answer with a request of its own (`NodeHub`). One more round trip does not matter with packs of 16 MB, and plain HTTP goes
+  through every proxy.
+- **restic, and not a format of our own:** encryption, versions, checks, and everybody can read a backup without Homejam. It runs next to the server and
+  talks to `node_repository.py`, which speaks its REST protocol on a socket only the user of the server can open.
+- **A complete copy on every node** instead of parts on several: bringing it back needs one node and the key, not enough nodes at the same time.
+- **The node does not trust the server.** It never replaces a file, compares every file with its name, which is its hash, and keeps deleted ones for 30 days.
+  It cannot know whether a deletion is right, because it cannot read anything. Only locks are deleted at once.
+- **The server does not trust the node.** Names from a node are checked before restic sees them, and restic notices every changed byte.
+- **A pause ends restic.** `repair index` finds what was uploaded, so a pause, a lost line and a restart are the same thing and may last for days.
+  Stopping the process instead (`SIGSTOP`) would keep its memory, a lock and open requests.
+- **An empty folder is no new beginning** when there was a backup before: more likely the disk is not mounted.
+- **The backups begin when the admin has confirmed the key.** It lies in the data folder, in clear text like everything else there: it protects
+  against whoever has the node, not against whoever has the server.
+- **One backup at a time,** with two processor cores and a small heap: 130 MB of memory for 30 GB of music instead of 425 MB, and still faster than any line.
+- **Slow means slower than usual,** by the median of three values against the last two weeks. A fixed limit would always warn about a Raspberry Pi
+  behind DSL. During a backup nothing is measured.
+- **A restore is prepared next to the data and then moved into place** (`restore.py`). What was there is only renamed, and every step can be repeated.
+- **Warnings are only for admins and only in the web app,** decided by the user: no mail, no push.
+
+## 12. Not yet tried on real devices
 
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app, and whether they go on to the next track by

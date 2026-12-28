@@ -24,7 +24,7 @@ from homejam.config import Settings
 from homejam.db import begin_write, get_db
 from homejam.errors import AppError
 from homejam.middleware import has_bearer
-from homejam.models import Analyzer, ApiToken, Bridge, User, UserSession, utcnow
+from homejam.models import Analyzer, ApiToken, Bridge, Node, User, UserSession, utcnow
 from homejam.ratelimit import too_many_attempts
 
 SESSION_COOKIE = "bs_session"
@@ -155,6 +155,12 @@ def create_analyzer(db: Session, settings: Settings, owner: User, name: str) -> 
     db.add(analyzer)
     db.commit()
     return analyzer, token
+
+
+def new_node_token(settings: Settings) -> tuple[str, str]:
+    """The token and what the database keeps of it."""
+    token = "bd_" + secrets.token_urlsafe(32)
+    return token, session_id_for(token, settings.session_secret)
 
 
 def session_cookie(settings: Settings) -> str:
@@ -289,6 +295,22 @@ def token_analyzer(request: Request, db: Session = Depends(get_db)) -> Analyzer:
         analyzer.last_seen_at = now
         db.commit()
     return analyzer
+
+
+def token_node(request: Request, db: Session = Depends(get_db)) -> Node:
+    """The node of the bearer token; cookies are ignored. It belongs to the server and not to an admin."""
+    token = _bearer_token(request, "bd_")
+    node: Node | None = None
+    if token is not None:
+        token_hash = session_id_for(token, _settings(request).session_secret)
+        node = db.scalar(select(Node).where(Node.token_hash == token_hash))
+    if node is None:
+        raise AppError(401, "invalid_node_token", "Unknown node token")
+    now = utcnow()
+    if node.last_seen_at is None or node.last_seen_at < now - timedelta(minutes=1):
+        node.last_seen_at = now
+        db.commit()
+    return node
 
 
 def token_transfer(request: Request, db: Session = Depends(get_db)) -> None:

@@ -22,7 +22,7 @@ ENV DATA_DIR=/data \
     UV_PYTHON_DOWNLOADS=never
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+    && apt-get install -y --no-install-recommends ffmpeg ca-certificates restic \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=denoland/deno:bin-2.9.8 /deno /usr/local/bin/deno

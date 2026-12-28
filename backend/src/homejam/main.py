@@ -36,6 +36,9 @@ from homejam.middleware import (
 )
 from homejam.migrate import upgrade_to_head
 from homejam.musicbrainz import MusicBrainz
+from homejam.node_backup import BackupManager
+from homejam.node_repository import NodeRepository
+from homejam.nodes import NodeHub
 from homejam.old_name import adopt_old_data
 from homejam.party import measured_ms
 from homejam.player import PlayerHub
@@ -95,6 +98,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.events.bind_loop(asyncio.get_running_loop())
         app.state.bridge_events.bind_loop(asyncio.get_running_loop())
+        app.state.node_events.bind_loop(asyncio.get_running_loop())
         upgrade_to_head(app.state.engine)
         app.state.setup_code.announce(app.state.sessionmaker, settings.public_url)
         app.state.player.start()
@@ -123,6 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         party_task: asyncio.Task[None] | None = None
         radio_task: asyncio.Task[None] | None = None
         guests_task: asyncio.Task[None] | None = None
+        node_tasks: list[asyncio.Task[None]] = []
         if settings.run_background_tasks:
             worker: Worker = app.state.worker
             worker_task = asyncio.create_task(worker.run())
@@ -135,7 +140,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             party_task = asyncio.create_task(app.state.player.party.run())
             radio_task = asyncio.create_task(app.state.radio.run())
             guests_task = asyncio.create_task(app.state.guests.run())
+            node_tasks = [
+                asyncio.create_task(app.state.node_backups.run()),
+                asyncio.create_task(app.state.node_repository.run()),
+            ]
         yield
+        # restic first, then what it talks to.
+        for task in node_tasks:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         app.state.transfer_sender.stop()
         app.state.release_watch.stop()
         if scanner_task is not None:
@@ -198,6 +211,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     publish_on_commit(app.state.sessionmaker, app.state.events)
     # Commands for bridges; here a "user id" is the id of a bridge.
     app.state.bridge_events = EventBus()
+    # Requests to nodes, by the id of the node.
+    app.state.node_events = EventBus()
+    app.state.nodes = NodeHub(app.state.sessionmaker, app.state.events, app.state.node_events)
+    app.state.node_repository = NodeRepository(settings, app.state.nodes)
+    app.state.node_backups = BackupManager(
+        settings, app.state.engine, app.state.sessionmaker, app.state.nodes
+    )
     app.state.player = PlayerHub(app.state.sessionmaker, app.state.events, app.state.bridge_events)
     app.state.player.party.measure = lambda track: measured_ms(settings, track)
     # High: the guests of a party share the address of its Wi-Fi, and the links cannot be guessed.

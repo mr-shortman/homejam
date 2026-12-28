@@ -148,6 +148,10 @@ With "reduce motion" in the system nothing moves; colors change at once.
    cards; a card opens its page, only a single song plays. New releases of liked artists follow, also those that are not in the library. Below stands "For you" with a title as large as the one of the page: songs like one that was
    heard, albums, songs never heard, songs to begin a radio with. A row without content is left out.
 
+18. **Only admins are warned about nodes:** a red dot at the account and at the admin tab, and a notice on the home page that names the most
+   important problem of every node. Hidden, it comes back when something else is wrong. A backup always says what it does, and pausing
+   says that nothing is lost.
+
 ## 7. Layout by width
 
 | Width | Navigation | Player | Panels |

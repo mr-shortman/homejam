@@ -42,6 +42,7 @@ SPOTIFY_IMPORT_STATUSES = ("searching", "review", "imported")
 SEARCH_STATUSES = ("pending", "done", "failed")
 RADIO_RESULTS = ("heard", "skipped", "kept")
 OUTPUT_KINDS = ("local", "cast", "sonos", "dlna", "snapcast")
+BACKUP_STATUSES = ("running", "done", "failed", "paused", "cancelled", "interrupted")
 
 
 def _in_check(column: str, values: tuple[str, ...], name: str) -> CheckConstraint:
@@ -437,6 +438,76 @@ class Analyzer(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
+class Node(Base):
+    """A small program somewhere else that keeps encrypted backups (`nodes.py`, `node_backup.py`)."""
+
+    __tablename__ = "nodes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(50))
+    # Where it stands. Empty = at the same place as the server, so a fire or a thief gets both.
+    place: Mapped[str] = mapped_column(String(50), default="", server_default=text("''"))
+    added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    token_hash: Mapped[str] = mapped_column(String, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # null = no backups are held back.
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # So that a backup leaves room for the music; null = as fast as it goes.
+    limit_mbit: Mapped[int | None] = mapped_column(Integer)
+    # A run ended early: what it uploaded has to be put into the index first.
+    unclean: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    last_prune_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_check_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_check_ok: Mapped[bool | None] = mapped_column(Boolean)
+
+
+class NodeSample(Base):
+    """How fast a node was. Values are null while it was busy, so a backup does not look like a slow node."""
+
+    __tablename__ = "node_samples"
+    __table_args__ = (Index("ix_node_samples_node_at", "node_id", "at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    node_id: Mapped[int] = mapped_column(ForeignKey("nodes.id", ondelete="CASCADE"))
+    at: Mapped[datetime] = mapped_column(DateTime)
+    rtt_ms: Mapped[float | None] = mapped_column(Float)
+    # From the node to the server, and the other way.
+    up_mbit: Mapped[float | None] = mapped_column(Float)
+    down_mbit: Mapped[float | None] = mapped_column(Float)
+    # Until the disk answers, and how fast it reads then.
+    disk_ms: Mapped[float | None] = mapped_column(Float)
+    disk_mb_s: Mapped[float | None] = mapped_column(Float)
+    free_bytes: Mapped[int | None] = mapped_column(Integer)
+
+
+class BackupRun(Base):
+    """One attempt to back up to a node."""
+
+    __tablename__ = "backup_runs"
+    __table_args__ = (
+        Index("ix_backup_runs_node_started", "node_id", "started_at"),
+        _in_check("status", BACKUP_STATUSES, "ck_backup_runs_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    node_id: Mapped[int] = mapped_column(ForeignKey("nodes.id", ondelete="CASCADE"))
+    status: Mapped[str] = mapped_column(String)
+    started_at: Mapped[datetime] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # `{"phase", "started_at"}` of every step.
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=text("'[]'"))
+    files: Mapped[int | None] = mapped_column(Integer)
+    # The size of everything, and what was new and had to be sent.
+    total_bytes: Mapped[int | None] = mapped_column(Integer)
+    added_bytes: Mapped[int | None] = mapped_column(Integer)
+    # Files that could not be read. The backup counts all the same.
+    unreadable: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    error_code: Mapped[str | None] = mapped_column(String)
+    # What restic said, for the admin.
+    error_text: Mapped[str | None] = mapped_column(String)
+
+
 class Fingerprint(Base):
     """What a model says about some audio. It belongs to the audio (`Track.youtube_id`) and not to a track: a
     new source or a cut gives the track another id, so it is analyzed again."""
@@ -496,6 +567,8 @@ class MusicFolder(Base):
     added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_scan_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Whether the backups on the nodes contain its files. Off: a collection can be larger than all the rest.
+    backup: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
 
 
 class FolderFile(Base):

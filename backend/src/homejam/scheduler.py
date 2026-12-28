@@ -19,6 +19,7 @@ from homejam.cover_color import fill_missing_colors
 from homejam.events import EventBus, changed
 from homejam.jobs import archive_settled
 from homejam.models import Invite, UserSession, get_server_state, set_server_state, utcnow
+from homejam.nodes import clean_up as clean_up_nodes
 from homejam.player import PlayerHub
 from homejam.radio import RadioHub
 from homejam.releases import ReleaseWatch
@@ -132,6 +133,7 @@ class Scheduler:
             devices = self._player.delete_old_devices(db, now - DEVICE_RETENTION)
             outputs = self._player.outputs.delete_unused(db, now - OUTPUT_RETENTION)
             uploads = clean_up(db, self._settings, now - UPLOAD_RETENTION)
+            clean_up_nodes(db, now)
             archived = archive_settled(db, now - ARCHIVE_AFTER, now)
         for user_id in archived:
             self._events.publish(changed("jobs", user_id))

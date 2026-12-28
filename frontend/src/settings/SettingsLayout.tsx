@@ -1,6 +1,7 @@
 /** Head of the settings: title and one tab per section. The admin area is a tab as well. */
 import type { ReactNode } from "react";
 import { Link } from "react-router";
+import { useTroubledNodes } from "../admin/nodes/useNodes";
 import { useMe } from "../auth/useMe";
 import { defineMessages, useT } from "../i18n";
 import { chipRowClass } from "../ui/Chips";
@@ -14,6 +15,7 @@ const messages = defineMessages({
     offline: "Offline",
     account: "Account",
     admin: "Admin",
+    attention: "needs your attention",
   },
   de: {
     title: "Einstellungen",
@@ -23,6 +25,7 @@ const messages = defineMessages({
     offline: "Offline",
     account: "Konto",
     admin: "Verwaltung",
+    attention: "braucht dich",
   },
 });
 
@@ -37,6 +40,7 @@ interface SettingsLayoutProps {
 export function SettingsLayout({ active, children }: SettingsLayoutProps) {
   const t = useT(messages);
   const isAdmin = useMe().data?.role === "admin";
+  const attention = useTroubledNodes().length > 0;
   return (
     <div className="page">
       <h1>{t("title")}</h1>
@@ -54,6 +58,7 @@ export function SettingsLayout({ active, children }: SettingsLayoutProps) {
         {isAdmin && (
           <Link to="/admin" className="chip" aria-current={active === "admin" ? "page" : undefined}>
             {t("admin")}
+            {attention && <span role="img" aria-label={t("attention")} className="size-2.5 rounded-full bg-danger" />}
           </Link>
         )}
       </nav>

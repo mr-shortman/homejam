@@ -1,0 +1,427 @@
+"""Nodes: small programs elsewhere that keep encrypted backups (`node/`).
+
+A node always calls, so nobody has to open a port where it stands. It keeps one event stream open; when the
+server wants something, it sends a request through the stream, and the node fetches the body or brings the
+answer with a request of its own. `NodeHub` pairs the two. All of that is on the event loop.
+
+The hub also knows how fast the nodes are, and `problems` says what an admin should look at. "Slow" compares
+a node with itself: a Raspberry Pi behind a slow line is not a problem, one that became slow is."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import secrets
+import statistics
+import time
+from collections import Counter
+from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from typing import Any
+
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from homejam.events import Event, EventBus, changed
+from homejam.models import BackupRun, Node, NodeSample, utcnow
+
+logger = logging.getLogger(__name__)
+
+# No byte in either direction for this long. A disk that sleeps needs ten seconds to wake up.
+IDLE_S = 120
+QUEUED_CHUNKS = 8
+SAMPLE_INTERVAL = timedelta(minutes=10)
+SAMPLE_RETENTION = timedelta(days=30)
+
+# Short failures of a line are normal.
+OFFLINE_AFTER = timedelta(minutes=15)
+BACKUP_MAX_AGE = timedelta(days=3)
+PAUSE_MAX_AGE = timedelta(days=7)
+MIN_FREE_BYTES = 2 * 1024**3
+# What counts as normal, and how many values make a judgement.
+NORM_PERIOD = timedelta(days=14)
+MIN_VALUES = 12
+RECENT_VALUES = 3
+SLOWER = 3
+# Below these nobody notices a difference.
+HARMLESS_RTT_MS = 300
+HARMLESS_MBIT = 20
+HARMLESS_DISK_MS = 100
+HARMLESS_DISK_MB_S = 40
+
+MAX_NUMBER = 2**53
+
+
+class NodeError(Exception):
+    """The node did not do it. `status` as in HTTP."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class Storage(BaseModel):
+    total_bytes: int = Field(ge=0, le=MAX_NUMBER)
+    # What backups may still take: with a limit less than what the disk has.
+    free_bytes: int = Field(ge=0, le=MAX_NUMBER)
+    used_bytes: int = Field(ge=0, le=MAX_NUMBER)
+    # Deleted files that are kept for a while; part of `used_bytes`.
+    deleted_bytes: int = Field(default=0, ge=0, le=MAX_NUMBER)
+
+
+class Report(BaseModel):
+    """What a node says about itself every minute. Values are null while it is busy or has none yet."""
+
+    version: str = Field(max_length=50)
+    # null: it has no folder for backups, or the folder is not there.
+    storage: Storage | None = None
+    storage_problem: str | None = Field(default=None, max_length=50)
+    rtt_ms: float | None = Field(default=None, ge=0, le=MAX_NUMBER)
+    up_mbit: float | None = Field(default=None, ge=0, le=MAX_NUMBER)
+    down_mbit: float | None = Field(default=None, ge=0, le=MAX_NUMBER)
+    disk_ms: float | None = Field(default=None, ge=0, le=MAX_NUMBER)
+    disk_mb_s: float | None = Field(default=None, ge=0, le=MAX_NUMBER)
+
+
+@dataclass
+class Exchange:
+    """One request to a node and its answer."""
+
+    id: str
+    node_id: int
+    body: AsyncIterator[bytes] | None
+    started: asyncio.Future[tuple[int, int | None]]
+    chunks: asyncio.Queue[bytes | None] = field(default_factory=lambda: asyncio.Queue(QUEUED_CHUNKS))
+    touched: float = field(default_factory=time.monotonic)
+    # The one who asked is gone.
+    closed: bool = False
+    error: NodeError | None = None
+
+    def fail(self, error: NodeError) -> None:
+        self.error = self.error or error
+        if not self.started.done():
+            self.started.set_exception(self.error)
+        self.close()
+
+    def close(self) -> None:
+        """Whoever waits on the queue goes on and sees that it is over."""
+        self.closed = True
+        while not self.chunks.empty():
+            self.chunks.get_nowait()
+        self.chunks.put_nowait(None)
+
+
+@dataclass(frozen=True)
+class Answer:
+    status: int
+    size: int | None
+    chunks: AsyncIterator[bytes]
+    # For an answer that nobody reads to the end.
+    close: Callable[[], None]
+
+
+class NodeHub:
+    def __init__(self, sessions: sessionmaker[Session], events: EventBus, node_events: EventBus) -> None:
+        self._sessions = sessions
+        self._events = events
+        # Requests to the nodes; a "user id" there is the id of a node.
+        self._node_events = node_events
+        self._exchanges: dict[str, Exchange] = {}
+        self._connections: dict[int, object] = {}
+        self._reports: dict[int, Report] = {}
+        self._sampled_at: dict[int, datetime] = {}
+        self.disconnected_at: dict[int, float] = {}
+        # Bytes that backups moved, for the speed.
+        self.moved: Counter[int] = Counter()
+        # The last refusal, because restic only knows that something failed.
+        self.refusals: dict[int, int] = {}
+        # The backups look whether there is something to do now.
+        self.wake: Callable[[], None] = lambda: None
+
+    # --- connection -----------------------------------------------------------------------------------------
+
+    def connect(self, node_id: int) -> object:
+        connection = object()
+        self._connections[node_id] = connection
+        self.disconnected_at.pop(node_id, None)
+        self.publish()
+        return connection
+
+    def disconnect(self, node_id: int, connection: object) -> None:
+        # An old stream may end after the new one began.
+        if self._connections.get(node_id) is not connection:
+            return
+        self._gone(node_id)
+
+    def _gone(self, node_id: int) -> None:
+        self._connections.pop(node_id, None)
+        self.disconnected_at[node_id] = time.monotonic()
+        for exchange in list(self._exchanges.values()):
+            if exchange.node_id == node_id:
+                exchange.fail(NodeError(502, "The node is gone"))
+        self.publish()
+
+    def forget(self, node_id: int) -> None:
+        """It was removed, or has another token."""
+        self._node_events.close_streams(node_id)
+        if node_id in self._connections:
+            self._gone(node_id)
+        self._reports.pop(node_id, None)
+        self._sampled_at.pop(node_id, None)
+
+    def online(self, node_id: int) -> bool:
+        return node_id in self._connections
+
+    def publish(self) -> None:
+        """Tells the admins, and nobody else, that something about the nodes changed. Thread-safe."""
+        self.wake()
+        self._events.publish(replace(changed("devices"), user_id=0))
+
+    # --- requests -------------------------------------------------------------------------------------------
+
+    async def request(
+        self,
+        node_id: int,
+        op: str,
+        *,
+        body: AsyncIterator[bytes] | None = None,
+        **parameters: Any,
+    ) -> Answer:
+        """The answer as soon as it begins. It has to be read to the end or closed."""
+        if not self.online(node_id):
+            raise NodeError(503, "The node is not connected")
+        exchange = Exchange(
+            secrets.token_urlsafe(18), node_id, body, asyncio.get_running_loop().create_future()
+        )
+        self._exchanges[exchange.id] = exchange
+        try:
+            self._node_events.publish(
+                Event("request", {"id": exchange.id, "op": op, **parameters}, user_id=node_id)
+            )
+            while not exchange.started.done():
+                await asyncio.wait({exchange.started}, timeout=5)
+                if not exchange.started.done() and time.monotonic() - exchange.touched > IDLE_S:
+                    raise NodeError(504, "The node does not answer")
+            status, size = exchange.started.result()
+        except BaseException:
+            self._drop(exchange)
+            raise
+        if status >= 400 and status != 404:
+            self.refusals[node_id] = status
+        return Answer(status, size, self._read(exchange), lambda: self._drop(exchange))
+
+    async def _read(self, exchange: Exchange) -> AsyncIterator[bytes]:
+        try:
+            while True:
+                try:
+                    chunk = await asyncio.wait_for(exchange.chunks.get(), IDLE_S)
+                except TimeoutError:
+                    raise NodeError(504, "The node does not go on") from None
+                if chunk is None:
+                    break
+                yield chunk
+            if exchange.error is not None:
+                raise exchange.error
+        finally:
+            self._drop(exchange)
+
+    def _drop(self, exchange: Exchange) -> None:
+        exchange.close()
+        self._exchanges.pop(exchange.id, None)
+
+    def _exchange(self, node_id: int, exchange_id: str) -> Exchange:
+        exchange = self._exchanges.get(exchange_id)
+        if exchange is None or exchange.node_id != node_id or exchange.closed:
+            raise NodeError(410, "Nobody waits for this any more")
+        exchange.touched = time.monotonic()
+        return exchange
+
+    def body(self, node_id: int, exchange_id: str) -> AsyncIterator[bytes]:
+        """What belongs to a request, for the node. Only once."""
+        exchange = self._exchange(node_id, exchange_id)
+        body, exchange.body = exchange.body, None
+        if body is None:
+            raise NodeError(410, "This request has no body")
+
+        async def chunks() -> AsyncIterator[bytes]:
+            async for chunk in body:
+                exchange.touched = time.monotonic()
+                self.moved[node_id] += len(chunk)
+                yield chunk
+
+        return chunks()
+
+    async def answer(
+        self, node_id: int, exchange_id: str, status: int, size: int | None, chunks: AsyncIterator[bytes]
+    ) -> None:
+        exchange = self._exchange(node_id, exchange_id)
+        if exchange.started.done():
+            raise NodeError(410, "There is an answer already")
+        exchange.started.set_result((status, size))
+        try:
+            async for chunk in chunks:
+                if not chunk:
+                    continue
+                exchange.touched = time.monotonic()
+                async with asyncio.timeout(IDLE_S):
+                    await exchange.chunks.put(chunk)
+                self.moved[node_id] += len(chunk)
+                if exchange.closed:
+                    raise NodeError(410, "Nobody waits for this any more")
+        except NodeError:
+            raise
+        except BaseException:
+            exchange.fail(NodeError(502, "The answer of the node broke off"))
+            self._exchanges.pop(exchange_id, None)
+            raise
+        if not exchange.closed:
+            async with asyncio.timeout(IDLE_S):
+                await exchange.chunks.put(None)
+
+    # --- how it is ------------------------------------------------------------------------------------------
+
+    def report_of(self, node_id: int) -> Report | None:
+        return self._reports.get(node_id)
+
+    def report(self, node_id: int, report: Report, *, busy: bool, now: datetime | None = None) -> None:
+        """Runs in a thread."""
+        now = now or utcnow()
+        before = self._reports.get(node_id)
+        if busy:
+            # The line is full with the backup, that says nothing about it.
+            report = report.model_copy(
+                update=dict.fromkeys(("rtt_ms", "up_mbit", "down_mbit", "disk_ms", "disk_mb_s"))
+            )
+        self._reports[node_id] = report
+        if before is None or (before.storage is None) != (report.storage is None):
+            self.publish()
+        measured = report.up_mbit is not None or report.disk_mb_s is not None
+        last = self._sampled_at.get(node_id)
+        if last is not None and now - last < SAMPLE_INTERVAL and not measured:
+            return
+        self._sampled_at[node_id] = now
+        with self._sessions() as db:
+            db.add(
+                NodeSample(
+                    node_id=node_id,
+                    at=now,
+                    rtt_ms=report.rtt_ms,
+                    up_mbit=report.up_mbit,
+                    down_mbit=report.down_mbit,
+                    disk_ms=report.disk_ms,
+                    disk_mb_s=report.disk_mb_s,
+                    free_bytes=report.storage.free_bytes if report.storage is not None else None,
+                )
+            )
+            db.commit()
+
+
+def clean_up(db: Session, now: datetime) -> None:
+    db.execute(delete(NodeSample).where(NodeSample.at < now - SAMPLE_RETENTION))
+    db.commit()
+
+
+# --- what an admin should look at ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Speeds:
+    """The median of the last values of a node."""
+
+    rtt_ms: float | None
+    up_mbit: float | None
+    down_mbit: float | None
+    disk_ms: float | None
+    disk_mb_s: float | None
+    slow: tuple[str, ...]
+
+
+def speeds(db: Session, node_id: int, now: datetime) -> Speeds:
+    rows = db.scalars(
+        select(NodeSample)
+        .where(NodeSample.node_id == node_id, NodeSample.at > now - NORM_PERIOD)
+        .order_by(NodeSample.at)
+    ).all()
+    recent: dict[str, float | None] = {}
+    slow = []
+    for name, problem, harmless, more_is_better in (
+        ("rtt_ms", "slow_connection", HARMLESS_RTT_MS, False),
+        ("up_mbit", "slow_connection", HARMLESS_MBIT, True),
+        ("down_mbit", "slow_connection", HARMLESS_MBIT, True),
+        ("disk_ms", "slow_disk", HARMLESS_DISK_MS, False),
+        ("disk_mb_s", "slow_disk", HARMLESS_DISK_MB_S, True),
+    ):
+        values = [value for row in rows if (value := getattr(row, name)) is not None]
+        last = values[-RECENT_VALUES:]
+        recent[name] = statistics.median(last) if last else None
+        if is_slow(values, harmless, more_is_better=more_is_better) and problem not in slow:
+            slow.append(problem)
+    return Speeds(**recent, slow=tuple(slow))
+
+
+def is_slow(values: Sequence[float], harmless: float, *, more_is_better: bool) -> bool:
+    if len(values) < MIN_VALUES + RECENT_VALUES:
+        return False
+    recent, norm = statistics.median(values[-RECENT_VALUES:]), statistics.median(values[:-RECENT_VALUES])
+    if more_is_better:
+        return recent < harmless and recent * SLOWER < norm
+    return recent > harmless and recent > norm * SLOWER
+
+
+def last_runs(db: Session, node_id: int) -> tuple[BackupRun | None, BackupRun | None]:
+    """The last one that ended, and the last one that worked."""
+    ended = select(BackupRun).where(BackupRun.node_id == node_id, BackupRun.status != "running")
+    newest = BackupRun.started_at.desc(), BackupRun.id.desc()
+    last = db.scalar(ended.order_by(*newest).limit(1))
+    done = db.scalar(ended.where(BackupRun.status == "done").order_by(*newest).limit(1))
+    return last, done
+
+
+def problems(
+    node: Node,
+    *,
+    online: bool,
+    report: Report | None,
+    slow: Sequence[str],
+    last: BackupRun | None,
+    done: BackupRun | None,
+    now: datetime,
+) -> list[str]:
+    """Codes for the app, the most important first. A node that never connected is still being set up."""
+    if node.last_seen_at is None:
+        return []
+    found = []
+    if not online and node.last_seen_at < now - OFFLINE_AFTER:
+        found.append("offline")
+    if node.last_check_ok is False:
+        found.append("damaged")
+    if online and report is not None:
+        if report.storage_problem is not None:
+            found.append("storage_gone")
+        elif report.storage is not None and report.storage.free_bytes < MIN_FREE_BYTES:
+            found.append("storage_full")
+    keeps_backups = done is not None or (report is not None and report.storage is not None)
+    if last is not None and last.status == "failed":
+        found.append("backup_failed")
+    if node.paused_at is not None:
+        if node.paused_at < now - PAUSE_MAX_AGE:
+            found.append("paused_long")
+    elif keeps_backups:
+        since = done.finished_at if done is not None and done.finished_at is not None else node.created_at
+        if since < now - BACKUP_MAX_AGE:
+            found.append("backup_old")
+    if online:
+        found.extend(slow)
+    return found
+
+
+async def read_all(answer: Answer, limit: int = 32 * 1024**2) -> bytes:
+    data = bytearray()
+    async for chunk in answer.chunks:
+        data += chunk
+        if len(data) > limit:
+            answer.close()
+            raise NodeError(502, "The answer of the node is too long")
+    return bytes(data)

@@ -183,7 +183,10 @@ By hand: stop the server, move `audio`, `music` and `uploads`, append `:compose.
 music plays on. `./setup.sh restore FILE` brings it back, also on a new computer: put `setup.sh` there and run it. The data that is there
 before is only renamed.
 
-**Every night, encrypted:**
+**To other places, with everything in the app:** [nodes](nodes.md). A small program on another computer keeps an encrypted copy, and the admin area shows and
+controls it. This is what most people want.
+
+**Every night with a timer of your own, encrypted:**
 
 The server writes a snapshot of its database to `data/backups/` every day and keeps the 7 newest. They do not help when the disk
 breaks, and they leave out the music. `scripts/backup.sh` copies everything to another computer with [restic](https://restic.net),

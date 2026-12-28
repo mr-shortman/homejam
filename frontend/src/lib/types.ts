@@ -671,6 +671,8 @@ export interface MusicFolder {
   songs: number;
   missing: number;
   unreadable: number;
+  /** Whether the backups on the nodes contain its files. */
+  backup: boolean;
 }
 
 /** A program on a stronger computer that listens to the songs. */
@@ -690,6 +692,96 @@ export interface Analyzers {
   analyzers: Analyzer[];
   /** `sound` is what a song sounds like, `words` a description of it. */
   progress: Array<{ kind: "sound" | "words"; done: number; failed: number; total: number }>;
+}
+
+/** A small program elsewhere that keeps encrypted backups (`nodes.py`). */
+export type NodeProblem =
+  | "offline"
+  | "damaged"
+  | "storage_gone"
+  | "storage_full"
+  | "backup_failed"
+  | "paused_long"
+  | "backup_old"
+  | "slow_connection"
+  | "slow_disk";
+
+export type BackupPhase = "snapshot" | "connect" | "repair" | "upload" | "expire" | "prune" | "check";
+
+export interface NodeSpeeds {
+  rtt_ms: number | null;
+  /** From the node to the server, and the other way. */
+  up_mbit: number | null;
+  down_mbit: number | null;
+  /** Until the disk answers, and how fast it reads then. */
+  disk_ms: number | null;
+  disk_mb_s: number | null;
+}
+
+export interface NodeSample extends NodeSpeeds {
+  at: string;
+  free_bytes: number | null;
+}
+
+export interface BackupRun {
+  id: number;
+  status: "running" | "done" | "failed" | "paused" | "cancelled" | "interrupted";
+  started_at: string;
+  finished_at: string | null;
+  steps: Array<{ phase: BackupPhase; started_at: string }>;
+  files: number | null;
+  total_bytes: number | null;
+  /** What was new and had to be sent. */
+  added_bytes: number | null;
+  unreadable: boolean;
+  error_code: string | null;
+  error_text: string | null;
+}
+
+export interface CurrentBackup {
+  run_id: number;
+  started_at: string;
+  phase: BackupPhase;
+  stopping: boolean;
+  files_done: number;
+  files_total: number;
+  bytes_done: number;
+  bytes_total: number;
+  seconds_left: number | null;
+  bytes_per_s: number | null;
+}
+
+export interface BackupNode {
+  id: number;
+  name: string;
+  /** Empty: at the same place as the server. */
+  place: string;
+  online: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+  version: string | null;
+  storage: { total_bytes: number; free_bytes: number; used_bytes: number; deleted_bytes: number } | null;
+  speeds: NodeSpeeds;
+  problems: NodeProblem[];
+  paused_at: string | null;
+  limit_mbit: number | null;
+  queued: boolean;
+  current: CurrentBackup | null;
+  last_run: BackupRun | null;
+  last_backup_at: string | null;
+  last_check_at: string | null;
+  last_check_ok: boolean | null;
+}
+
+export interface BackupNodes {
+  nodes: BackupNode[];
+  available: boolean;
+  key_saved: boolean;
+  /** In UTC. */
+  hour: number;
+  next_at: string;
+  copies: number;
+  places: number;
 }
 
 /** Taking over the library of another server (`transfer.py`). */

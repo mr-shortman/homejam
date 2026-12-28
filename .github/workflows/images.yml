@@ -1,4 +1,4 @@
-# The finished images on ghcr.io for compose.yaml, compose.bridge.yaml and compose.analyzer.yaml: `latest` is the branch main.
+# The finished images on ghcr.io for compose.yaml and those of the bridge, the analyzer and the node: `latest` is the branch main.
 # YouTube breaks an old yt-dlp sooner or later. So the server gets the newest one here, not the one of uv.lock, and every day
 # this looks for a newer one and builds main again with it. Nothing is committed.
 # Every new package on ghcr.io starts private: once, on GitHub → Packages → the package → settings, make it public.
@@ -55,8 +55,8 @@ jobs:
           ytdlp=$(grep -A1 '^name = "yt-dlp"$' backend/uv.lock | sed -n 's/^version = "\(.*\)"/\1/p')
           tag=latest
           if [[ $BRANCH != main ]]; then tag=$(tr -c 'A-Za-z0-9_.\n-' - <<<"$BRANCH"); fi
-          images='["homejam","homejam-bridge","homejam-analyzer"]'
-          checks='["backend","frontend","bridge","analyzer","setup"]'
+          images='["homejam","homejam-bridge","homejam-analyzer","homejam-node"]'
+          checks='["backend","frontend","bridge","analyzer","node","setup"]'
           if [[ $EVENT == schedule ]]; then
             images='["homejam"]' checks='["backend"]'
             docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
@@ -110,7 +110,7 @@ jobs:
       - if: matrix.part == 'frontend'
         run: npm install -g pnpm@11.29.0
       - if: matrix.part != 'frontend' && matrix.part != 'setup'
-        run: sudo apt-get update -qq && sudo apt-get install -qqy ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -qqy ffmpeg restic
       - run: scripts/check.sh ${{ matrix.part }}
 
   build:
