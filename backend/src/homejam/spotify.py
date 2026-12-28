@@ -33,6 +33,7 @@ _CSV_HEADER_ALIASES: dict[str, tuple[str, ...]] = {
     "album": ("Album Name", "Album", "Album name"),
     "duration_ms": ("Duration (ms)", "Track Duration (ms)", "Duration_ms"),
     "release_date": ("Release Date", "Album Release Date"),
+    "added_at": ("Added At", "Date Added", "Added Date"),
     "spotify_id": ("Track URI", "Spotify - id", "Spotify ID", "Track ID", "URI"),
 }
 
@@ -814,6 +815,7 @@ def parse_spotify_csv(data: bytes, name: str) -> SpotifyPlaylist:
                 album=album or None,
                 year=year,
                 duration_ms=duration_ms,
+                added_at=_cell(row, columns.get("added_at")).strip() or None,
             )
         )
 
