@@ -131,7 +131,7 @@ private fun QueueRow(place: Place, reorder: Reorder, playing: Playlist?, modifie
         .takeIf { movable && reorder.key == null }
     SwipeRow(remove, remove, modifier) {
         ResultRow(
-            track.title, listOfNotNull(mark, track.artist.name, place.by).joinToString(" · "), Modifier.padding(horizontal = 8.dp),
+            track.title, listOfNotNull(mark, track.artistNames, place.by).joinToString(" · "), Modifier.padding(horizontal = 8.dp),
             onLongClick = { ui.menu = TrackMenu(track) },
             onClick = { if (movable) account.sync.jump(place.index) else account.sync.toggle() },
             trailing = {

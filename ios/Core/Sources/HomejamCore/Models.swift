@@ -83,6 +83,8 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var isrc: String?
     public var title: String
     public var artist: ArtistRef
+    /// The other artists; missing in what a device stored before 2026-12-28 and in older servers.
+    public var guests: [ArtistRef]?
     public var album: AlbumRef?
     public var durationS: Int?
     public var status: String
@@ -102,19 +104,22 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     /// Only this user sees and hears it.
     public var isPrivate: Bool { `private` == true }
     public var isReady: Bool { status == "ready" }
+    public var artists: [ArtistRef] { [artist] + (guests ?? []) }
+    public var artistNames: String { artists.map(\.name).joined(separator: ", ") }
     /// The id of the picture it shows (`MediaPath.cover`).
     public var cover: String? { coverId ?? (hasCover ? youtubeId : nil) }
     public var durationMs: Int { (durationS ?? 0) * 1000 }
 
     public init(
-        id: Int, youtubeId: String, title: String, artist: ArtistRef, album: AlbumRef? = nil, durationS: Int? = nil,
-        status: String = "ready", coverId: String? = nil, hasCover: Bool = false, coverColor: CoverColor? = nil, gainDb: Double? = nil,
+        id: Int, youtubeId: String, title: String, artist: ArtistRef, guests: [ArtistRef]? = nil, album: AlbumRef? = nil,
+        durationS: Int? = nil, status: String = "ready", coverId: String? = nil, hasCover: Bool = false, coverColor: CoverColor? = nil, gainDb: Double? = nil,
         liked: Bool = false
     ) {
         self.id = id
         self.youtubeId = youtubeId
         self.title = title
         self.artist = artist
+        self.guests = guests
         self.album = album
         self.durationS = durationS
         self.status = status
@@ -587,7 +592,7 @@ public struct Radio: Codable, Hashable, Sendable {
     public var songs: [RadioEntry] {
         guard let seed else { return entries }
         let first = RadioEntry(
-            youtubeId: seed.youtubeId, title: seed.title, artists: [seed.artist.name], state: "ready",
+            youtubeId: seed.youtubeId, title: seed.title, artists: seed.artists.map(\.name), state: "ready",
             new: seed.temporary == true, track: seed)
         return [first] + entries.filter { $0.youtubeId != seed.youtubeId }
     }

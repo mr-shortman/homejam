@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import app.homejam.R
 import app.homejam.errorText
 import app.homejam.net.AlbumDetail
+import app.homejam.net.ArtistRef
 import app.homejam.net.PlayerContext
 import app.homejam.net.Playlist
 import app.homejam.net.PlaylistDetail
@@ -40,7 +42,9 @@ import app.homejam.offline.OfflineSource
 import app.homejam.ringtone.Ringtones
 import java.io.IOException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -102,7 +106,7 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
         ui.menu = null
         run()
     }
-    ResultRow(track.title, listOfNotNull(track.artist.name, track.album?.title).joinToString(" · "), Modifier.padding(horizontal = 8.dp)) {
+    ResultRow(track.title, listOfNotNull(track.artistNames, track.album?.title).joinToString(" · "), Modifier.padding(horizontal = 8.dp)) {
         Cover(track, it)
     }
     track.sourceAudio?.let { audio ->
@@ -137,7 +141,10 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
         }
         menu.remove?.let { MenuItem(Icons.ListX, text(R.string.remove_from_playlist), then(it)) }
         MenuLine()
-        MenuItem(Icons.User, text(R.string.go_to_artist), { ui.open(Route.Artist(track.artist.id)) })
+        for (artist in track.artists) {
+            val label = if (track.guests.isEmpty()) text(R.string.go_to_artist) else artist.name
+            MenuItem(Icons.User, label, { ui.open(Route.Artist(artist.id)) })
+        }
         track.album?.takeIf { !borrowed }?.let { MenuItem(Icons.Disc3, text(R.string.go_to_album), { ui.open(Route.Album(it.id)) }) }
         MenuItem(Icons.Radio, text(R.string.go_to_radio), {
             account.startRadio(track)
@@ -323,6 +330,8 @@ private fun EditTrack(track: Track, onClose: () -> Unit) {
     val context = LocalContext.current
     var title by remember { mutableStateOf(track.title) }
     var artist by remember { mutableStateOf(track.artist.name) }
+    // An empty field is no artist.
+    val guests = remember { track.guests.map(ArtistRef::name).toMutableStateList() }
     var album by remember { mutableStateOf(track.album?.title.orEmpty()) }
     var year by remember { mutableStateOf(track.year?.toString().orEmpty()) }
     var busy by remember { mutableStateOf(false) }
@@ -332,6 +341,8 @@ private fun EditTrack(track: Track, onClose: () -> Unit) {
         val changes = buildJsonObject {
             if (title.trim() != track.title) put("title", title.trim())
             if (artist.trim() != track.artist.name) put("artist", artist.trim())
+            val newGuests = guests.map(String::trim).filter(String::isNotEmpty)
+            if (newGuests != track.guests.map(ArtistRef::name)) put("guests", JsonArray(newGuests.map(::JsonPrimitive)))
             val newAlbum = album.trim().ifEmpty { null }
             if (newAlbum != track.album?.title) put("album", newAlbum)
             val newYear = year.trim().toIntOrNull()
@@ -356,6 +367,13 @@ private fun EditTrack(track: Track, onClose: () -> Unit) {
     FormSheet(text(R.string.edit_details), onClose, ::save, busy, valid, error) {
         Field(title, { title = it }, text(R.string.title), keyboard = SENTENCES)
         Field(artist, { artist = it }, text(R.string.artist), keyboard = SENTENCES)
+        guests.forEachIndexed { index, name ->
+            Field(
+                name, { guests[index] = it }, text(R.string.another_artist), keyboard = SENTENCES,
+                trailing = { IconButton(Icons.X, text(R.string.remove), { guests.removeAt(index) }, size = 44.dp, glyph = 18.dp) },
+            )
+        }
+        QuietButton(text(R.string.add_artist), { guests.add("") }, icon = Icons.Plus)
         Field(album, { album = it }, text(R.string.album), keyboard = SENTENCES)
         Field(year, { year = it }, text(R.string.year), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
         Label(text(R.string.edit_note), style = Type.second, role = Role.MUTED)

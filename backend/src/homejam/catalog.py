@@ -10,15 +10,15 @@ from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 
 import sqlalchemy
-from sqlalchemy import insert, literal, or_, select
+from sqlalchemy import delete, insert, literal, or_, select, update
 from sqlalchemy.orm import Session
 
 from homejam import paths
 from homejam.config import Settings
 from homejam.fuzzy import FuzzyQuery, closest, levenshtein, normalize_name
 from homejam.metadata import split_guests
-from homejam.models import Album, AlbumFavorite, Artist, ArtistFavorite, Track
-from homejam.visibility import ID_CHUNK, in_library
+from homejam.models import Album, AlbumFavorite, Artist, ArtistFavorite, Track, TrackGuest
+from homejam.visibility import ID_CHUNK, by_artist, in_library
 
 
 def _identity(name: str) -> str:
@@ -28,7 +28,7 @@ def _identity(name: str) -> str:
 
 def get_or_create_artist(db: Session, name: str) -> Artist:
     """Match by normalized name; an existing artist's name never changes. Flushes so the id is set.
-    Guests (`A feat. B`) are no part of the artist: `metadata.title_with_guests` puts them into the title."""
+    `A feat. B` is the artist A: `metadata.title_with_guests` puts the rest into the title."""
     name = split_guests(name)[0]
     normalized = _identity(name)
     if not normalized:
@@ -40,6 +40,22 @@ def get_or_create_artist(db: Session, name: str) -> Artist:
     db.add(artist)
     db.flush()
     return artist
+
+
+def set_guests(db: Session, track: Track, names: Iterable[str]) -> None:
+    """The artists of the track besides `track.artist`, who may be among the names. Only names that the source
+    lists one by one belong here: nobody can tell from a text like `A & B` whether these are two artists."""
+    db.flush()
+    guests = {get_or_create_artist(db, name).id: None for name in names if _identity(split_guests(name)[0])}
+    guests.pop(track.artist.id, None)
+    db.execute(delete(TrackGuest).where(TrackGuest.track_id == track.id))
+    if guests:
+        rows = [
+            {"track_id": track.id, "artist_id": artist_id, "position": position}
+            for position, artist_id in enumerate(guests)
+        ]
+        db.execute(insert(TrackGuest), rows)
+    db.expire(track, ["guests"])
 
 
 def get_or_create_album(db: Session, artist: Artist, title: str, year: int | None = None) -> Album:
@@ -86,7 +102,9 @@ def _reindex(db: Session, ids: Sequence[int]) -> None:
     db.execute(
         sqlalchemy.text(
             "INSERT INTO tracks_fts (rowid, title, artist, album) "
-            "SELECT t.id, t.title, a.name, COALESCE(al.title, '') FROM tracks t "
+            "SELECT t.id, t.title, a.name || COALESCE((SELECT group_concat(' ' || g.name, '') "
+            "FROM track_guests tg JOIN artists g ON g.id = tg.artist_id WHERE tg.track_id = t.id), ''), "
+            "COALESCE(al.title, '') FROM tracks t "
             "JOIN artists a ON a.id = t.artist_id "
             "LEFT JOIN albums al ON al.id = t.album_id "
             f"WHERE t.id IN ({_id_placeholders(ids)})"
@@ -122,6 +140,7 @@ def delete_orphans(db: Session) -> None:
         sqlalchemy.text(
             "DELETE FROM artists WHERE id NOT IN (SELECT artist_id FROM tracks) "
             "AND id NOT IN (SELECT artist_id FROM albums) "
+            "AND id NOT IN (SELECT artist_id FROM track_guests) "
             "AND id NOT IN (SELECT artist_id FROM artist_favorites)"
         )
     )
@@ -202,7 +221,7 @@ def delete_tracks(db: Session, settings: Settings, tracks: Sequence[Track]) -> N
 
 def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:
     """Move all albums and tracks of `source` to `target`, merging albums by normalized title and
-    deleting the source artist. Returns the ids of all moved tracks; does not commit."""
+    deleting the source artist. Returns the ids of all its tracks; does not commit."""
     if source.id == target.id:
         return []
     source_albums = list(db.scalars(select(Album).where(Album.artist_id == source.id)))
@@ -233,11 +252,12 @@ def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:
             album.artist_id = target.id
             album.artist = target
     db.flush()
-    tracks = list(db.scalars(select(Track).where(Track.artist_id == source.id)))
+    tracks = list(db.scalars(select(Track).where(by_artist([source.id]))))
     moved_ids = [track.id for track in tracks]
     for track in tracks:
-        track.artist_id = target.id
-        track.artist = target
+        if track.artist_id == source.id:
+            track.artist_id = target.id
+            track.artist = target
     db.execute(
         insert(ArtistFavorite)
         .prefix_with("OR IGNORE")
@@ -249,6 +269,27 @@ def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:
         )
     )
     db.flush()
+    db.execute(
+        update(TrackGuest)
+        .prefix_with("OR IGNORE")
+        .where(TrackGuest.artist_id == source.id)
+        .values(artist_id=target.id)
+        .execution_options(synchronize_session=False)
+    )
+    # What is left names an artist twice: both as guests, or one of them as the artist of the track.
+    own = select(Track.id).where(Track.artist_id == target.id)
+    db.execute(
+        delete(TrackGuest)
+        .where(
+            or_(
+                TrackGuest.artist_id == source.id,
+                (TrackGuest.artist_id == target.id) & TrackGuest.track_id.in_(own),
+            )
+        )
+        .execution_options(synchronize_session=False)
+    )
+    for track in tracks:
+        db.expire(track, ["guests"])
     db.delete(source)
     db.flush()
     reindex_tracks(db, moved_ids)
@@ -298,6 +339,11 @@ def search_track_ids_fuzzy(
     if not query.enabled or limit <= 0:
         return []
     skipped = set(exclude)
+    guests: dict[int, list[str]] = {}
+    for track_id, name in db.execute(
+        select(TrackGuest.track_id, Artist.name).join(Artist, Artist.id == TrackGuest.artist_id)
+    ):
+        guests.setdefault(track_id, []).append(name)
     rows = db.execute(
         select(Track.id, Track.title, Artist.name, Album.title)
         .join(Artist, Artist.id == Track.artist_id)
@@ -309,7 +355,7 @@ def search_track_ids_fuzzy(
     for track_id, title, artist, album in rows:
         if track_id in skipped:
             continue
-        score = query.score(title, artist, album)
+        score = query.score(title, " ".join((artist, *guests.get(track_id, ()))), album)
         if score is not None:
             scored.append((score, track_id))
     return closest(scored, limit)

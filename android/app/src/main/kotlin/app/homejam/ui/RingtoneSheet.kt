@@ -114,7 +114,7 @@ fun RingtoneSheet(track: Track, onClose: () -> Unit) {
             Arrangement.spacedBy(14.dp),
         ) {
             Heading(text(R.string.ringtone_title))
-            Label("${track.title} · ${track.artist.name}", style = Type.second, role = Role.MUTED, lines = 1)
+            Label("${track.title} · ${track.artistNames}", style = Type.second, role = Role.MUTED, lines = 1)
             val file = song
             if (file == null) {
                 if (error == null) {

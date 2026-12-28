@@ -1,7 +1,7 @@
 /** Player of wide windows: floats above the content. The cover opens the full-screen player. */
 import { useEffect, useRef } from "react";
 import { ListMusic, Volume2, VolumeX } from "lucide-react";
-import { Link } from "react-router";
+import { TrackArtists } from "../artists/ArtistLink";
 import { defineMessages, useT } from "../i18n";
 import { Cover } from "../tracks/Cover";
 import { coverId } from "../tracks/coverId";
@@ -51,12 +51,9 @@ export function PlayerBar() {
             </button>
             <div className="min-w-0">
               <div className="truncate font-semibold">{track.title}</div>
-              <Link
-                to={`/artists/${track.artist.id}`}
-                className="block truncate text-sm text-text-muted hover:underline"
-              >
-                {track.artist.name}
-              </Link>
+              <div className="truncate text-sm text-text-muted">
+                <TrackArtists track={track} />
+              </div>
               <WaitingHint />
             </div>
           </>

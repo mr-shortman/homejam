@@ -82,6 +82,18 @@ describe("EditTrackDialog", () => {
     ]);
   });
 
+  it("changes the other artists of a song", async () => {
+    const guests = [{ id: 2, name: "Bert" }, { id: 3, name: "Cleo" }];
+    renderWithProviders(<EditTrackDialog open onClose={() => undefined} track={{ ...track, guests }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove Bert" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add an artist" }));
+    // An empty field counts as nothing.
+    fireEvent.click(screen.getByRole("button", { name: "Add an artist" }));
+    fireEvent.change(screen.getAllByLabelText("Another artist")[1]!, { target: { value: "Tyler, The Creator" } });
+    save();
+    await waitFor(() => expect(calls).toEqual([{ path: "details", body: { guests: ["Cleo", "Tyler, The Creator"] } }]));
+  });
+
   it("drops the times of a cut when the audio they belong to is replaced", async () => {
     const onClose = vi.fn();
     renderWithProviders(<EditTrackDialog open onClose={onClose} track={track} />);

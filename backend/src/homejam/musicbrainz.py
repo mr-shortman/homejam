@@ -37,6 +37,8 @@ class Recording(BaseModel):
 class DiscTrack(BaseModel):
     title: str
     artist: str
+    # The artists one by one, whom `artist` joins to a text like `A feat. B`.
+    artists: list[str]
     recording_id: UUID
 
 
@@ -77,11 +79,20 @@ def _load_picture(url: str) -> bytes:
     return data
 
 
+def _name(credit: dict[str, Any]) -> str:
+    name: str = credit.get("name") or credit.get("artist", {}).get("name", "")
+    return name
+
+
 def _credit(row: dict[str, Any]) -> str:
-    return "".join(
-        (credit.get("name") or credit.get("artist", {}).get("name", "")) + credit.get("joinphrase", "")
-        for credit in row.get("artist-credit", [])
-    )
+    return "".join(_name(credit) + credit.get("joinphrase", "") for credit in row.get("artist-credit", []))
+
+
+def _credited(*rows: dict[str, Any]) -> dict[str, Any]:
+    """The artists of the first of these that names any."""
+    row = next((row for row in rows if _credit(row)), {})
+    names = [_name(credit) for credit in row.get("artist-credit", [])]
+    return {"artist": _credit(row), "artists": [name for name in names if name]}
 
 
 def _term(value: str) -> str:
@@ -185,7 +196,7 @@ class MusicBrainz:
                             tracks=[
                                 DiscTrack(
                                     title=t.get("title") or t["recording"]["title"],
-                                    artist=_credit(t) or _credit(t["recording"]) or _credit(release),
+                                    **_credited(t, t["recording"], release),
                                     recording_id=t["recording"]["id"],
                                 )
                                 for t in tracks

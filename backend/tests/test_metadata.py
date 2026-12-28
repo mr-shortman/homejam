@@ -26,7 +26,7 @@ from homejam.metadata import TrackMetadata, clean_channel, clean_title, extract_
                 "album": "A Night at the Opera",
                 "release_year": 1975,
             },
-            TrackMetadata("Bohemian Rhapsody (Remastered 2011)", "Queen", "A Night at the Opera", 1975),
+            TrackMetadata("Bohemian Rhapsody (Remastered 2011)", "Queen", "A Night at the Opera", 1975, ()),
         ),
         (
             {"title": "Some Song", "channel": "Some Artist - Topic"},

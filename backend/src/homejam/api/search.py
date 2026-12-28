@@ -27,7 +27,7 @@ from homejam.schemas import (
 from homejam.security import current_user
 from homejam.sound import SoundHub, has_text_half
 from homejam.text_encoder import TextEncoder
-from homejam.visibility import in_library
+from homejam.visibility import artist_track_counts, in_library
 from homejam.youtube_url import UrlError, parse_youtube_url
 
 router = APIRouter(prefix="/api/search", tags=["search"])
@@ -89,12 +89,7 @@ def _search_tracks(db: Session, query: str, limit: int, user: User) -> list[Trac
 
 
 def _search_artists(db: Session, query: str, normalized: str, limit: int, user: User) -> list[ArtistOut]:
-    counts = (
-        select(Track.artist_id, func.count(Track.id).label("track_count"))
-        .where(in_library(user.id))
-        .group_by(Track.artist_id)
-        .subquery()
-    )
+    counts = artist_track_counts(user.id)
     statement = (
         select(Artist)
         .join(counts, Artist.id == counts.c.artist_id)

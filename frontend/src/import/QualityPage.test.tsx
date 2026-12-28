@@ -52,7 +52,7 @@ it("distinguishes an unknown original from its AAC copy and links only after a c
 
 it("asks before keeping an automatic private copy of a shared song and submits both versions", async () => {
   const proposed = {
-    id: 3, file_name: "test.flac", title: "Test", artist: "Group", duration_s: 200,
+    id: 3, file_name: "test.flac", title: "Test", artist: "Group", guests: [], duration_s: 200,
     source_audio: original, source_id: "second", auto_private: true,
     existing_track: { ...track, artist: "Group", private: false, source_audio: {
       ...original, codec: "mp3", flac: false, lossless: false, bit_depth: null, bitrate_kbps: 128,

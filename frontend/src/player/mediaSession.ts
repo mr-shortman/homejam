@@ -4,6 +4,7 @@ import { isIos } from "../lib/platform";
 import { storedCover } from "../offline/files";
 import { currentTrack, makesSound, usePlayer } from "./store";
 import { coverId } from "../tracks/coverId";
+import { artistNames } from "../tracks/artists";
 
 function getMediaSession(): MediaSession | null {
   if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return null;
@@ -75,7 +76,7 @@ export function useMediaSession(ios: boolean = isIos()): void {
     const show = (artwork: MediaImage[]) => {
       session.metadata = new MediaMetadata({
         title: track.title,
-        artist: track.artist.name,
+        artist: artistNames(track),
         album: track.album?.title ?? "",
         artwork,
       });
@@ -103,7 +104,7 @@ export function useMediaSession(ios: boolean = isIos()): void {
       current = false;
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
     };
-  }, [track?.id, track?.title, track?.artist.name, track?.album?.title, cover, offlineMode]);
+  }, [track?.id, track?.title, track && artistNames(track), track?.album?.title, cover, offlineMode]);
 
   useEffect(() => {
     const session = getMediaSession();

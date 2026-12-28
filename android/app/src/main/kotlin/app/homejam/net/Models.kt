@@ -81,6 +81,8 @@ data class Track(
     val title: String,
     val artist: ArtistRef,
     val album: AlbumRef? = null,
+    /** The other artists; missing in what a device stored before 2026-12-28 and in older servers. */
+    val guests: List<ArtistRef> = emptyList(),
     val year: Int? = null,
     val durationS: Int? = null,
     val status: String = "ready",
@@ -107,6 +109,8 @@ data class Track(
     val isrc: String? = null,
 ) {
     val isReady: Boolean get() = status == "ready"
+    val artists: List<ArtistRef> get() = listOf(artist) + guests
+    val artistNames: String get() = artists.joinToString(", ", transform = ArtistRef::name)
 
     /** The id of the picture it shows ([MediaPath.cover]). */
     val cover: String? get() = coverId ?: youtubeId.takeIf { hasCover }
@@ -349,7 +353,7 @@ data class Radio(
     /** All songs of its page. The first one can come from another radio, and can be kept as well then. */
     val songs: List<RadioEntry>
         get() {
-            val first = seed?.let { RadioEntry(it.youtubeId, it.title, listOf(it.artist.name), state = "ready", new = it.temporary, track = it) }
+            val first = seed?.let { RadioEntry(it.youtubeId, it.title, it.artists.map(ArtistRef::name), state = "ready", new = it.temporary, track = it) }
             return (listOfNotNull(first) + entries).distinctBy(RadioEntry::youtubeId)
         }
 

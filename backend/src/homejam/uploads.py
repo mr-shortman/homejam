@@ -47,6 +47,7 @@ _ARTIST_SEPARATOR = re.compile(r"\s*[,;&/]\s*|\s+(?:x|and|und|vs\.?)\s+", re.IGN
 class FileMetadata:
     title: str
     artist: str
+    guests: list[str]
     album: str | None
     album_artist: str | None  # only when it is not `artist`
     track_number: int | None
@@ -61,9 +62,13 @@ def _clean(value: str | None) -> str | None:
     return " ".join(text.split())[:MAX_NAME_LENGTH].strip() or None
 
 
-def _first_name(value: str | None) -> str | None:
+def _names(value: str | None) -> list[str]:
     """Several artists in one tag are joined with `;` by ffmpeg."""
-    return _clean(value.split(";")[0]) if value is not None else None
+    return [name for part in (value or "").split(";") if (name := _clean(part))]
+
+
+def _first_name(value: str | None) -> str | None:
+    return next(iter(_names(value)), None)
 
 
 def _leading_int(value: str | None) -> int | None:
@@ -83,7 +88,9 @@ def read_metadata(tags: Mapping[str, str], file_name: str) -> FileMetadata:
     artist_of_name = left.strip() if separator and right.strip() else None
 
     title = _clean(tag("title"))
-    artist = _first_name(tag("artist"))
+    # Picard lists the artists one by one in `ARTISTS`; `ARTIST` is then a text like `A & B`.
+    artists = _names(tag("artists")) or _names(tag("artist"))
+    artist = artists[0] if artists else None
     if title is None:
         title = right.strip() if artist_of_name is not None else name
     if artist is None:
@@ -101,6 +108,7 @@ def read_metadata(tags: Mapping[str, str], file_name: str) -> FileMetadata:
     return FileMetadata(
         title=title,
         artist=artist,
+        guests=artists[1:],
         album=_clean(tag("album")),
         album_artist=album_artist if album_artist != artist else None,
         track_number=number,
@@ -226,6 +234,7 @@ def add_upload(
         file_size=size,
         title=metadata.title,
         artist=metadata.artist,
+        guests=metadata.guests,
         album=metadata.album,
         album_artist=metadata.album_artist,
         track_number=metadata.track_number,
@@ -430,7 +439,7 @@ def _new_track(db: Session, user: User, upload: Upload, private: bool) -> Track:
         private_to=user.id if private else None,
     )
     db.add(track)
-    db.flush()
+    catalog.set_guests(db, track, upload.guests)
     return track
 
 

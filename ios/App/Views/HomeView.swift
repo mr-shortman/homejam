@@ -162,7 +162,7 @@ struct HomeView: View {
 
     private func song(_ track: Track, at index: Int, of tracks: [Track]) -> some View {
         Button { play(tracks, at: index) } label: {
-            Tile(title: track.title, second: track.artist.name, isPrivate: track.isPrivate) { Cover(track, large: true, radius: 16) }
+            Tile(title: track.title, second: track.artistNames, isPrivate: track.isPrivate) { Cover(track, large: true, radius: 16) }
         }
         .disabled(!track.isReady)
     }

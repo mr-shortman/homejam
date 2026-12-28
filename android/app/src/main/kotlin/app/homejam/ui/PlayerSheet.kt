@@ -374,7 +374,7 @@ private fun MiniPlayer(swipe: TrackSwipe, modifier: Modifier, onOpen: () -> Unit
 private fun MiniText(track: Track, modifier: Modifier, current: Boolean = false) =
     Column(modifier.fillMaxSize().padding(horizontal = 12.dp), Arrangement.Center) {
         Label(track.title, style = Type.title.copy(fontSize = Type.second.fontSize * 1.07f), lines = 1)
-        if (current) PlaceLine(track.artist.name, Type.small) else Label(track.artist.name, style = Type.small, role = Role.MUTED, lines = 1)
+        if (current) PlaceLine(track.artistNames, Type.small) else Label(track.artistNames, style = Type.small, role = Role.MUTED, lines = 1)
     }
 
 /** The device that plays, when it is another one, or that the music waits for the network. */
@@ -495,10 +495,7 @@ private fun Title(track: Track) {
         AnimatedContent(track, Modifier.weight(1f), { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, contentKey = Track::id, label = "title") {
             Column {
                 RunningHeading(it.title, Type.large)
-                Label(
-                    it.artist.name, Modifier.clip(Shapes.small).tap { ui.open(Route.Artist(it.artist.id)) }.padding(vertical = 4.dp),
-                    role = Role.MUTED, lines = 1,
-                )
+                TrackArtists(it, Type.body, Role.MUTED)
                 if (suggested) Label(text(R.string.suggestion), style = Type.small, role = Role.ACCENT, lines = 1)
             }
         }

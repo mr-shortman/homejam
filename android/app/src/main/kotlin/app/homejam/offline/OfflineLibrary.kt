@@ -5,6 +5,7 @@ import app.homejam.net.AlbumDetail
 import app.homejam.net.ApiJson
 import app.homejam.net.Artist
 import app.homejam.net.ArtistDetail
+import app.homejam.net.ArtistRef
 import app.homejam.net.HomeData
 import app.homejam.net.Page
 import app.homejam.net.Playlist
@@ -46,13 +47,13 @@ class OfflineLibrary(plan: OfflinePlan, private val stored: Set<String>) {
         }
 
     private val artists: List<Artist>
-        get() = tracks.groupBy { it.artist.id }.map { (id, tracks) -> Artist(id, tracks.first().artist.name, tracks.size) }
+        get() = tracks.flatMap(Track::artists).groupBy(ArtistRef::id).map { (id, same) -> Artist(id, same.first().name, same.size) }
             .sortedWith { a, b -> collator.compare(a.name, b.name) }
 
     private fun artist(id: Long): ArtistDetail? {
-        val own = tracks.filter { it.artist.id == id }
+        val own = tracks.filter { track -> track.artists.any { it.id == id } }
         val albums = albums.filter { it.artist.id == id }
-        val name = own.firstOrNull()?.artist?.name ?: albums.firstOrNull()?.artist?.name ?: return null
+        val name = own.firstOrNull()?.artists?.find { it.id == id }?.name ?: albums.firstOrNull()?.artist?.name ?: return null
         return ArtistDetail(id, name, own.size, albums.map(AlbumDetail::album), emptyList(), own)
     }
 
@@ -73,7 +74,7 @@ class OfflineLibrary(plan: OfflinePlan, private val stored: Set<String>) {
         fun matches(vararg fields: String?) =
             words.isNotEmpty() && words.all { word -> fields.any { it != null && word in folded(it) } }
         return SearchResult(
-            tracks.filter { matches(it.title, it.artist.name, it.album?.title) }.take(20),
+            tracks.filter { matches(it.title, it.artistNames, it.album?.title) }.take(20),
             artists.filter { matches(it.name) },
             albums.map(AlbumDetail::album).filter { matches(it.title) },
             playlists.filter { matches(it.name) },
@@ -85,7 +86,7 @@ class OfflineLibrary(plan: OfflinePlan, private val stored: Set<String>) {
         val here = tracks.map(Track::id).toSet()
         val lists = playlists.map(Playlist::id).toSet()
         val albums = albums.map(AlbumDetail::id).toSet()
-        val artists = tracks.map { it.artist.id }.toSet()
+        val artists = tracks.flatMap(Track::artists).map(ArtistRef::id).toSet()
         fun only(tracks: List<Track>?) = tracks.orEmpty().filter { it.id in here }
         return HomeData(
             recent = last?.recent.orEmpty().filter {

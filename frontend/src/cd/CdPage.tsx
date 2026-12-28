@@ -152,6 +152,14 @@ interface SongFields {
   artist: string;
 }
 
+/** Only MusicBrainz knows them one by one: not when the user wrote something else, or for a name with a `;`. */
+function artistsOnDisc(release: DiscRelease | null, index: number, artist: string): string {
+  const track = release?.tracks[index];
+  // Servers from before 2026-12-28 do not send `artists`.
+  const artists = track?.artist === artist ? (track.artists ?? []) : [];
+  return artists.some((name) => name.includes(";")) ? "" : artists.join(";");
+}
+
 /** Starts anew with every disc and edition. */
 function DiscForm({ disc, seconds, release }: { disc: string; seconds: number[]; release: DiscRelease | null }) {
   const t = useT(messages);
@@ -218,6 +226,7 @@ function DiscForm({ disc, seconds, release }: { disc: string; seconds: number[];
               tags: {
                 title: song.title,
                 artist: song.artist,
+                artists: artistsOnDisc(release, index, song.artist),
                 album: album.trim(),
                 albumArtist: albumArtist.trim(),
                 date: year.trim(),

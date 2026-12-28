@@ -6,7 +6,13 @@ from dataclasses import dataclass, replace
 
 from sqlalchemy.orm import Session
 
-from homejam.catalog import get_or_create_album, get_or_create_artist, normalize_name, reindex_tracks
+from homejam.catalog import (
+    get_or_create_album,
+    get_or_create_artist,
+    normalize_name,
+    reindex_tracks,
+    set_guests,
+)
 from homejam.errors import AppError
 from homejam.importer import refresh_job
 from homejam.metadata import title_with_guests
@@ -122,7 +128,7 @@ def import_artist(
 
 
 def _new_track(db: Session, user: User, entry: PlannedTrack, youtube_id: str, private: bool) -> Track:
-    """The album belongs to the album's artist, the track to its own first artist (compilations, guests)."""
+    """The album belongs to the album's artist, the track to its own artists (compilations, guests)."""
     release, source = entry.release, entry.track
     names = source.artists or release.artists or (UNKNOWN_ARTIST,)
     album_artist = get_or_create_artist(db, (release.artists or names)[0])
@@ -143,7 +149,7 @@ def _new_track(db: Session, user: User, entry: PlannedTrack, youtube_id: str, pr
         private_to=user.id if private else None,
     )
     db.add(track)
-    db.flush()
+    set_guests(db, track, names)
     return track
 
 

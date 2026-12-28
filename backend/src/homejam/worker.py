@@ -29,6 +29,7 @@ from homejam.catalog import (
     get_or_create_artist,
     own_files,
     reindex_tracks,
+    set_guests,
 )
 from homejam.config import Settings
 from homejam.cover_color import set_cover_color
@@ -620,6 +621,10 @@ class Worker:
         )
         track.year = metadata.year
         track.needs_metadata = False
+        # What the source did not say may be known from the list that the song came from.
+        guests = metadata.guests if metadata.guests is not None else [artist.name for artist in track.guests]
+        set_guests(db, track, guests)
+        track.needs_guests = metadata.guests is None and not guests
         delete_orphans(db)
         reindex_tracks(db, [track.id])
 

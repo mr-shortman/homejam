@@ -148,7 +148,7 @@ private fun SongTile(track: Track, tracks: List<Track>, index: Int) {
     val account = LocalAccount.current
     val ui = LocalUi.current
     Tile(
-        track.title, track.artist.name, Modifier.width(TILE_WIDTH).alpha(if (track.isReady) 1f else 0.45f),
+        track.title, track.artistNames, Modifier.width(TILE_WIDTH).alpha(if (track.isReady) 1f else 0.45f),
         private = track.private,
         onLongClick = { ui.menu = TrackMenu(track) },
         onClick = { if (track.isReady) account.sync.playContext(tracks, index, PlayerContext("tracks")) },

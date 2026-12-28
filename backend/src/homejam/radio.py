@@ -827,13 +827,17 @@ class RadioHub:
             )
         if not ids:
             return []
-        rows = db.scalars(select(Track).where(Track.id.in_(ids)).options(selectinload(Track.artist)))
+        rows = db.scalars(
+            select(Track)
+            .where(Track.id.in_(ids))
+            .options(selectinload(Track.artist), selectinload(Track.guests))
+        )
         tracks = {track.id: track for track in rows}
         return [
             RadioEntry(
                 youtube_id=track.youtube_id,
                 title=track.title,
-                artists=[track.artist.name],
+                artists=[artist.name for artist in (track.artist, *track.guests)],
                 duration_s=track.duration_s,
                 known=True,
                 track_id=track.id,
@@ -1031,7 +1035,7 @@ class RadioHub:
             temporary_until=temporary_until,
         )
         db.add(track)
-        db.flush()
+        catalog.set_guests(db, track, entry.artists)
         return track
 
     def _take_loaded(self, db: Session, radio: RunningRadio) -> bool:

@@ -34,6 +34,7 @@ export type ReadResult = { file: Uint8Array } | { error: ReadError };
 const TAGS = {
   title: "TITLE",
   artist: "ARTIST",
+  artists: "ARTISTS",
   album: "ALBUM",
   albumArtist: "ALBUMARTIST",
   date: "DATE",

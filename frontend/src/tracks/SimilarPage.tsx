@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Play } from "lucide-react";
 import { useParams } from "react-router";
-import { ArtistLink } from "../artists/ArtistLink";
+import { TrackArtists } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -63,7 +63,7 @@ export function SimilarPage() {
             )
           }
         >
-          <ArtistLink artist={track.data.artist} />
+          <TrackArtists track={track.data} />
         </DetailHeader>
       )}
       {error !== null && <p className="text-sm text-danger">{errorMessage(error, locale)}</p>}

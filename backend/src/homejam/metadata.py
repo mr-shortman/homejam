@@ -45,6 +45,8 @@ class TrackMetadata:
     artist: str
     album: str | None
     year: int | None
+    # The other artists when the source lists them one by one; None when it does not say it.
+    guests: tuple[str, ...] | None = None
 
 
 def _collapse(value: str) -> str:
@@ -85,7 +87,7 @@ def split_guests(name: str) -> tuple[str, str | None]:
 
 
 def title_with_guests(title: str, artist: str) -> str:
-    """The title of a song by `artist`, with the guests: the library keeps only the main artist."""
+    """The title of a song by `artist`, with the guests that are only a part of that name."""
     guests = split_guests(artist)[1]
     if guests is None or set(normalize_name(guests).split()) <= set(normalize_name(title).split()):
         return title
@@ -167,6 +169,13 @@ def _extract_year(info: Mapping[str, Any]) -> int | None:
     return None
 
 
+def _extract_guests(info: Mapping[str, Any]) -> tuple[str, ...] | None:
+    artists = info.get("artists")
+    if not isinstance(artists, (list, tuple)) or not artists:
+        return None
+    return tuple(name for artist in artists[1:] if isinstance(artist, str) and (name := _collapse(artist)))
+
+
 def extract_metadata(info: Mapping[str, Any]) -> TrackMetadata:
     artist = _extract_artist(info)
     return TrackMetadata(
@@ -174,4 +183,5 @@ def extract_metadata(info: Mapping[str, Any]) -> TrackMetadata:
         artist=split_guests(artist)[0],
         album=_extract_album(info),
         year=_extract_year(info),
+        guests=_extract_guests(info),
     )

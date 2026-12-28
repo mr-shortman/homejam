@@ -50,7 +50,8 @@ def test_editions_of_a_disc(app: FastAPI, admin_client: TestClient, monkeypatch:
     found = admin_client.get(f"/api/cds/{DISC}?tracks=1").json()
     assert [entry["title"] for entry in found] == ["First", "Reissue", "Plain"]
     assert found[0]["artist"] == "Group" and found[0]["disc"] == 2 and found[0]["country"] is None
-    assert found[0]["tracks"] == [{"title": "Song 0", "artist": "Group & Guest", "recording_id": MBID}]
+    song = {"title": "Song 0", "artist": "Group & Guest", "artists": ["Group", "Guest"], "recording_id": MBID}
+    assert found[0]["tracks"] == [song]
     url = urlsplit(fetch.call_args.args[1])
     assert url.path == f"/ws/2/discid/{DISC}"
     # With "discids" MusicBrainz refuses the request, the discs are there anyway.

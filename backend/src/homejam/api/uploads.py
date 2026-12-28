@@ -65,6 +65,7 @@ class UploadOut(ApiModel):
     file_size: int
     title: str
     artist: str
+    guests: list[str]
     album: str | None
     year: int | None
     duration_s: int

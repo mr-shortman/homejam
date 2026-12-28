@@ -25,6 +25,7 @@ import { KeepSuggestionButton, SuggestionMark } from "./suggestions";
 import { swipeDirection } from "./swipe";
 import { TrackStrip, useTrackSwipe } from "./TrackSwipe";
 import { WaitingHint } from "./WaitingHint";
+import { TrackArtists } from "../artists/ArtistLink";
 
 const SWIPE_THRESHOLD = 80;
 
@@ -220,17 +221,16 @@ function OpenPlayer({ track, onClose }: { track: Track; onClose: () => void }) {
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1">
                 <h2 className="line-clamp-2 text-2xl leading-tight wrap-anywhere md:text-4xl">{track.title}</h2>
-                <Link
-                  to={`/artists/${track.artist.id}`}
-                  onClick={() => {
-                    // Closes by itself on a new page, but the artist page may already be the one below.
-                    openedOn.current = `/artists/${track.artist.id}`;
-                    onClose();
-                  }}
-                  className="mt-1 block truncate text-lg text-text/75 hover:underline"
-                >
-                  {track.artist.name}
-                </Link>
+                <div className="mt-1 truncate text-lg text-text/75">
+                  <TrackArtists
+                    track={track}
+                    onClick={(_, artist) => {
+                      // Closes by itself on a new page, but the artist page may already be the one below.
+                      openedOn.current = `/artists/${artist.id}`;
+                      onClose();
+                    }}
+                  />
+                </div>
                 {isSuggestion && (
                   <div className="mt-1 text-sm">
                     <SuggestionMark />

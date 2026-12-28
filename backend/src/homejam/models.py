@@ -222,7 +222,14 @@ class Track(Base):
     # the user keeps it (`temporary.py`).
     temporary_until: Mapped[datetime | None] = mapped_column(DateTime)
 
+    # Nobody asked the source yet whether the song has more artists (`guests.py`).
+    needs_guests: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+
     artist: Mapped[Artist] = relationship()
+    # The other artists of the song, in the order of the source; `catalog.set_guests` changes them.
+    guests: Mapped[list[Artist]] = relationship(
+        secondary="track_guests", order_by="TrackGuest.position", viewonly=True
+    )
     album: Mapped[Album | None] = relationship()
     added_by_user: Mapped[User | None] = relationship(foreign_keys=added_by)
 
@@ -230,6 +237,21 @@ class Track(Base):
     def lacks_original(self) -> bool:
         """An uncut upload from before originals were kept."""
         return self.uploaded and self.file_path is not None and self.source_audio is None
+
+    @property
+    def artist_names(self) -> str:
+        return ", ".join(artist.name for artist in (self.artist, *self.guests))
+
+
+class TrackGuest(Base):
+    """An artist of a track besides `Track.artist`, who is never one of them."""
+
+    __tablename__ = "track_guests"
+    __table_args__ = (Index("ix_track_guests_artist_id", "artist_id"),)
+
+    track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), primary_key=True)
+    artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
 
 
 class Playlist(Base):
@@ -479,6 +501,7 @@ class Upload(Base):
     file_size: Mapped[int] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(String)
     artist: Mapped[str] = mapped_column(String)
+    guests: Mapped[list[str]] = mapped_column(JSON, default=list, server_default=text("'[]'"))
     album: Mapped[str | None] = mapped_column(String)
     album_artist: Mapped[str | None] = mapped_column(String)
     track_number: Mapped[int | None] = mapped_column(Integer)

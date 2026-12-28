@@ -20,7 +20,7 @@ import {
   Users,
 } from "lucide-react";
 import { useNavigate } from "react-router";
-import { ArtistLink } from "../artists/ArtistLink";
+import { TrackArtists } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { queueTrack } from "../player/queueToast";
@@ -294,7 +294,7 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
       <div className="min-w-0">
         <div className="truncate font-semibold">{track.title}</div>
         <div className="truncate text-sm text-text-muted">
-          <ArtistLink artist={track.artist} />
+          <TrackArtists track={track} />
         </div>
       </div>
     </div>

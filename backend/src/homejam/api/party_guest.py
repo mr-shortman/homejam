@@ -102,14 +102,14 @@ def _tracks(db: Session, track_ids: set[int]) -> dict[int, GuestTrackOut]:
     statement = (
         select(Track)
         .where(Track.id.in_(track_ids), Track.private_to.is_(None))
-        .options(selectinload(Track.artist))
+        .options(selectinload(Track.artist), selectinload(Track.guests))
     )
     return {
         track.id: GuestTrackOut(
             id=track.id,
             youtube_id=track.youtube_id,
             title=track.title,
-            artist=track.artist.name,
+            artist=track.artist_names,
             cover_id=track.cover_id,
             duration_s=track.duration_s,
         )

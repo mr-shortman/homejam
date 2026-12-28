@@ -74,7 +74,7 @@ private fun RadioView(radio: Radio) {
         item("head") {
             ListHead(
                 radio.title, null, kind = text(R.string.radio), note = text(R.string.radio_note),
-                second = { if (seed != null) ArtistLink(seed.artist) else Label(radio.artist, style = Type.second) },
+                second = { if (seed != null) TrackArtists(seed) else Label(radio.artist, style = Type.second) },
                 picture = {
                     if (seed != null) {
                         Cover(seed, it, large = true, shape = Shapes.card)

@@ -97,7 +97,7 @@ fun TrackRow(
                     if (track.private && !account.isBorrowed(track)) PrivateMark()
                     mark?.invoke()
                     val second = when {
-                        track.isReady -> track.artist.name
+                        track.isReady -> track.artistNames
                         track.status == "failed" -> text(R.string.track_failed)
                         else -> text(R.string.track_loading)
                     }

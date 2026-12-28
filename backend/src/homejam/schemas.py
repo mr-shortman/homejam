@@ -8,8 +8,8 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PlainSerializer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from homejam.models import Album, AlbumFavorite, Artist, ArtistFavorite, Like, Track, User
-from homejam.visibility import in_library
+from homejam.models import Album, AlbumFavorite, Artist, ArtistFavorite, Like, Track, TrackGuest, User
+from homejam.visibility import artist_track_counts, in_library
 
 
 def utc_zulu(value: datetime) -> str:
@@ -111,6 +111,8 @@ class TrackOut(ApiModel):
     cut: TrackCutOut | None
     title: str
     artist: ArtistRefOut
+    # The other artists of the song. Apps from before 2026-12-28 only know `artist`.
+    guests: list[ArtistRefOut]
     album: AlbumRefOut | None
     year: int | None
     duration_s: int | None
@@ -131,24 +133,27 @@ class TrackOut(ApiModel):
 
 
 def track_outs(db: Session, tracks: Sequence[Track], user: User) -> list[TrackOut]:
-    """Track outputs with `user`'s like flags; every like is loaded with one query (no N+1 in lists)."""
+    """Track outputs with `user`'s like flags; likes and guests are loaded with one query each (no N+1 in
+    lists)."""
     track_ids = [track.id for track in tracks]
-    liked_ids: set[int] = set()
-    if track_ids:
-        liked_ids = set(
-            db.scalars(select(Like.track_id).where(Like.user_id == user.id, Like.track_id.in_(track_ids)))
-        )
-    return [_track_out(track, user, liked_ids) for track in tracks]
+    if not track_ids:
+        return []
+    liked_ids = set(
+        db.scalars(select(Like.track_id).where(Like.user_id == user.id, Like.track_id.in_(track_ids)))
+    )
+    guests: dict[int, list[ArtistRefOut]] = {}
+    for track_id, artist_id, name in db.execute(
+        select(TrackGuest.track_id, Artist.id, Artist.name)
+        .join(Artist, Artist.id == TrackGuest.artist_id)
+        .where(TrackGuest.track_id.in_(track_ids))
+        .order_by(TrackGuest.track_id, TrackGuest.position)
+    ):
+        guests.setdefault(track_id, []).append(ArtistRefOut(id=artist_id, name=name))
+    return [_track_out(track, user, liked_ids, guests.get(track.id, [])) for track in tracks]
 
 
 def track_out(db: Session, track: Track, user: User) -> TrackOut:
-    liked_ids = {
-        track_id
-        for track_id in db.scalars(
-            select(Like.track_id).where(Like.user_id == user.id, Like.track_id == track.id)
-        )
-    }
-    return _track_out(track, user, liked_ids)
+    return track_outs(db, [track], user)[0]
 
 
 def _cover_color_out(track: Track) -> CoverColorOut | None:
@@ -163,7 +168,7 @@ def _cut_out(track: Track) -> TrackCutOut | None:
     return TrackCutOut(source_id=track.source_id, start_ms=track.cut_start_ms or 0, end_ms=track.cut_end_ms)
 
 
-def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
+def _track_out(track: Track, user: User, liked_ids: set[int], guests: list[ArtistRefOut]) -> TrackOut:
     added_by = track.added_by_user
     album = track.album
     return TrackOut(
@@ -181,6 +186,7 @@ def _track_out(track: Track, user: User, liked_ids: set[int]) -> TrackOut:
         cut=_cut_out(track),
         title=track.title,
         artist=ArtistRefOut.model_validate(track.artist),
+        guests=guests,
         album=AlbumRefOut.model_validate(album) if album is not None else None,
         year=track.year,
         duration_s=track.duration_s,
@@ -234,12 +240,9 @@ def artist_outs(db: Session, artists: Sequence[Artist], user: User) -> list[Arti
     ids = [artist.id for artist in artists]
     if not ids:
         return []
+    found = artist_track_counts(user.id)
     counts = dict(
-        db.execute(
-            select(Track.artist_id, func.count(Track.id))
-            .where(Track.artist_id.in_(ids), in_library(user.id))
-            .group_by(Track.artist_id)
-        ).all()
+        db.execute(select(found.c.artist_id, found.c.track_count).where(found.c.artist_id.in_(ids))).all()
     )
     favorites = set(
         db.scalars(

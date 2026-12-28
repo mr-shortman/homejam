@@ -3,6 +3,7 @@ package app.homejam.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
@@ -17,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import app.homejam.Account
 import app.homejam.R
@@ -34,6 +36,18 @@ fun LazyListScope.tracks(account: Account, tracks: List<Track>, context: PlayerC
     itemsIndexed(tracks, { index, track -> "$index-${track.id}" }) { index, track ->
         TrackRow(track, number = if (numbered) index + 1 else null) { account.sync.playContext(tracks, index, context) }
     }
+
+/** All artists of a song in one line, each one opens its page. */
+@Composable
+fun TrackArtists(track: Track, style: TextStyle = Type.second, role: Role = Role.TEXT) {
+    val ui = LocalUi.current
+    Row(Modifier, Arrangement.spacedBy(4.dp)) {
+        track.artists.forEachIndexed { index, artist ->
+            val text = if (index < track.guests.size) "${artist.name}," else artist.name
+            Label(text, Modifier.clip(Shapes.small).tap { ui.open(Route.Artist(artist.id)) }.padding(vertical = 4.dp), style, role, lines = 1)
+        }
+    }
+}
 
 @Composable
 fun ArtistLink(artist: ArtistRef, year: Int? = null) {
@@ -161,7 +175,7 @@ fun SimilarPage(id: Long) = Loaded<SimilarTracks>("/api/tracks/$id/similar", "li
         if (track != null) {
             item("head") {
                 ListHead(
-                    track.title, similar.items, kind = text(R.string.similar_to), second = { ArtistLink(track.artist) },
+                    track.title, similar.items, kind = text(R.string.similar_to), second = { TrackArtists(track) },
                     picture = { Cover(track, it, large = true, shape = Shapes.card) },
                 ) { PlayButtons(similar.items, context) }
             }

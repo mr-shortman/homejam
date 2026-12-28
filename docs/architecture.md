@@ -97,8 +97,15 @@ why. Names, fields and limits are in the code; when this document and the code d
   server can be reached. Stream caches distinguish formats, including when both come from the same source id.
 - **Artists are merged by normalized name, albums by artist and normalized title.** That is why a single named like an album becomes
   `Title (Single)`.
-- **Guests are no part of an artist.** `A feat. B` becomes the artist A and the title `… (feat. B)` (`metadata.split_guests`), whatever the
-  source; `A & B` and `A x B` stay artists of their own, because nobody can tell them from the name of a duo.
+- **A song has one artist and any number of guests** (`track_guests`, decided 2026-12-28). It stands on the pages of all of them, counts for
+  each and is found by every name. The first artist alone (`Track.artist`) decides about the sorting, the album, the shuffle and the
+  suggestions, so a song never stands twice in a list. Older apps only know him.
+- **Guests come only from a source that lists them one by one:** YouTube Music, Spotify, yt-dlp, MusicBrainz and the tags of a file (`ARTISTS`,
+  or `ARTIST` with `;`). A title is never read for them. A text stays a text: `A feat. B` as the name of an artist becomes the artist A and the
+  title `… (feat. B)` (`metadata.split_guests`), `A & B` and `A x B` stay artists of their own, because nobody can tell them from the name of a duo.
+- **Whose source did not say it is asked later** (`Track.needs_guests`, `guests.py`): the songs from before that date and plain videos. First what is
+  here (Spotify imports, original files), then YouTube Music, one song every three seconds. Names of own files are never sent. The answer only
+  counts when it names the artist of the track as well, so nothing overwrites what a user corrected.
 - **Similar artists are only suggested, never merged by themselves** (`artist_duplicates.py`): one typo can also be the difference
   between two real names. "Not the same" counts for everybody, like the artists themselves.
 - **`youtube_id` is the id of the audio, not always of a video:** own files get one made from their SHA-256 in the same form, because
