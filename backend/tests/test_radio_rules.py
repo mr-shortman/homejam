@@ -122,9 +122,12 @@ def test_skipping_moves_songs_like_it_back() -> None:
 
 def test_hearing_moves_songs_like_it_forward() -> None:
     heard = song("old", "Artist 0", result="heard", queued=True, state="ready", sources=["y"])
-    loading = song("on its way", state="loading")
-    order = titles(sort_waiting([heard, loading, *waiting()]))
-    assert order[:3] == ["old", "on its way", "3"]
+    # What is loaded already moves as well, but not what is in the queue.
+    there = song("there", "Artist 0", place=7, sources=["y"], state="ready", track_id=1)
+    next_one = song("next", queued=True, state="ready", track_id=2)
+    order = titles(sort_waiting([heard, next_one, *waiting(), there]))
+    assert order[:3] == ["old", "next", "3"]
+    assert order.index("there") < order.index("4")
 
 
 def test_a_source_that_is_only_skipped_is_disliked() -> None:
@@ -140,34 +143,27 @@ def test_a_source_that_is_only_skipped_is_disliked() -> None:
 
 
 def test_songs_that_are_there_play_while_others_load() -> None:
-    entries = [song("new 1"), song("there", track_id=7, known=True), song("new 2"), song("new 3")]
-    step = plan(entries, 0, None, can_load=True)
-    assert titles(step.append) == ["there"]
-    assert titles(step.load) == ["new 1", "new 2"]
-    assert len(step.append) + len(step.load) == AHEAD
+    loading = [song(f"new {number}", state="loading") for number in range(3)]
+    there = song("there", track_id=7, known=True)
+    assert titles(plan([loading[0], there, *loading[1:]], 0, None)) == ["there"]
+    # At least one always follows.
+    assert titles(plan([*loading, there], 0, None)) == ["there"]
+    # Otherwise those that are loading keep their place.
+    assert plan([*loading, there], 1, None) == []
 
 
-def test_a_song_that_is_there_always_follows() -> None:
-    entries = [*(song(f"new {number}") for number in range(5)), song("there", track_id=7)]
-    step = plan(entries, 0, None, can_load=True)
-    assert titles(step.load) == ["new 0", "new 1", "new 2"]
-    assert titles(step.append) == ["there"]
+def test_only_a_few_songs_stand_in_the_queue() -> None:
+    entries = [
+        song(f"there {number}", f"A {number}", state="ready", track_id=number) for number in range(1, 9)
+    ]
+    assert titles(plan(entries, 0, None)) == ["there 1", "there 2", "there 3"]
+    assert titles(plan(entries, AHEAD - 1, None)) == ["there 1"]
+    assert plan(entries, AHEAD, None) == []
 
 
-def test_nothing_happens_with_enough_songs_ahead() -> None:
-    entries = [song("new"), song("there", track_id=7)]
-    step = plan(entries, AHEAD, None, can_load=True)
-    assert (step.append, step.load) == ([], [])
-    entries.insert(0, song("loading", state="loading"))
-    step = plan(entries, AHEAD - 1, None, can_load=True)
-    assert (step.append, step.load) == ([], [])
-
-
-def test_without_loading_only_songs_that_are_there_are_used() -> None:
-    entries = [song("new"), *(song(f"there {number}", track_id=number) for number in range(5))]
-    step = plan(entries, 1, None, can_load=False)
-    assert titles(step.append) == ["there 0", "there 1"]
-    assert step.load == []
+def test_songs_nobody_loads_hold_nothing_up() -> None:
+    entries = [song("new"), *(song(f"there {n}", f"A {n}", track_id=n) for n in range(1, 5))]
+    assert titles(plan(entries, 1, None)) == ["there 1", "there 2"]
 
 
 def test_a_loaded_song_waits_when_its_artist_plays_before() -> None:
@@ -175,10 +171,10 @@ def test_a_loaded_song_waits_when_its_artist_plays_before() -> None:
         song("same", "Kraftklub", state="ready", track_id=1),
         song("other", "CRO", state="ready", track_id=2),
     ]
-    assert titles(plan(entries, 1, "kraftklub", can_load=True).append) == ["other", "same"]
-    assert titles(plan(entries[:1], 1, "kraftklub", can_load=True).append) == []
+    assert titles(plan(entries, 1, "kraftklub")) == ["other", "same"]
+    assert plan(entries[:1], 1, "kraftklub") == []
     # Better than silence.
-    assert titles(plan(entries[:1], 0, "kraftklub", can_load=True).append) == ["same"]
+    assert titles(plan(entries[:1], 0, "kraftklub")) == ["same"]
 
 
 # --- the queue ------------------------------------------------------------------------------------------
