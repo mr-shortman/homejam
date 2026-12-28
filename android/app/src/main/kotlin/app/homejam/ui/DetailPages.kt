@@ -10,12 +10,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.homejam.Account
 import app.homejam.R
+import app.homejam.Toast
 import app.homejam.net.Album
 import app.homejam.net.AlbumDetail
 import app.homejam.net.ArtistDetail
@@ -65,7 +70,14 @@ fun AlbumPage(id: Long) = Loaded<AlbumDetail>("/api/albums/$id", "library", "lik
     val account = LocalAccount.current
     val ui = LocalUi.current
     val context = PlayerContext("album", id)
-    ListPage(album.title) {
+    var adds by remember { mutableStateOf(false) }
+    if (adds) AddAlbum(album) { adds = false }
+    ListPage(album.title, actions = {
+        IconButton(
+            Icons.ListPlus, text(R.string.album_to_playlist), { adds = true },
+            enabled = account.connectivity.online && album.tracks.isNotEmpty(),
+        )
+    }) {
         item("head") {
             ListHead(album.title, album.tracks, kind = text(R.string.album), second = { ArtistLink(album.artist, album.year) }, picture = {
                 Cover(album.coverYoutubeId, it, large = true, shape = Shapes.card)
@@ -103,7 +115,24 @@ fun ArtistPage(id: Long) = Loaded<ArtistDetail>("/api/artists/$id", "library", "
         item("head") {
             ListHead(artist.name, artist.tracks, kind = text(R.string.artist), picture = {
                 Cover(artist.tracks.firstOrNull { track -> track.cover != null }, it, large = true, shape = Shapes.round)
-            }) { PlayButtons(artist.tracks, context) }
+            }) {
+                PlayButtons(artist.tracks, context)
+                artist.favorite?.let { liked ->
+                    val hint = text(R.string.artist_liked, artist.name)
+                    IconButton(
+                        if (liked) Icons.HeartFilled else Icons.Heart,
+                        text(if (liked) R.string.artist_unlike else R.string.artist_like),
+                        {
+                            account.attempt {
+                                account.api.send(if (liked) "DELETE" else "PUT", "/api/artists/$id/favorite")
+                                account.live.bump("library")
+                                if (!liked) account.toast = Toast(hint)
+                            }
+                        },
+                        ground = Role.RAISED, enabled = account.connectivity.online, role = if (liked) Role.ACCENT else Role.TEXT,
+                    )
+                }
+            }
         }
         albumRow(R.string.albums, artist.albums, false)
         albumRow(R.string.appears_on, artist.appearsOn, true)

@@ -366,10 +366,9 @@ struct AddToPlaylist: View {
         dismiss()
         Task {
             do {
-                var isNew = false
-                for track in tracks {
-                    if try await account.changes.add(track, to: list.id) { isNew = true }
-                }
+                // A single one can also wait for a connection.
+                let isNew = try await tracks.count == 1
+                    ? account.changes.add(tracks[0], to: list.id) : account.changes.add(tracks, to: list.id)
                 account.live.bump(["playlists"])
                 for track in tracks { account.sync.acceptSuggestion(track.id, to: PlayerContext(type: "playlist", id: list.id)) }
                 account.toast = Toast(

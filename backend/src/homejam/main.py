@@ -37,6 +37,7 @@ from homejam.party import measured_ms
 from homejam.player import PlayerHub
 from homejam.radio import RadioHub
 from homejam.ratelimit import ACCOUNT_LIMIT, ACCOUNT_WINDOW_S, RateLimiter
+from homejam.releases import ReleaseWatch
 from homejam.scanner import Scanner
 from homejam.scheduler import Scheduler
 from homejam.setup_code import SetupCode
@@ -126,6 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             radio_task = asyncio.create_task(app.state.radio.run())
         yield
         app.state.transfer_sender.stop()
+        app.state.release_watch.stop()
         if scanner_task is not None:
             scanner_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -215,6 +217,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.musicbrainz = MusicBrainz()
     app.state.scanner = Scanner(settings, app.state.sessionmaker, app.state.events, app.state.worker)
+    app.state.release_watch = ReleaseWatch(
+        app.state.sessionmaker,
+        app.state.events,
+        music=lambda: app.state.ytmusic,
+        wake_worker=lambda: app.state.worker.wake(),
+    )
     app.state.scheduler = Scheduler(app.state)
     app.state.transfer_receiver = TransferReceiver(
         settings, app.state.engine, app.state.sessionmaker, app.state.events, app.state.sound

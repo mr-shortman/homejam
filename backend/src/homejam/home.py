@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, selectinload
 from homejam.models import Album, Artist, Like, PlayHistory, Playlist, PlaylistFollow, Track, User
 from homejam.playlists import PlaylistOut, can_see, playlist_outs
 from homejam.radio import RadioRefOut
+from homejam.releases import NewReleaseOut, new_releases
 from homejam.schemas import AlbumOut, ApiModel, TrackOut, album_outs, track_outs
 from homejam.suggestions import SimilarSongs, suggest
 from homejam.visibility import in_library, visible_to
@@ -62,6 +63,8 @@ class HomeOut(ApiModel):
     recent: list[RecentOut]
     recent_artists: list[RecentArtistOut]
     recently_added: list[TrackOut]
+    # Of the artists the user likes, not in the library yet (`releases.py`).
+    new_releases: list[NewReleaseOut]
     playlists: list[PlaylistOut]
     rediscover: list[TrackOut]
     # Suggestions (`suggestions.py`).
@@ -336,6 +339,7 @@ def home_rows(
         recent=_recent(db, user, plays, radios),
         recent_artists=_recent_artists(db, plays),
         recently_added=track_outs(db, added, user),
+        new_releases=new_releases(db, user, now),
         playlists=playlist_outs(db, _library_playlists(db, user), user),
         rediscover=track_outs(db, _rediscover(db, user, now), user),
         similar=[

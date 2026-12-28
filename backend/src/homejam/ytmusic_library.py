@@ -117,7 +117,7 @@ def fetch_releases(client: YtMusicClient, releases: Sequence[YtmRelease]) -> lis
         return [album for album in pool.map(load, releases) if album is not None]
 
 
-def _present_ids(db: Session, user_id: int, youtube_ids: Iterable[str]) -> set[str]:
+def present_ids(db: Session, user_id: int, youtube_ids: Iterable[str]) -> set[str]:
     ids = sorted(set(youtube_ids))
     present: set[str] = set()
     for start in range(0, len(ids), ID_CHUNK):
@@ -137,7 +137,7 @@ def remember_releases(db: Session, albums: Iterable[YtmAlbum]) -> None:
     for album in albums:
         tracks = [[track.youtube_id, track.title, track.duration_s] for track in album.tracks]
         row = db.get(YtMusicReleaseTracks, album.release.browse_id)
-        if row is not None and row.tracks == tracks and not _is_outdated(row):
+        if row is not None and row.tracks == tracks and not is_outdated(row):
             continue
         values = {"tracks": tracks, "fetched_at": now}
         # Two requests may read the same release at the same time.
@@ -145,7 +145,7 @@ def remember_releases(db: Session, albums: Iterable[YtmAlbum]) -> None:
         db.execute(statement.on_conflict_do_update(index_elements=["browse_id"], set_=values))
 
 
-def _is_outdated(row: YtMusicReleaseTracks) -> bool:
+def is_outdated(row: YtMusicReleaseTracks) -> bool:
     complete = bool(row.tracks) and all(youtube_id is not None for youtube_id, *_ in row.tracks)
     return not complete and row.fetched_at < utcnow() - INCOMPLETE_FOR
 
@@ -159,7 +159,7 @@ def imported_releases(
     ids = [release.browse_id for release in artist.releases]
     rows = db.scalars(select(YtMusicReleaseTracks).where(YtMusicReleaseTracks.browse_id.in_(ids)))
     known = {row.browse_id: row for row in rows}
-    present = _present_ids(
+    present = present_ids(
         db, user_id, (youtube_id for row in known.values() for youtube_id, *_ in row.tracks if youtube_id)
     )
     same_title = Counter((release.kind, title_key(release.title)) for release in artist.releases)
@@ -167,7 +167,7 @@ def imported_releases(
     unknown: list[YtmRelease] = []
     for release in artist.releases:
         row = known.get(release.browse_id)
-        if (row is None or _is_outdated(row)) and library.may_have(release):
+        if (row is None or is_outdated(row)) and library.may_have(release):
             unknown.append(release)
         if row is None:
             continue

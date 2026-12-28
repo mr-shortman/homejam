@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import app.homejam.App
 import app.homejam.R
 import app.homejam.net.HomeData
+import app.homejam.net.NewRelease
 import app.homejam.net.PlayerContext
 import app.homejam.net.Playlist
 import app.homejam.net.RecentArtist
@@ -76,6 +77,12 @@ fun HomePage() = Loaded<HomeData>("/api/home", "library", "playlists", "history"
         item("shortcuts") { Shortcuts(home.playlists) }
         if (home.recent.isNotEmpty()) {
             shelf("recent", { text(R.string.recently_played) }, home.recent, RecentItem::key) { _, item -> RecentTile(item) }
+        }
+        shelf("new", { text(R.string.new_releases) }, home.newReleases, NewRelease::browseId) { _, release ->
+            Tile(
+                release.title, (listOf(kindName(release.kind)) + release.artists).joinToString(" · "), Modifier.width(TILE_WIDTH),
+                onClick = { ui.open(release.albumId?.let(Route::Album) ?: Route.MusicAlbum(release.browseId)) },
+            ) { Remote(release.thumbnailUrl, it, Shapes.card) }
         }
         songs("added", { text(R.string.recently_added) }, home.recentlyAdded)
 

@@ -1,5 +1,6 @@
 package app.homejam.offline
 
+import app.homejam.net.AddedTracks
 import app.homejam.net.ApiException
 import app.homejam.net.ApiJson
 import app.homejam.net.AppJson
@@ -117,6 +118,16 @@ class ChangeOutbox(
 
     suspend fun add(playlist: Long, track: Track) {
         submit(Changes.add(real(playlist), ApiJson.encodeToJsonElement(track).jsonObject))
+    }
+
+    /**
+     * In one request, so that all get the same date and sorting by it keeps their order. Needs the server; what waits goes
+     * first, because the playlist may be part of it.
+     */
+    suspend fun addAll(playlist: Long, tracks: List<Track>): AddedTracks {
+        sendWaiting()
+        val answer = transport.send("POST", "/api/playlists/${real(playlist)}/tracks", trackIds(tracks.map(Track::id)))
+        return ApiJson.decodeFromString(AddedTracks.serializer(), answer)
     }
 
     suspend fun remove(playlist: Long, track: Long) {

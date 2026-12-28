@@ -219,6 +219,8 @@ struct TrackList<Head: View>: View {
 
 struct AlbumView: View {
     let id: Int
+    @Environment(Account.self) private var account
+    @State private var addsToPlaylist = false
 
     var body: some View {
         Loaded(path: "/api/albums/\(id)", topics: ["library", "likes"]) { (album: AlbumDetail) in
@@ -237,6 +239,12 @@ struct AlbumView: View {
                         .accessibilityLabel("Go to artist")
                 }
             }
+            .toolbar {
+                Button("Add to playlist…", systemImage: "text.badge.plus") { addsToPlaylist = true }
+                    .disabled(!account.connectivity.online || album.tracks.isEmpty)
+                    .accessibilityIdentifier("album-to-playlist")
+            }
+            .sheet(isPresented: $addsToPlaylist) { AddToPlaylist(tracks: album.tracks) }
         }
         .page()
         .navigationBarTitleDisplayMode(.inline)
@@ -286,6 +294,7 @@ struct ArtistView: View {
                         Cover(coverId: artist.tracks.lazy.compactMap(\.cover).first, large: true, radius: 62)
                     } actions: {
                         PlayButtons(tracks: artist.tracks, context: context)
+                        if let liked = artist.favorite { heart(artist.name, liked) }
                     }
                     if !artist.albums.isEmpty {
                         Text("Albums").style(.section)
@@ -310,18 +319,45 @@ struct ArtistView: View {
         .page()
         .navigationBarTitleDisplayMode(.inline)
     }
+
+    private func heart(_ name: String, _ liked: Bool) -> some View {
+        Button {
+            account.attempt(success: liked ? nil : "New releases of \(name) will be downloaded") {
+                try await account.api.run(liked ? "DELETE" : "PUT", "/api/artists/\(id)/favorite")
+                account.live.bump(["library"])
+            }
+        } label: {
+            Image(systemName: liked ? "heart.fill" : "heart")
+        }
+        .buttonStyle(QuietButtonStyle(active: liked))
+        .disabled(!account.connectivity.online)
+        .accessibilityLabel(liked ? "Unlike artist" : "Like artist")
+        .accessibilityIdentifier("like-artist")
+    }
 }
 
 struct ArtistsView: View {
     var body: some View {
         Loaded(path: "/api/artists?sort=name", topics: ["library"]) { (artists: [Artist]) in
-            List(artists) { artist in
-                RouteButton(route: .artist(artist.id)) { ArtistRow(artist: artist) }.buttonStyle(.plain).plainRow()
+            let liked = artists.filter { $0.favorite == true }
+            List {
+                if !liked.isEmpty {
+                    Text("Liked artists").style(.section).plainRow().accessibilityAddTraits(.isHeader)
+                    rows(liked)
+                    Text("All other artists").style(.section).padding(.top, 14).plainRow().accessibilityAddTraits(.isHeader)
+                }
+                rows(artists.filter { $0.favorite != true })
             }
             .listStyle(.plain)
         }
         .page()
         .navigationTitle("Artists")
+    }
+
+    private func rows(_ artists: [Artist]) -> some View {
+        ForEach(artists) { artist in
+            RouteButton(route: .artist(artist.id)) { ArtistRow(artist: artist) }.buttonStyle(.plain).plainRow()
+        }
     }
 }
 

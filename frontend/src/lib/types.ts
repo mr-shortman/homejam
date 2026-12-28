@@ -148,6 +148,7 @@ export interface Artist {
   id: number;
   name: string;
   track_count: number;
+  favorite: boolean;
 }
 
 /** Two artists that are probably the same, the one with more tracks first. */
@@ -800,10 +801,24 @@ export interface RecentArtist extends ArtistRef {
   cover_id: string | null;
 }
 
+/** A release of an artist the user likes. */
+export interface NewRelease {
+  browse_id: string;
+  title: string;
+  artists: string[];
+  kind: "album" | "ep" | "single";
+  year: number | null;
+  thumbnail_url: string | null;
+  released_at: string;
+  /** The album of the library with all of its songs; null when something is missing. */
+  album_id: number | null;
+}
+
 export interface HomeData {
   recent: RecentItem[];
   recent_artists: RecentArtist[];
   recently_added: Track[];
+  new_releases: NewRelease[];
   playlists: Playlist[];
   rediscover: Track[];
   /** What sounds like a song the user heard; empty without an analyzer. */

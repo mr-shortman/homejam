@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.homejam.R
 import app.homejam.errorText
+import app.homejam.net.AlbumDetail
 import app.homejam.net.PlayerContext
 import app.homejam.net.Playlist
 import app.homejam.net.PlaylistDetail
@@ -206,6 +207,44 @@ private fun PlaylistsOfTrack(track: Track, onClose: () -> Unit) {
         }
     }
     if (creates) PlaylistForm(null, { creates = false }) { set(it, true) }
+}
+
+/** All songs of an album into one playlist: one tap on it. */
+@Composable
+fun AddAlbum(album: AlbumDetail, onClose: () -> Unit) {
+    val account = LocalAccount.current
+    val lists = rememberAnswer<List<Playlist>>("/api/playlists?scope=library", "playlists").value
+    var creates by remember { mutableStateOf(false) }
+
+    fun add(list: Playlist) {
+        onClose()
+        account.attempt {
+            val result = account.changes.addAll(list.id, album.tracks)
+            for (track in album.tracks) account.sync.acceptSuggestion(track.id, PlayerContext("playlist", list.id))
+            account.live.bump("playlists")
+            if (result.added > 0) {
+                account.say(R.string.merged, result.added, list.name)
+            } else {
+                account.say(R.string.album_there_already, list.name)
+            }
+        }
+    }
+    Sheet(onClose, whole = true) {
+        Heading(text(R.string.album_to_playlist), Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        if (lists == null) {
+            Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) { Spinner() }
+            return@Sheet
+        }
+        LazyColumn(Modifier.weight(1f, fill = false)) {
+            item { MenuItem(Icons.Plus, text(R.string.new_playlist), { creates = true }) }
+            items(lists.filter(Playlist::canAdd), Playlist::id) { list ->
+                ResultRow(
+                    list.name, plural(R.plurals.tracks, list.trackCount), Modifier.padding(horizontal = 8.dp), onClick = { add(list) },
+                ) { PlaylistCover(list, it) }
+            }
+        }
+    }
+    if (creates) PlaylistForm(null, { creates = false }, onMade = ::add)
 }
 
 /** Makes a playlist or changes its details. */

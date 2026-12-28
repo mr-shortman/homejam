@@ -87,12 +87,18 @@ def plan_tracks(
     return planned
 
 
-def import_album(db: Session, user: User, album: YtmAlbum, private: bool) -> tuple[ImportJob, list[Track]]:
+def import_album(
+    db: Session,
+    user: User,
+    album: YtmAlbum,
+    private: bool,
+    owned: Callable[[YtmTrack], bool] = lambda track: False,
+) -> tuple[ImportJob, list[Track]]:
     release = album.release
     remember_releases(db, [album])
     title = f"{release.artists[0]} - {release.title}" if release.artists else release.title
     url = album_url(release.browse_id)
-    return _create_job(db, user, url=url, title=title, planned=plan_tracks([album]), private=private)
+    return _create_job(db, user, url=url, title=title, planned=plan_tracks([album], owned), private=private)
 
 
 def import_artist(

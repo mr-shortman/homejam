@@ -48,9 +48,14 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Spotify imports are reviewed before anything is downloaded.** They are playlists and artists without a later re-sync. Links end at 500
   tracks, CSV files have no limit.
 - **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
-- **Only the radio brings songs from outside** (decided 2026-12-23, before that recommendations were not wanted): it begins with a song somebody
-  chose. YouTube Music suggests what follows, never what others on this server hear, because that would tell what they hear.
-- **The home page suggests only what is in the library** (`suggestions.py`, 2026-12-25), and only from what this user hears and likes, never
+- **Only the radio and liked artists bring songs from outside.** The radio (decided 2026-12-23, before that recommendations were not
+  wanted) begins with a song somebody chose. YouTube Music suggests what follows, never what others on this server hear, because that would tell what they hear.
+- **An artist with a heart is a subscription** (`releases.py`, decided 2026-12-28; before that subscriptions were not wanted). The server looks
+  for new releases once a day and imports them for that user, private or shared as the setting for imports says. It takes what came out since
+  the heart, never older releases, and what the user deletes does not come back. The artist stays in the library of the user without any song.
+- **The row "New releases" of the home page counts more artists:** also those of liked songs and favorite albums. Of these nothing is
+  downloaded, a card opens the page of YouTube Music. It shows 60 days, and at most three releases of an artist.
+- **Otherwise the home page suggests only what is in the library** (`suggestions.py`, 2026-12-25), and only from what this user hears and likes, never
   from what others do. The rows stay the same all day: plays count from the next day on, and chance follows from the day and the id.
   Otherwise the page would change under the finger, because it is loaded again after every play.
 - **What was heard last is a place, not a song:** the playlist, album or radio the music came from (`home.py`). A song without one counts for
@@ -59,7 +64,7 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Songs of a radio are borrowed.** They belong only to the listener, are in no list and disappear after 48 hours. A like, a playlist
   or "Keep" makes them normal songs, private or shared like an import. Nothing comes into the shared library by itself.
 - **What somebody skips in a radio is only for them,** also hidden from admins, and can be deleted in the settings.
-- **Not wanted:** video, splitting mixes by chapters, subscriptions, Subsonic API.
+- **Not wanted:** video, splitting mixes by chapters, Subsonic API.
 - **Ideas for later:** crossfade on Chromecast, Sonos and DLNA, forking, merging and following playlists without a connection, desktop app for
   macOS, lyrics (LRCLIB), statistics per user.
 
@@ -253,6 +258,10 @@ All of these are unofficial and change without notice.
   contain. The server remembers the songs of releases it reads anyway. For older imports it reads in the background only the releases of
   which the library seems to have something, so the page may complete itself a few seconds later. A song of a single also counts when an
   album has it, as in an import.
+- **New releases** (`releases.py`): the list of an artist only names years, but has the newest first. So the server reads from the top until a
+  release is too old, asks for the date of its songs, and remembers it. After the first day that is one request per artist. An album is
+  as new as the newer one of its first and last song, because it may begin with a single from months ago. A song of the library finds the right
+  one of several artists with the same name.
 - **Spotify** is read with the anonymous token of its embed page and persisted queries of the web player. When imports answer
   `spotify_unavailable`, a new query hash in the environment repairs it without a release. The official API is no option: since February
   2026 it returns playlist items only to their owner, with Premium. Private playlists come in as CSV.

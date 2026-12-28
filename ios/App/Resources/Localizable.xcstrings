@@ -431,6 +431,16 @@
         }
       }
     },
+    "All other artists": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle anderen Künstler"
+          }
+        }
+      }
+    },
     "All songs of the radio stay in your library, also the skipped ones. What is still missing is downloaded. The radio itself stays as it is.": {
       "localizations": {
         "de": {
@@ -1661,6 +1671,16 @@
         }
       }
     },
+    "Like artist": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Künstler liken"
+          }
+        }
+      }
+    },
     "Like the system": {
       "localizations": {
         "de": {
@@ -1677,6 +1697,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gefällt mir"
+          }
+        }
+      }
+    },
+    "Liked artists": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelikte Künstler"
           }
         }
       }
@@ -1857,6 +1887,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mehr"
+          }
+        }
+      }
+    },
+    "New releases": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuerscheinungen"
+          }
+        }
+      }
+    },
+    "New releases of %@ will be downloaded": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Veröffentlichungen von %@ werden heruntergeladen"
           }
         }
       }
@@ -3867,6 +3917,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nicht mehr folgen"
+          }
+        }
+      }
+    },
+    "Unlike artist": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Künstler nicht mehr liken"
           }
         }
       }

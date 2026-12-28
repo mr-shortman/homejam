@@ -19,6 +19,7 @@ import { Logo } from "../ui/Logo";
 import { Row } from "../ui/Row";
 import { ForYou } from "./ForYou";
 import { greetingKey } from "./greeting";
+import { NewReleases } from "./NewReleases";
 import { RecentArtists, RecentRow } from "./RecentRows";
 import { TrackCard } from "./TrackCard";
 
@@ -203,6 +204,7 @@ export function HomePage() {
         <>
           <Shortcuts playlists={data.playlists} />
           <RecentRow items={data.recent} onPlay={playRow} />
+          <NewReleases releases={data.new_releases} />
           {data.recently_added.length > 0 && (
             <Row title={t("recentlyAdded")} all={{ to: "/library/tracks", label: t("all") }}>
               {data.recently_added.map((item, index) => (

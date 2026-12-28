@@ -52,6 +52,7 @@
     <string name="good_evening">Good evening</string>
     <string name="rediscover">Haven’t heard in a while</string>
     <string name="recently_added">Recently added</string>
+    <string name="new_releases">New releases</string>
     <string name="recently_played">Recently played</string>
     <string name="recent_artists">Recently heard artists</string>
     <string name="for_you">For you</string>
@@ -79,6 +80,8 @@
     <string name="name">Name</string>
     <string name="description">Description</string>
     <string name="all_albums">All albums</string>
+    <string name="liked_artists">Liked artists</string>
+    <string name="all_artists">All other artists</string>
     <string name="from_others">From others</string>
     <string name="liked_songs">Liked songs</string>
     <string name="liked">Liked</string>
@@ -87,6 +90,11 @@
     <string name="appears_on">Appears on</string>
     <string name="album_like">Add to favorite albums</string>
     <string name="album_unlike">Remove from favorite albums</string>
+    <string name="album_to_playlist">Add to playlist</string>
+    <string name="album_there_already">All songs are already in “%1$s”</string>
+    <string name="artist_like">Like artist</string>
+    <string name="artist_unlike">Unlike artist</string>
+    <string name="artist_liked">New releases of %1$s will be downloaded</string>
     <string name="by">By %1$s</string>
     <string name="sort_custom">Own order</string>
     <string name="sort_added">Recently added</string>

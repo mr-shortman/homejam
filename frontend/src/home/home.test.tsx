@@ -92,6 +92,7 @@ function homeData(overrides: Partial<HomeData> = {}): HomeData {
     recent: [],
     recent_artists: [],
     recently_added: [],
+    new_releases: [],
     playlists: [],
     rediscover: [],
     similar: [],
@@ -205,6 +206,30 @@ describe("HomePage", () => {
 
     fireEvent.click(within(row).getByRole("button", { name: "Song 1" }));
     expect(usePlayer.getState().queue.map(({ id }) => id)).toEqual([1]);
+  });
+
+  it("shows new releases, those of the library with their album", async () => {
+    const release = {
+      browse_id: "MPREb_1",
+      title: "Fresh",
+      artists: ["Artist", "Guest"],
+      kind: "single" as const,
+      year: 2026,
+      thumbnail_url: null,
+      released_at: "2026-12-27T00:00:00Z",
+      album_id: null,
+    };
+    mockHome(
+      homeData({
+        recently_added: [track(1)],
+        new_releases: [release, { ...release, browse_id: "MPREb_2", title: "Loaded", album_id: 4 }],
+      }),
+    );
+    renderWithProviders(<HomePage />);
+    expect(await screen.findByText("New releases")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Fresh" }).getAttribute("href")).toBe("/ytmusic/albums/MPREb_1");
+    expect(screen.getByRole("link", { name: "Loaded" }).getAttribute("href")).toBe("/albums/4");
+    expect(screen.getAllByText("Single · Artist, Guest")).toHaveLength(2);
   });
 
   it("begins a radio, but not in a party", async () => {

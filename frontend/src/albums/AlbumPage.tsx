@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
-import { Image, Search } from "lucide-react";
+import { Image, ListPlus, Search } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -13,11 +13,13 @@ import { DownloadButton } from "../offline/DownloadButton";
 import { PlayActions } from "../player/PlayActions";
 import { currentTrack, usePlayer } from "../player/store";
 import { searchPath } from "../search/SearchField";
+import { IconButton } from "../ui/Button";
 import { DetailHeader } from "../ui/DetailHeader";
 import { Cover } from "../tracks/Cover";
 import { CoverDialog } from "../tracks/CoverDialog";
 import { Spinner } from "../ui/Spinner";
 import { TrackTable } from "../tracks/TrackTable";
+import { AddAlbumDialog } from "./AddAlbumDialog";
 import { FavoriteButton } from "./FavoriteButton";
 
 const messages = defineMessages({
@@ -25,6 +27,7 @@ const messages = defineMessages({
     albumLabel: "Album",
     trackCount: "{count} tracks",
     changeCover: "Change cover",
+    addToPlaylist: "Add to playlist",
     findMore: "More of it on YouTube Music",
     noTracks: "No tracks.",
     backToLibrary: "Back to library",
@@ -33,6 +36,7 @@ const messages = defineMessages({
     albumLabel: "Album",
     trackCount: "{count} Titel",
     changeCover: "Cover ändern",
+    addToPlaylist: "Zu Playlist hinzufügen",
     findMore: "Mehr davon auf YouTube Music",
     noTracks: "Keine Titel.",
     backToLibrary: "Zurück zur Bibliothek",
@@ -48,6 +52,7 @@ export function AlbumPage() {
   const currentTrackId = usePlayer((state) => currentTrack(state)?.id ?? null);
 
   const online = useConnection((state) => state.online);
+  const [addOpen, setAddOpen] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
 
   const detailQuery = useQuery({
@@ -97,6 +102,14 @@ export function AlbumPage() {
             <PlayActions tracks={tracks} context={{ type: "album", id: albumId }} />
             <DownloadButton source={{ key: `album:${albumId}`, type: "album", id: albumId, name: detail.title, tracks }} />
             <FavoriteButton album={detail} />
+            <IconButton
+              variant="tonal"
+              label={t("addToPlaylist")}
+              disabled={!online || tracks.length === 0}
+              onClick={() => setAddOpen(true)}
+            >
+              <ListPlus size={20} aria-hidden="true" />
+            </IconButton>
             <Link to={searchPath(`${detail.artist.name} ${detail.title}`)} className="chip">
               <Search size={18} aria-hidden="true" />
               {t("findMore")}
@@ -121,6 +134,8 @@ export function AlbumPage() {
       {tracks[0] && (
         <CoverDialog open={coverOpen} onClose={() => setCoverOpen(false)} track={tracks[0]} album={detail} />
       )}
+
+      {addOpen && <AddAlbumDialog onClose={() => setAddOpen(false)} album={detail} />}
 
       {tracks.length === 0 ? (
         <p className="text-sm text-text-muted">{t("noTracks")}</p>

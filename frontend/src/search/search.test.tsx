@@ -38,7 +38,7 @@ function track(id: number, overrides: Partial<Track> = {}): Track {
 }
 
 function artist(id: number, name: string): Artist {
-  return { id, name, track_count: 1 };
+  return { id, name, track_count: 1, favorite: false };
 }
 
 function album(id: number): Album {

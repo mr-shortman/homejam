@@ -8,7 +8,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PlainSerializer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from homejam.models import Album, AlbumFavorite, Artist, Like, Track, User
+from homejam.models import Album, AlbumFavorite, Artist, ArtistFavorite, Like, Track, User
 from homejam.visibility import in_library
 
 
@@ -203,6 +203,7 @@ class ArtistOut(ApiModel):
     id: int
     name: str
     track_count: int
+    favorite: bool
 
 
 class AlbumOut(ApiModel):
@@ -229,7 +230,7 @@ class AlbumDetailOut(AlbumOut):
 
 
 def artist_outs(db: Session, artists: Sequence[Artist], user: User) -> list[ArtistOut]:
-    """Artist outputs with the counts of the tracks `user` has; one grouped query for all (no N+1)."""
+    """Artist outputs with the counts of the tracks `user` has and their favorites; no N+1."""
     ids = [artist.id for artist in artists]
     if not ids:
         return []
@@ -240,8 +241,21 @@ def artist_outs(db: Session, artists: Sequence[Artist], user: User) -> list[Arti
             .group_by(Track.artist_id)
         ).all()
     )
+    favorites = set(
+        db.scalars(
+            select(ArtistFavorite.artist_id).where(
+                ArtistFavorite.user_id == user.id, ArtistFavorite.artist_id.in_(ids)
+            )
+        )
+    )
     return [
-        ArtistOut(id=artist.id, name=artist.name, track_count=counts.get(artist.id, 0)) for artist in artists
+        ArtistOut(
+            id=artist.id,
+            name=artist.name,
+            track_count=counts.get(artist.id, 0),
+            favorite=artist.id in favorites,
+        )
+        for artist in artists
     ]
 
 

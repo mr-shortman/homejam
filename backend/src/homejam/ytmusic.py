@@ -11,6 +11,7 @@ import urllib.error
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, TypeVar, cast
 
 from homejam.spotify import HttpFetch, urllib_fetch
@@ -137,11 +138,15 @@ class YtMusicClient(Protocol):
 
     def search_albums(self, query: str) -> tuple[YtmRelease, ...]: ...
 
+    def search_artists(self, query: str) -> tuple[YtmArtistRef, ...]: ...
+
     def album(self, browse_id: str) -> YtmAlbum: ...
 
     def release_tracks(self, release: YtmRelease) -> tuple[YtmTrack, ...]: ...
 
     def artist(self, channel_id: str) -> YtmArtist: ...
+
+    def published_at(self, video_id: str) -> datetime | None: ...
 
     def radio(self, video_id: str) -> YtmRadioPage: ...
 
@@ -477,7 +482,7 @@ class WebYtMusicClient:
         with ThreadPoolExecutor(max_workers=3) as pool:
             songs = pool.submit(self.search_songs, query)
             albums = pool.submit(self.search_albums, query)
-            artists = pool.submit(self._search, query, _ARTISTS_FILTER, _parse_artist_row)
+            artists = pool.submit(self.search_artists, query)
             items: tuple[YtmTrack | YtmRelease, ...] = (*songs.result(), *albums.result())
             named = tuple(_with_searched_name(artist, query, items) for artist in artists.result())
             return YtmSearchResult(songs=songs.result(), albums=albums.result(), artists=named)
@@ -487,6 +492,9 @@ class WebYtMusicClient:
 
     def search_albums(self, query: str) -> tuple[YtmRelease, ...]:
         return self._search(query, _ALBUMS_FILTER, _parse_album_row)
+
+    def search_artists(self, query: str) -> tuple[YtmArtistRef, ...]:
+        return self._search(query, _ARTISTS_FILTER, _parse_artist_row)
 
     def album(self, browse_id: str) -> YtmAlbum:
         release = self._cached(("album", browse_id), lambda: self._fetch_release(browse_id))
@@ -515,6 +523,19 @@ class WebYtMusicClient:
 
     def artist(self, channel_id: str) -> YtmArtist:
         return self._cached(("artist", channel_id), lambda: self._fetch_artist(channel_id))
+
+    def published_at(self, video_id: str) -> datetime | None:
+        """When a song came out, in UTC. Releases themselves only name the year."""
+        payload = self._post("player", {"videoId": video_id}, bulk=True)
+        page = next(_find(payload.get("microformat"), "microformatDataRenderer"), None)
+        value = page.get("publishDate") if isinstance(page, dict) else None
+        try:
+            published = datetime.fromisoformat(value) if isinstance(value, str) else None
+        except ValueError:
+            return None
+        if published is None or published.tzinfo is None:
+            return published
+        return published.astimezone(UTC).replace(tzinfo=None)
 
     def radio(self, video_id: str) -> YtmRadioPage:
         """Songs that fit a song, which is the first entry itself. Never cached: every request brings

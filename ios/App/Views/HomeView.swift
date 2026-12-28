@@ -29,6 +29,11 @@ struct HomeView: View {
                             ForEach(home.playlists) { playlist($0) }
                         }
                     }
+                    if !home.newReleases.isEmpty {
+                        section("New releases") {
+                            ForEach(home.newReleases) { newRelease($0) }
+                        }
+                    }
                     shelf("Recently added", home.recentlyAdded)
                     forYou(home)
                 }
@@ -144,6 +149,14 @@ struct HomeView: View {
     private func album(_ album: Album) -> some View {
         NavigationLink(value: Route.album(album.id)) {
             Tile(title: album.title, second: album.artist.name) { Cover(coverId: album.coverYoutubeId, large: true, radius: 16) }
+        }
+    }
+
+    private func newRelease(_ release: NewRelease) -> some View {
+        NavigationLink(value: release.albumId.map(Route.album) ?? Route.musicAlbum(release.browseId)) {
+            Tile(title: release.title, second: ([kindName(release.kind)] + release.artists).joined(separator: " · ")) {
+                ForeignCover(url: release.thumbnailUrl, radius: 16)
+            }
         }
     }
 

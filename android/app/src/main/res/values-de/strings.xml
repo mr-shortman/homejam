@@ -51,6 +51,7 @@
     <string name="good_evening">Guten Abend</string>
     <string name="rediscover">Lange nicht gehört</string>
     <string name="recently_added">Zuletzt hinzugefügt</string>
+    <string name="new_releases">Neuerscheinungen</string>
     <string name="recently_played">Zuletzt gehört</string>
     <string name="recent_artists">Zuletzt gehörte Künstler</string>
     <string name="for_you">Für dich</string>
@@ -78,6 +79,8 @@
     <string name="name">Name</string>
     <string name="description">Beschreibung</string>
     <string name="all_albums">Alle Alben</string>
+    <string name="liked_artists">Gelikte Künstler</string>
+    <string name="all_artists">Alle anderen Künstler</string>
     <string name="from_others">Von anderen</string>
     <string name="liked_songs">Lieblingssongs</string>
     <string name="liked">Gefällt mir</string>
@@ -86,6 +89,11 @@
     <string name="appears_on">Auch zu hören auf</string>
     <string name="album_like">Zu den Lieblingsalben</string>
     <string name="album_unlike">Aus den Lieblingsalben entfernen</string>
+    <string name="album_to_playlist">Zu Playlist hinzufügen</string>
+    <string name="album_there_already">Alle Titel sind schon in „%1$s“</string>
+    <string name="artist_like">Künstler liken</string>
+    <string name="artist_unlike">Künstler nicht mehr liken</string>
+    <string name="artist_liked">Neue Veröffentlichungen von %1$s werden heruntergeladen</string>
     <string name="by">Von %1$s</string>
     <string name="sort_custom">Eigene Reihenfolge</string>
     <string name="sort_added">Zuletzt hinzugefügt</string>

@@ -140,6 +140,8 @@ public struct Artist: Codable, Hashable, Identifiable, Sendable {
     public var id: Int
     public var name: String
     public var trackCount: Int
+    /// Nil: the server is too old to say it.
+    public var favorite: Bool?
 }
 
 public struct ArtistDetail: Codable, Hashable, Sendable {
@@ -148,6 +150,8 @@ public struct ArtistDetail: Codable, Hashable, Sendable {
     public var trackCount: Int
     public var albums: [Album]
     public var tracks: [Track]
+    /// Its new releases are downloaded. Nil: the server is too old for that.
+    public var favorite: Bool?
 }
 
 public struct Album: Codable, Hashable, Identifiable, Sendable {
@@ -487,10 +491,24 @@ public struct SimilarRow: Codable, Hashable, Identifiable, Sendable {
     public var id: Int { seed.id }
 }
 
+/// What came out lately of an artist the user likes.
+public struct NewRelease: Codable, Hashable, Identifiable, Sendable {
+    public var browseId: String
+    public var title: String
+    public var artists: [String]
+    public var kind: String
+    public var thumbnailUrl: String?
+    /// The album of the library with all of its songs.
+    public var albumId: Int?
+
+    public var id: String { browseId }
+}
+
 public struct HomeData: Codable, Hashable, Sendable {
     public var recent: [RecentItem] = []
     public var recentArtists: [RecentArtist] = []
     public var recentlyAdded: [Track] = []
+    public var newReleases: [NewRelease] = []
     public var playlists: [Playlist] = []
     public var rediscover: [Track] = []
     public var similar: [SimilarRow] = []
@@ -506,13 +524,13 @@ public struct HomeData: Codable, Hashable, Sendable {
 }
 
 extension HomeData {
-    /// A server from before 2026-12-25 only has some of the rows.
+    /// Older servers only have some of the rows.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         func row<T: Decodable>(_ key: CodingKeys) throws -> [T] { try values.decodeIfPresent([T].self, forKey: key) ?? [] }
         self.init(
             recent: try row(.recent), recentArtists: try row(.recentArtists), recentlyAdded: try row(.recentlyAdded),
-            playlists: try row(.playlists), rediscover: try row(.rediscover), similar: try row(.similar),
+            newReleases: try row(.newReleases), playlists: try row(.playlists), rediscover: try row(.rediscover), similar: try row(.similar),
             albums: try row(.albums), unheard: try row(.unheard), radioSongs: try row(.radioSongs))
     }
 }

@@ -35,6 +35,7 @@ from homejam.models import (
     Album,
     AlbumFavorite,
     Artist,
+    ArtistFavorite,
     Base,
     DistinctArtists,
     Fingerprint,
@@ -890,6 +891,16 @@ class _Merge:
                 for favorite in self.source.scalars(select(AlbumFavorite))
                 if (user_id := self._user(favorite.user_id))
                 and (album_id := self.album_ids.get(favorite.album_id))
+            ],
+        )
+        self._insert(
+            ArtistFavorite,
+            [
+                {**_row(favorite), "user_id": user_id, "artist_id": self._artist(artist).id}
+                for favorite, artist in self.source.execute(
+                    select(ArtistFavorite, Artist).join(Artist, Artist.id == ArtistFavorite.artist_id)
+                )
+                if (user_id := self._user(favorite.user_id))
             ],
         )
         self._add_plays()

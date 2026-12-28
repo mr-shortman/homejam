@@ -288,6 +288,18 @@ class AlbumFavorite(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class ArtistFavorite(Base):
+    """An artist with a heart: new releases are imported for the user (`releases.py`)."""
+
+    __tablename__ = "artist_favorites"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    # The releases that were imported, by browse id, with the number of songs that were available then.
+    imported: Mapped[dict[str, int]] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
+
+
 class PlayHistory(Base):
     __tablename__ = "play_history"
     __table_args__ = (Index("ix_play_history_user_played_at", "user_id", "played_at"),)
@@ -569,6 +581,36 @@ class YtMusicReleaseTracks(Base):
     # [YouTube id or null when it is not available, title, seconds or null]
     tracks: Mapped[list[Any]] = mapped_column(JSON)
     fetched_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class YtMusicArtist(Base):
+    """Where an artist that somebody likes is on YouTube Music, and when it was looked at (`releases.py`)."""
+
+    __tablename__ = "ytmusic_artists"
+
+    # `Artist.name_normalized` instead of the id: a renamed artist is another one there.
+    name: Mapped[str] = mapped_column(String, primary_key=True)
+    # None: YouTube Music does not have the artist.
+    channel_id: Mapped[str | None] = mapped_column(String)
+    checked_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class YtMusicArtistRelease(Base):
+    """The last releases of such an artist, also older ones, so that nobody asks for their date again."""
+
+    __tablename__ = "ytmusic_artist_releases"
+
+    name: Mapped[str] = mapped_column(
+        ForeignKey("ytmusic_artists.name", ondelete="CASCADE"), primary_key=True
+    )
+    browse_id: Mapped[str] = mapped_column(String, primary_key=True)
+    title: Mapped[str] = mapped_column(String)
+    artists: Mapped[list[str]] = mapped_column(JSON)
+    kind: Mapped[str] = mapped_column(String)
+    year: Mapped[int | None] = mapped_column(Integer)
+    thumbnail_url: Mapped[str | None] = mapped_column(String)
+    # None: YouTube Music does not say it.
+    released_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class SpotifyImport(Base):
