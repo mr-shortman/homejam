@@ -1,8 +1,9 @@
 /** Dialog to edit title, artist, album and year of a track or an uploaded file; reports only changed fields. */
 import { useEffect, useState } from "react";
+import { Plus, X } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
-import { Button } from "../ui/Button";
+import { Button, IconButton } from "../ui/Button";
 import { Dialog, DialogFooter } from "../ui/Dialog";
 import type { TrackEditChanges } from "./mutations";
 
@@ -11,6 +12,9 @@ const messages = defineMessages({
     heading: "Edit details",
     title: "Title",
     artist: "Artist",
+    guest: "Another artist",
+    addGuest: "Add an artist",
+    removeGuest: "Remove {name}",
     album: "Album",
     albumHint: "Leave empty for no album",
     year: "Year",
@@ -22,6 +26,9 @@ const messages = defineMessages({
     heading: "Details bearbeiten",
     title: "Titel",
     artist: "Künstler",
+    guest: "Weiterer Künstler",
+    addGuest: "Künstler hinzufügen",
+    removeGuest: "{name} entfernen",
     album: "Album",
     albumHint: "Leer lassen für kein Album",
     year: "Jahr",
@@ -35,7 +42,7 @@ interface DetailsFormProps {
   onClose: () => void;
   /** Told whether the form holds something that is not saved yet. */
   onDirty?: (dirty: boolean) => void;
-  details: { title: string; artist: string; album: string | null; year: number | null };
+  details: { title: string; artist: string; guests: string[]; album: string | null; year: number | null };
   edit: { isPending: boolean; error: unknown; reset: () => void };
   onSave: (changes: TrackEditChanges) => void;
 }
@@ -58,6 +65,8 @@ export function DetailsForm({ onClose, onDirty, details, edit, onSave }: Details
   const locale = useLocale((state) => state.locale);
   const [title, setTitle] = useState(details.title);
   const [artist, setArtist] = useState(details.artist);
+  // An empty field is no artist.
+  const [guests, setGuests] = useState(details.guests);
   const [album, setAlbum] = useState(details.album ?? "");
   const [year, setYear] = useState(details.year === null ? "" : String(details.year));
 
@@ -65,9 +74,10 @@ export function DetailsForm({ onClose, onDirty, details, edit, onSave }: Details
     edit.reset();
     setTitle(details.title);
     setArtist(details.artist);
+    setGuests(details.guests);
     setAlbum(details.album ?? "");
     setYear(details.year === null ? "" : String(details.year));
-  }, [details.title, details.artist, details.album, details.year]);
+  }, [details.title, details.artist, details.guests.join("\n"), details.album, details.year]);
 
   const trimmedTitle = title.trim();
   const trimmedArtist = artist.trim();
@@ -79,6 +89,8 @@ export function DetailsForm({ onClose, onDirty, details, edit, onSave }: Details
   const changes: TrackEditChanges = {};
   if (trimmedTitle !== details.title) changes.title = trimmedTitle;
   if (trimmedArtist !== details.artist) changes.artist = trimmedArtist;
+  const nextGuests = guests.map((name) => name.trim()).filter((name) => name !== "");
+  if (nextGuests.join("\n") !== details.guests.join("\n")) changes.guests = nextGuests;
   const nextAlbum = trimmedAlbum === "" ? null : trimmedAlbum;
   if (nextAlbum !== details.album) changes.album = nextAlbum;
   if (parsedYear !== details.year) changes.year = parsedYear;
@@ -110,6 +122,27 @@ export function DetailsForm({ onClose, onDirty, details, edit, onSave }: Details
             value={artist}
             onChange={(event) => setArtist(event.target.value)}
           />
+          {guests.map((name, index) => (
+            <div key={index} className="mt-1.5 flex items-center gap-1">
+              <input
+                className="field"
+                aria-label={t("guest")}
+                value={name}
+                onChange={(event) => setGuests(guests.map((other, place) => (place === index ? event.target.value : other)))}
+              />
+              <IconButton
+                label={t("removeGuest", { name: name || t("guest") })}
+                size="sm"
+                onClick={() => setGuests(guests.filter((_, place) => place !== index))}
+              >
+                <X size={18} aria-hidden="true" />
+              </IconButton>
+            </div>
+          ))}
+          <Button variant="ghost" size="sm" className="mt-1" onClick={() => setGuests([...guests, ""])}>
+            <Plus size={16} aria-hidden="true" />
+            {t("addGuest")}
+          </Button>
         </div>
         <div>
           <label htmlFor="edit-track-album" className="block text-sm font-medium">

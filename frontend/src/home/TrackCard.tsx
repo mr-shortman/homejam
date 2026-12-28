@@ -1,4 +1,4 @@
-import { ArtistLink } from "../artists/ArtistLink";
+import { TrackArtists } from "../artists/ArtistLink";
 import type { Track } from "../lib/types";
 import { usePlayable } from "../offline/playable";
 import { Cover } from "../tracks/Cover";
@@ -33,7 +33,7 @@ export function TrackCard({ track, onPlay }: TrackCardProps) {
           <span className="flex items-center gap-1.5">
             {track.private && <PrivateMark />}
             <span className="min-w-0 truncate">
-              <ArtistLink artist={track.artist} />
+              <TrackArtists track={track} />
             </span>
           </span>
         }

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from homejam.catalog import get_or_create_album, get_or_create_artist, reindex_tracks
+from homejam.catalog import get_or_create_album, get_or_create_artist, reindex_tracks, set_guests
 from homejam.downloader import Downloader, DownloadError, VideoInfo
 from homejam.errors import AppError
 from homejam.events import Event, EventPublisher
@@ -519,7 +519,7 @@ def confirm_spotify_import(
                 private_to=user.id if private else None,
             )
             db.add(track)
-            db.flush()
+            set_guests(db, track, row.artists)
             created_or_reset.append(track)
             item_status = "queued"
         elif track.status == "failed":

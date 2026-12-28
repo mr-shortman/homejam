@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Path, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import Subquery, desc, func, nulls_last, select
+from sqlalchemy import desc, nulls_last, select
 from sqlalchemy.orm import Session, selectinload
 
 from homejam import catalog
@@ -23,7 +23,7 @@ from homejam.schemas import (
     track_outs,
 )
 from homejam.security import current_user
-from homejam.visibility import in_library, is_artist_visible
+from homejam.visibility import artist_track_counts, by_artist, in_library, is_artist_visible
 
 router = APIRouter(prefix="/api/artists", tags=["artists"])
 
@@ -63,22 +63,13 @@ def _visible_artist(db: Session, artist_id: int, user: User) -> Artist:
     return artist
 
 
-def _track_counts(user: User) -> Subquery:
-    return (
-        select(Track.artist_id, func.count(Track.id).label("track_count"))
-        .where(in_library(user.id))
-        .group_by(Track.artist_id)
-        .subquery()
-    )
-
-
 @router.get("", response_model=list[ArtistOut])
 def list_artists(
     sort: Literal["name", "track_count"] = "name",
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> list[ArtistOut]:
-    counts = _track_counts(user)
+    counts = artist_track_counts(user.id)
     statement = select(Artist).join(counts, Artist.id == counts.c.artist_id)
     if sort == "track_count":
         statement = statement.order_by(desc(counts.c.track_count), Artist.name.collate("NOCASE"), Artist.id)
@@ -91,7 +82,7 @@ def list_artists(
 @router.get("/duplicates", response_model=list[ArtistPairOut])
 def list_duplicates(db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[ArtistPairOut]:
     """Pairs of the artist list that are probably the same; the one with more tracks comes first."""
-    counts = _track_counts(user)
+    counts = artist_track_counts(user.id)
     artists = list(db.scalars(select(Artist).join(counts, Artist.id == counts.c.artist_id)))
     pairs = find_duplicates(db, artists)
     outs = {out.id: out for out in artist_outs(db, [artist for pair in pairs for artist in pair], user)}
@@ -111,7 +102,7 @@ def get_artist(
     tracks = list(
         db.scalars(
             select(Track)
-            .where(Track.artist_id == artist.id, in_library(user.id))
+            .where(by_artist([artist.id]), in_library(user.id))
             .order_by(Track.added_at.asc(), Track.id.asc())
             .options(
                 selectinload(Track.artist),
@@ -134,7 +125,7 @@ def get_artist(
             select(Album)
             .where(
                 Album.artist_id != artist.id,
-                Album.id.in_(select(Track.album_id).where(Track.artist_id == artist.id, in_library(user.id))),
+                Album.id.in_(select(Track.album_id).where(by_artist([artist.id]), in_library(user.id))),
             )
             .order_by(nulls_last(Album.year.asc()), Album.title.collate("NOCASE"), Album.id)
         )
@@ -174,7 +165,7 @@ def rename_artist(
         )
     artist.name = body.name
     artist.name_normalized = normalized
-    track_ids = list(db.scalars(select(Track.id).where(Track.artist_id == artist.id)))
+    track_ids = list(db.scalars(select(Track.id).where(by_artist([artist.id]))))
     catalog.reindex_tracks(db, track_ids)
     db.commit()
     publish_changed(request, "library")

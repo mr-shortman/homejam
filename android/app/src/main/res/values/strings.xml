@@ -74,6 +74,8 @@
     <string name="album">Album</string>
     <string name="single">Single</string>
     <string name="artist">Artist</string>
+    <string name="another_artist">Another artist</string>
+    <string name="add_artist">Add an artist</string>
     <string name="title">Title</string>
     <string name="year">Year</string>
     <string name="name">Name</string>

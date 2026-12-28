@@ -8,6 +8,7 @@ import { usePlayer } from "../player/store";
 export type TrackEditChanges = {
   title?: string;
   artist?: string;
+  guests?: string[];
   album?: string | null;
   year?: number | null;
 };

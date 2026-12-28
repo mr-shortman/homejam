@@ -30,15 +30,15 @@ public struct OfflineLibrary {
     }
 
     var artists: [Artist] {
-        grouped(tracks, by: { $0.artist.id })
-            .map { Artist(id: $0[0].artist.id, name: $0[0].artist.name, trackCount: $0.count) }
+        Dictionary(grouping: tracks.flatMap(\.artists), by: \.id).values
+            .map { Artist(id: $0[0].id, name: $0[0].name, trackCount: $0.count) }
             .sorted { before($0.name, $1.name) }
     }
 
     func artist(_ id: Int) -> ArtistDetail? {
-        let own = tracks.filter { $0.artist.id == id }
+        let own = tracks.filter { $0.artists.contains { $0.id == id } }
         let albums = albums.filter { $0.artist.id == id }
-        guard let name = own.first?.artist.name ?? albums.first?.artist.name else { return nil }
+        guard let name = own.first?.artists.first(where: { $0.id == id })?.name ?? albums.first?.artist.name else { return nil }
         return ArtistDetail(id: id, name: name, trackCount: own.count, albums: albums.map(\.album), tracks: own)
     }
 
@@ -64,7 +64,7 @@ public struct OfflineLibrary {
         }
         return SearchResult(
             youtube: nil,
-            tracks: Array(tracks.filter { matches($0.title, $0.artist.name, $0.album?.title) }.prefix(20)),
+            tracks: Array(tracks.filter { matches($0.title, $0.artistNames, $0.album?.title) }.prefix(20)),
             artists: artists.filter { matches($0.name) },
             albums: albums.map(\.album).filter { matches($0.title) },
             playlists: playlists.filter { matches($0.name) })
@@ -75,7 +75,7 @@ public struct OfflineLibrary {
         let here = Set(tracks.map(\.id))
         let lists = Set(playlists.map(\.id))
         let albums = Set(albums.map(\.id))
-        let artists = Set(tracks.map(\.artist.id))
+        let artists = Set(tracks.flatMap(\.artists).map(\.id))
         let hasLiked = sources.contains { $0.id == OfflineSource.liked }
         func only(_ tracks: [Track]?) -> [Track] { (tracks ?? []).filter { here.contains($0.id) } }
         // A radio needs the server.

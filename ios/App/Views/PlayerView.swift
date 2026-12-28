@@ -22,9 +22,9 @@ struct MiniPlayer: View {
                                 Text(shown.title).font(.custom("Instrument Sans", size: 15, relativeTo: .body).weight(.semibold))
                                 if placement != .inline {
                                     if isCurrent {
-                                        PlaceLine(fallback: shown.artist.name).style(.small)
+                                        PlaceLine(fallback: shown.artistNames).style(.small)
                                     } else {
-                                        Text(shown.artist.name).style(.small).foregroundStyle(palette(.muted))
+                                        Text(shown.artistNames).style(.small).foregroundStyle(palette(.muted))
                                     }
                                 }
                             }
@@ -193,8 +193,12 @@ struct PlayerView: View {
                 RunningText(track.title).id(track.id)
                     .font(.custom("Instrument Sans", size: 24, relativeTo: .title).weight(.semibold)).tracking(-0.4)
                     .accessibilityIdentifier("player-title")
-                Button { navigator.open(.artist(track.artist.id)) } label: {
-                    Text(track.artist.name).font(.custom("Instrument Sans", size: 17, relativeTo: .body)).opacity(0.8)
+                let artists = Text(verbatim: track.artistNames)
+                    .font(.custom("Instrument Sans", size: 17, relativeTo: .body)).opacity(0.8)
+                if track.artists.count > 1 {
+                    Menu { ArtistButtons(artists: track.artists) } label: { artists }
+                } else {
+                    Button { navigator.open(.artist(track.artist.id)) } label: { artists }
                 }
                 if suggested { Label("Suggestion", systemImage: "sparkle").font(.caption).foregroundStyle(palette(.accent)) }
                 if let source = track.sourceAudio {
@@ -446,11 +450,11 @@ struct QueueView: View {
 
     /// In a party also who added the song.
     private func second(_ track: Track, at index: Int) -> String {
-        if player.isSuggestion(at: index) { return String(localized: "Suggestion") + " · " + track.artist.name }
+        if player.isSuggestion(at: index) { return String(localized: "Suggestion") + " · " + track.artistNames }
         guard player.role == .party, account.party.entries.indices.contains(index),
             let by = account.party.entries[index].addedBy
-        else { return track.artist.name }
-        return track.artist.name + " · " + (by.name ?? String(localized: "Anonymous guest"))
+        else { return track.artistNames }
+        return track.artistNames + " · " + (by.name ?? String(localized: "Anonymous guest"))
     }
 
     private func row(_ track: Track, at index: Int) -> some View {

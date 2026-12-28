@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import asc, desc, nulls_last, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -53,6 +53,7 @@ from homejam.sharing import make_private, make_shared
 from homejam.sound import SoundHub
 from homejam.uploads import UPLOAD_JOB_URL
 from homejam.visibility import (
+    by_artist,
     get_visible_track,
     get_visible_track_for_any,
     in_library,
@@ -74,6 +75,7 @@ MAX_IDS = 1000
 MAX_DESCRIPTION = 4000
 # SQLite binds signed 64-bit integers only; larger values would raise OverflowError (500).
 MAX_ID = 2**63 - 1
+MAX_GUESTS = 100
 STREAM_CACHE_CONTROL = "private, max-age=31536000, immutable"
 
 
@@ -121,6 +123,7 @@ class VisibilityBody(BaseModel):
 class TrackPatch(BaseModel):
     title: str | None = None
     artist: str | None = None
+    guests: list[str] | None = Field(default=None, max_length=MAX_GUESTS)
     album: str | None = None
     year: int | None = None
 
@@ -135,6 +138,11 @@ class TrackPatch(BaseModel):
         if not catalog.normalize_name(stripped):
             raise ValueError("name has no searchable characters")
         return stripped
+
+    @field_validator("guests")
+    @classmethod
+    def _strip_guests(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else [name for item in value if (name := cls._strip_name(item))]
 
     @field_validator("album")
     @classmethod
@@ -157,7 +165,7 @@ class TrackPatch(BaseModel):
 
     @model_validator(mode="after")
     def _non_null_required_fields(self) -> TrackPatch:
-        for name in ("title", "artist"):
+        for name in ("title", "artist", "guests"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} must not be null")
         return self
@@ -223,7 +231,7 @@ def list_tracks(
 
     statement = select(Track).where(in_library(user.id)).options(*_track_options())
     if artist_id is not None:
-        statement = statement.where(Track.artist_id == artist_id)
+        statement = statement.where(by_artist([artist_id]))
     if album_id is not None:
         statement = statement.where(Track.album_id == album_id)
     if added_by == "me":
@@ -466,6 +474,13 @@ def update_track(
             track.artist = new_artist
             if "album" not in fields and old_album is not None:
                 track.album = catalog.get_or_create_album(db, new_artist, old_album.title, old_album.year)
+
+    if "artist" in fields or "guests" in fields:
+        # A guest who is the artist now is no guest any more.
+        names = body.guests if body.guests is not None else [guest.name for guest in track.guests]
+        catalog.set_guests(db, track, names)
+    if "guests" in fields:
+        track.needs_guests = False
 
     if "album" in fields:
         if body.album is None:

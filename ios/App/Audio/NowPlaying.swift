@@ -41,7 +41,7 @@ final class NowPlaying {
         loadArtwork(track)
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
-            MPMediaItemPropertyArtist: track.artist.name,
+            MPMediaItemPropertyArtist: track.artistNames,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(model.positionMs) / 1000,
             MPNowPlayingInfoPropertyPlaybackRate: model.isPlaying && !model.waitingForNetwork ? 1.0 : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,

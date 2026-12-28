@@ -124,7 +124,7 @@ object Ringtones {
             put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4")
             put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_RINGTONES}/Homejam")
             put(MediaStore.MediaColumns.TITLE, track.title)
-            put(MediaStore.Audio.AudioColumns.ARTIST, track.artist.name)
+            put(MediaStore.Audio.AudioColumns.ARTIST, track.artistNames)
             put(MediaStore.Audio.AudioColumns.IS_RINGTONE, true)
             put(MediaStore.Audio.AudioColumns.IS_MUSIC, false)
             put(MediaStore.MediaColumns.IS_PENDING, 1)

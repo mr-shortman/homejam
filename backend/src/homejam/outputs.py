@@ -752,7 +752,7 @@ def track_out(track: Track, duration_ms: int | None, normalize: bool) -> dict[st
         "id": track.id,
         "youtube_id": track.youtube_id,
         "title": track.title,
-        "artist": track.artist.name,
+        "artist": track.artist_names,
         "album": track.album.title if track.album is not None else None,
         "duration_ms": duration_ms,
         "gain_db": track.gain_db if normalize else None,

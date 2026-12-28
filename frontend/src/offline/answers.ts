@@ -21,6 +21,7 @@ import { filterByText } from "../lib/text";
 import type { OfflineSource } from "./files";
 import { useOffline, waitForOffline } from "./store";
 import { coverId } from "../tracks/coverId";
+import { artistNames, artistsOf } from "../tracks/artists";
 
 /** As in `pwaCaching.ts`. */
 const API_CACHE = "bs-api";
@@ -43,6 +44,8 @@ async function cachedAnswer<T>(path: string): Promise<T | undefined> {
 function seconds(tracks: Track[]): number {
   return tracks.reduce((sum, track) => sum + (track.duration_s ?? 0), 0);
 }
+
+const isBy = (track: Track, artistId: number) => artistsOf(track).some((artist) => artist.id === artistId);
 
 function group<T>(items: Iterable<T>, keyOf: (item: T) => number | null): Map<number, T[]> {
   const groups = new Map<number, T[]>();
@@ -125,25 +128,25 @@ export class DownloadedLibrary {
   }
 
   get artists(): Artist[] {
-    return [...group(this.tracks, (track) => track.artist.id)].map(([id, tracks]) => ({
-      id,
-      name: tracks[0]?.artist.name ?? "",
-      track_count: tracks.length,
-    }));
+    const artists = new Map<number, Artist>();
+    for (const { id, name } of this.tracks.flatMap(artistsOf)) {
+      artists.set(id, { id, name, track_count: (artists.get(id)?.track_count ?? 0) + 1 });
+    }
+    return [...artists.values()];
   }
 
   artist(id: number): ArtistDetail | undefined {
-    const tracks = this.tracks.filter((track) => track.artist.id === id);
+    const tracks = this.tracks.filter((track) => isBy(track, id));
     const albums = this.albums;
     const own = albums.filter((album) => album.artist.id === id);
-    const name = tracks[0]?.artist.name ?? own[0]?.artist.name;
+    const name = tracks.flatMap(artistsOf).find((artist) => artist.id === id)?.name ?? own[0]?.artist.name;
     if (name === undefined) return undefined;
     return {
       id,
       name,
       track_count: tracks.length,
       albums: own,
-      appears_on: albums.filter((album) => album.artist.id !== id && album.tracks.some((track) => track.artist.id === id)),
+      appears_on: albums.filter((album) => album.artist.id !== id && album.tracks.some((track) => isBy(track, id))),
       tracks,
       duration_s: seconds(tracks),
     };
@@ -174,7 +177,7 @@ export class DownloadedLibrary {
       query.trim() === "" ? [] : filterByText(items, query, fields).slice(0, SEARCH_LIMIT);
     return {
       youtube: null,
-      tracks: find(this.tracks, (track) => [track.title, track.artist.name, track.album?.title]),
+      tracks: find(this.tracks, (track) => [track.title, artistNames(track), track.album?.title]),
       artists: find(this.artists, (artist) => [artist.name]),
       albums: find<Album>(this.albums, (album) => [album.title]),
       playlists: find(this.playlists, (playlist) => [playlist.name]),
@@ -187,7 +190,7 @@ export class DownloadedLibrary {
     const only = (tracks: Track[] = []) => tracks.filter((track) => here.has(track.id));
     const lists = new Set(this.playlists.map((playlist) => playlist.id));
     const albums = new Set(this.albums.map((album) => album.id));
-    const artists = new Set(this.tracks.map((track) => track.artist.id));
+    const artists = new Set(this.tracks.flatMap(artistsOf).map((artist) => artist.id));
     // A radio needs the server.
     const opens = (item: RecentItem) =>
       (item.type === "playlist" && lists.has(item.playlist.id)) ||

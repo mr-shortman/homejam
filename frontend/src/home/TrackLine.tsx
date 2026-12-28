@@ -1,5 +1,5 @@
 /** One line of a compact track list: cover, title and artist, plays on click, the artist is a link; the menu is at the end. */
-import { ArtistLink } from "../artists/ArtistLink";
+import { TrackArtists } from "../artists/ArtistLink";
 import type { Track } from "../lib/types";
 import { currentTrack, usePlayer } from "../player/store";
 import { usePlayable } from "../offline/playable";
@@ -28,7 +28,7 @@ export function TrackLine({ track, onPlay }: { track: Track; onPlay: () => void 
           <div className="flex items-center gap-1.5 text-sm text-text-muted">
             {track.private && <PrivateMark />}
             <span className="min-w-0 truncate">
-              <ArtistLink artist={track.artist} />
+              <TrackArtists track={track} />
             </span>
           </div>
         </div>

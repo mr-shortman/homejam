@@ -73,6 +73,8 @@
     <string name="album">Album</string>
     <string name="single">Single</string>
     <string name="artist">Künstler</string>
+    <string name="another_artist">Weiterer Künstler</string>
+    <string name="add_artist">Künstler hinzufügen</string>
     <string name="title">Titel</string>
     <string name="year">Jahr</string>
     <string name="name">Name</string>

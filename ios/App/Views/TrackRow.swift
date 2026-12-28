@@ -53,7 +53,7 @@ struct TrackRow: View {
                             }
                             if track.isPrivate && !account.isBorrowed(track) { PrivateMark() }
                             if let entry { labels(of: entry) }
-                            track.isReady ? Text(verbatim: track.artist.name) : Text(statusText)
+                            track.isReady ? Text(verbatim: track.artistNames) : Text(statusText)
                         }
                         .style(.second)
                         .foregroundStyle(palette(.muted))
@@ -136,6 +136,19 @@ struct TrackRow: View {
     }
 }
 
+/// The artists of a song in a menu, each one opens its page.
+struct ArtistButtons: View {
+    let artists: [ArtistRef]
+
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        ForEach(artists, id: \.id) { artist in
+            Button { navigator.open(.artist(artist.id)) } label: { Text(verbatim: artist.name) }
+        }
+    }
+}
+
 /// Small lock at a private track or import.
 struct PrivateMark: View {
     var body: some View {
@@ -178,7 +191,11 @@ struct TrackMenu: View {
             Button("Remove from this playlist", systemImage: "minus.circle", role: .destructive, action: remove)
         }
         Divider()
-        Button("Go to artist", systemImage: "person") { navigator.open(.artist(track.artist.id)) }
+        if track.artists.count > 1 {
+            Menu("Go to artist", systemImage: "person") { ArtistButtons(artists: track.artists) }
+        } else {
+            Button("Go to artist", systemImage: "person") { navigator.open(.artist(track.artist.id)) }
+        }
         if let album = track.album, !isBorrowed {
             Button("Go to album", systemImage: "square.stack") { navigator.open(.album(album.id)) }
         }

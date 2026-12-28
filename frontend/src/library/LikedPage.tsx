@@ -16,6 +16,7 @@ import { DetailHeader } from "../ui/DetailHeader";
 import { Spinner } from "../ui/Spinner";
 import { ListTools } from "./ListTools";
 import { SortOrderButton } from "./SortOrderButton";
+import { artistNames } from "../tracks/artists";
 
 const messages = defineMessages({
   en: {
@@ -63,7 +64,7 @@ export function LikedPage() {
   const tracks = useMemo(() => {
     const filtered = filterByText(query.data ?? [], filter, (track) => [
       track.title,
-      track.artist.name,
+      artistNames(track),
       track.album?.title,
     ]);
     // The server sends the last liked track first.

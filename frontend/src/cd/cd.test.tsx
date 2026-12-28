@@ -24,6 +24,7 @@ function release(id: string, title: string): DiscRelease {
     tracks: ["One", "Two", "Three"].map((name, index) => ({
       title: name,
       artist: index === 2 ? "Somebody" : "Group",
+      artists: index === 2 ? ["Somebody"] : ["Group"],
       recording_id: `recording-${index}`,
     })),
   };
@@ -141,7 +142,7 @@ it("imports a CD: new songs, replaced ones, and none that is lossless already", 
   expect(drive.read.mock.calls[1]).toEqual([
     DISC,
     2,
-    { title: "Second", artist: "Group", album: "Album", albumArtist: "Group", date: "1991", disc: "2", recordingId: "recording-1" },
+    { title: "Second", artist: "Group", artists: "Group", album: "Album", albumArtist: "Group", date: "1991", disc: "2", recordingId: "recording-1" },
     new Uint8Array([255, 216, 255]),
   ]);
   expect(importsSent()).toEqual([
@@ -171,7 +172,7 @@ it("lets the user fill in what MusicBrainz does not know", async () => {
   await waitFor(() => expect(start()).toHaveProperty("disabled", false));
   fireEvent.click(start());
   await waitFor(() => expect(FakeRequest.sent).toEqual(["01 Song 1.flac", "02 Song 2.flac", "03 Song 3.flac"]));
-  expect(drive.read.mock.calls[0]?.[2]).toMatchObject({ title: "Song 1", artist: "Me", album: "", recordingId: "" });
+  expect(drive.read.mock.calls[0]?.[2]).toMatchObject({ title: "Song 1", artist: "Me", artists: "", album: "", recordingId: "" });
 });
 
 it("goes on after a damaged song and reads only that one again", async () => {
@@ -194,7 +195,7 @@ const rip = {
   songs: [1, 2, 3].map((number) => ({
     number,
     known: null,
-    tags: { title: `T${number}`, artist: "A", album: "", albumArtist: "A", date: "", disc: "", recordingId: "" },
+    tags: { title: `T${number}`, artist: "A", artists: "", album: "", albumArtist: "A", date: "", disc: "", recordingId: "" },
   })),
 };
 const finished = () => waitFor(() => expect(useRipper.getState().active).toBe(false));

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { BookmarkPlus, Check, Eye, EyeOff, ListMusic, Pause, Play, Plus, Radio as RadioIcon } from "lucide-react";
 import { useParams } from "react-router";
-import { ArtistLink } from "../artists/ArtistLink";
+import { TrackArtists } from "../artists/ArtistLink";
 import { useMe } from "../auth/useMe";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -29,6 +29,7 @@ import {
   useRadioMood,
 } from "./actions";
 import { RadioPlaylistDialog } from "./RadioPlaylistDialog";
+import { artistsOf } from "../tracks/artists";
 
 const messages = defineMessages({
   en: {
@@ -177,7 +178,7 @@ function RadioView({ radio }: { radio: Radio }) {
           </>
         }
       >
-        <p>{seed ? <ArtistLink artist={seed.artist} /> : radio.artist}</p>
+        <p>{seed ? <TrackArtists track={seed} /> : radio.artist}</p>
         <p className="text-sm">{t("note")}</p>
       </DetailHeader>
       {radio.has_moods && <Moods radio={radio} />}
@@ -265,7 +266,7 @@ function firstEntry(track: Track): RadioEntry {
   return {
     youtube_id: track.youtube_id,
     title: track.title,
-    artists: [track.artist.name],
+    artists: artistsOf(track).map((artist) => artist.name),
     duration_s: track.duration_s,
     thumbnail_url: null,
     state: "ready",
@@ -318,7 +319,7 @@ function EntryRow({ entry, active, onPlay }: EntryRowProps) {
             )}
             {entry.result === "skipped" && <span className="shrink-0">{t("skipped")} ·</span>}
             <span className="min-w-0 truncate">
-              {track ? <ArtistLink artist={track.artist} /> : entry.artists.join(", ")}
+              {track ? <TrackArtists track={track} /> : entry.artists.join(", ")}
             </span>
           </div>
         </div>

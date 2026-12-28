@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from homejam import paths
+from homejam import catalog, paths
 from homejam.config import Settings
 from homejam.main import create_app
 from homejam.models import (
@@ -811,3 +811,18 @@ def test_something_else_at_the_address(status: int) -> None:
         return
     with pytest.raises(Exception, match="transfer_not_supported"):
         answer_of(status, b"<html>")
+
+
+def test_songs_keep_all_their_artists(old: Server, new: Server) -> None:
+    song = add(old, "aa000000001", "Together", artist="Anna")
+    with old.db() as db:
+        track = db.get(Track, song)
+        assert track is not None
+        catalog.set_guests(db, track, ["Bert", "Cleo"])
+        db.commit()
+    connect(old, new)
+    finish(old, new)
+    with new.db() as db:
+        track = db.scalars(select(Track)).one()
+        assert (track.artist_names, track.needs_guests) == ("Anna, Bert, Cleo", False)
+        assert catalog.search_track_ids(db, 1, "cleo", 5) == [track.id]

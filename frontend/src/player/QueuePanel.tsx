@@ -15,7 +15,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArtistLink } from "../artists/ArtistLink";
+import { TrackArtists } from "../artists/ArtistLink";
 import { defineMessages, useT } from "../i18n";
 import { restrictToVerticalAxis } from "../lib/dndModifiers";
 import { Cover } from "../tracks/Cover";
@@ -127,7 +127,7 @@ function SortableQueueRow({
           </button>
           <div className="truncate text-sm text-text-muted">
             {suggested && <><SuggestionMark compact /> </>}
-            <ArtistLink artist={track.artist} onClick={closeCoveringPanel} />
+            <TrackArtists track={track} onClick={closeCoveringPanel} />
             <AddedBy track={track} />
           </div>
         </div>
@@ -251,7 +251,7 @@ export function QueuePanel() {
               <div className="truncate font-semibold text-accent">{current.title}</div>
               <div className="truncate text-sm text-text-muted">
                 {isSuggestion && <><SuggestionMark compact /> </>}
-                <ArtistLink artist={current.artist} onClick={closeCoveringPanel} />
+                <TrackArtists track={current} onClick={closeCoveringPanel} />
                 <AddedBy track={current} />
               </div>
             </div>

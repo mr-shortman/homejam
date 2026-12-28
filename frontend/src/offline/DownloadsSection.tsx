@@ -10,6 +10,7 @@ import { DownloadPlace } from "./DownloadPlace";
 import { freeSpace, offlineSupported } from "./files";
 import { missingTracks, progressOf, useOffline } from "./store";
 import { clearOffline, disableSource } from "./sync";
+import { artistNames } from "../tracks/artists";
 
 const messages = defineMessages({
   en: {
@@ -162,7 +163,7 @@ function DownloadsContent() {
                     <li key={source.key} className="flex items-center gap-3 px-4 py-1.5">
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm">{source.name}</span>
-                        <span className="block truncate text-xs text-text-muted">{source.tracks[0]?.artist.name}</span>
+                        <span className="block truncate text-xs text-text-muted">{source.tracks[0] && artistNames(source.tracks[0])}</span>
                       </span>
                       <Button size="sm" variant="secondary" onClick={() => void disableSource(source.key)}>
                         {t("remove")}

@@ -153,6 +153,7 @@ function TrackDetailsForm({ track, onClose, onSaved, onDirty }: EditFormProps) {
       details={{
         title: track.title,
         artist: track.artist.name,
+        guests: (track.guests ?? []).map((guest) => guest.name),
         album: track.album?.title ?? null,
         year: track.year,
       }}

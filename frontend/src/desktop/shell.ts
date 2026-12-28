@@ -10,6 +10,8 @@ export type CdState =
 export interface CdTags {
   title: string;
   artist: string;
+  /** All artists of the song with `;` between them, when they are known one by one. Older shells leave it out. */
+  artists: string;
   album: string;
   albumArtist: string;
   date: string;

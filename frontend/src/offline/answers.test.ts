@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import { useConnection } from "../lib/connection";
-import type { Album, AlbumDetail, ArtistDetail, HomeData, Page, Playlist, SearchResult, Track } from "../lib/types";
+import type { Album, AlbumDetail, Artist, ArtistDetail, HomeData, Page, Playlist, SearchResult, Track } from "../lib/types";
 import { installFakeCaches } from "../test/fakeCaches";
 import { fakeTrack } from "../test/fakePlayerServer";
 import type { OfflineSource } from "./files";
@@ -73,6 +73,24 @@ describe("pages in the offline mode", () => {
     expect(artist).toMatchObject({ name: "Queen", track_count: 2 });
     expect(artist.albums).toHaveLength(1);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("list a song under all of its artists", async () => {
+    const pressure = track(5, { title: "Under Pressure", artist: queen, album: opera, guests: [{ id: 12, name: "Bowie" }] });
+    useOffline.setState({
+      sources: [{ key: "album:20", type: "album", id: 20, name: album.title, tracks: [rhapsody, pressure], album }],
+      available: new Set([rhapsody.youtube_id, pressure.youtube_id]),
+    });
+    const artists = await api.get<Artist[]>("/api/artists");
+    expect(artists.map(({ name, track_count }) => [name, track_count])).toEqual([["Queen", 2], ["Bowie", 1]]);
+    const bowie = await api.get<ArtistDetail>("/api/artists/12");
+    expect([bowie.name, titles(bowie.tracks), bowie.albums.length, bowie.appears_on.length]).toEqual([
+      "Bowie",
+      ["Under Pressure"],
+      0,
+      1,
+    ]);
+    expect(titles((await api.get<SearchResult>("/api/search?q=bowie")).tracks)).toEqual(["Under Pressure"]);
   });
 
   it("search with typos in what is here", async () => {

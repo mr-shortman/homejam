@@ -26,6 +26,7 @@ import { PrivateMark } from "./PrivateMark";
 import { TrackMenu } from "./TrackMenu";
 import { useSwipeToQueue } from "./useSwipeToQueue";
 import type { MenuItem } from "../ui/Menu";
+import { TrackArtists } from "../artists/ArtistLink";
 
 const messages = defineMessages({
   en: {
@@ -263,13 +264,9 @@ function TrackRow({
             />
           )}
           {track.private && <PrivateMark />}
-          <Link
-            to={`/artists/${track.artist.id}`}
-            className="truncate hover:underline"
-            onClick={(event) => event.stopPropagation()}
-          >
-            {track.artist.name}
-          </Link>
+          <span className="truncate">
+            <TrackArtists track={track} onClick={(event) => event.stopPropagation()} />
+          </span>
         </div>
       </td>
       {showAlbum && (

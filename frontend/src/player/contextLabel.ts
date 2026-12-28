@@ -6,6 +6,7 @@ import type { Playlist } from "../lib/types";
 import { useRadio } from "../radio/actions";
 import { contextOnly } from "./queue";
 import { usePlayer } from "./store";
+import { artistsOf } from "../tracks/artists";
 
 const messages = defineMessages({
   en: { liked: "Liked songs", library: "Library", search: "Search", radio: "Radio: {title}" },
@@ -33,7 +34,7 @@ export function useContextLabel(): string | null {
     case "album":
       return track.album?.title ?? null;
     case "artist":
-      return track.artist.name;
+      return (artistsOf(track).find((artist) => artist.id === context.id) ?? track.artist).name;
     case "liked":
       return t("liked");
     case "search":

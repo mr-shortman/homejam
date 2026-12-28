@@ -77,6 +77,19 @@ describe("artist links", () => {
     expect(onPlay).toHaveBeenCalledTimes(1);
   });
 
+  it("names all artists of a song, each one with a link", () => {
+    const song = { ...track(1), guests: [{ id: 21, name: "Bert" }, { id: 22, name: "Cleo" }] };
+    renderWithProviders(
+      <>
+        <TrackLine track={song} onPlay={vi.fn()} />
+        <LocationProbe />
+      </>,
+    );
+    expect(screen.getByText("Artist 1").parentElement?.textContent).toBe("Artist 1, Bert, Cleo");
+    fireEvent.click(screen.getByRole("link", { name: "Cleo" }));
+    expect(location()).toBe("/artists/22");
+  });
+
   it("has the album and the artist as separate links on an album card", () => {
     renderWithProviders(
       <AlbumCard

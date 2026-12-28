@@ -20,7 +20,7 @@ from homejam.catalog import normalize_name
 from homejam.events import EventBus, changed
 from homejam.matching import comparable_title
 from homejam.models import Album, Artist, Track, YtMusicReleaseTracks, utcnow
-from homejam.visibility import ID_CHUNK, in_library
+from homejam.visibility import ID_CHUNK, by_artist, in_library
 from homejam.ytmusic import YtmAlbum, YtmArtist, YtmRelease, YtmTrack, YtMusicClient, YtMusicError
 
 logger = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ class ArtistLibrary:
         albums = select(Album.id).where(Album.artist_id.in_(artists))
         tracks = db.scalars(
             select(Track)
-            .where(or_(Track.artist_id.in_(artists), Track.album_id.in_(albums)))
+            .where(or_(by_artist(artists), Track.album_id.in_(albums)))
             .where(in_library(user_id), Track.status != "failed")
             .options(joinedload(Track.album))
         )

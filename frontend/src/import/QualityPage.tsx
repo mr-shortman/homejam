@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, AudioLines, ChevronDown, ChevronUp, FileMusic, FolderSync } from "lucide-react";
 import { Link } from "react-router";
-import { ArtistLink } from "../artists/ArtistLink";
+import { TrackArtists } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -166,7 +166,7 @@ function Comparison({ upload }: { upload: Upload }) {
       <div>
         <p className="font-semibold wrap-anywhere">{upload.title} {privateFile && <PrivateMark />}</p>
         <p className="text-sm text-text-muted wrap-anywhere">
-          {[upload.artist, upload.album, formatDuration(upload.duration_s), upload.file_name].filter(Boolean).join(" · ")}
+          {[[upload.artist, ...upload.guests].join(", "), upload.album, formatDuration(upload.duration_s), upload.file_name].filter(Boolean).join(" · ")}
         </p>
         <AudioQuality audio={upload} detail />
       </div>
@@ -198,7 +198,7 @@ function QualityRow({ track }: { track: Track }) {
         <Cover size={120} id={coverId(track)} className="size-12 shrink-0" />
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{track.title} {track.private && <PrivateMark />}</p>
-          <p className="truncate text-sm text-text-muted"><ArtistLink artist={track.artist} /> · {formatDuration(track.duration_s)}</p>
+          <p className="truncate text-sm text-text-muted"><TrackArtists track={track} /> · {formatDuration(track.duration_s)}</p>
           <AudioQuality audio={track} detail={open} />
         </div>
         <IconButton label={t("detail", { title: track.title })} aria-expanded={open} onClick={() => setOpen(!open)}>

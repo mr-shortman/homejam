@@ -27,9 +27,10 @@ describe("parseToc", () => {
 });
 
 it("passes only known tags to flac", () => {
-  expect(tagArguments(3, { title: " Größe\0 ", album: "", artist: 5, evil: "x", recordingId: "id" })).toEqual([
+  expect(tagArguments(3, { title: " Größe\0 ", album: "", artist: 5, artists: "A;B", evil: "x", recordingId: "id" })).toEqual([
     "--tag=TRACKNUMBER=3",
     "--tag=TITLE=Größe",
+    "--tag=ARTISTS=A;B",
     "--tag=MUSICBRAINZ_TRACKID=id",
   ]);
   expect(tagArguments(1, null)).toEqual(["--tag=TRACKNUMBER=1"]);

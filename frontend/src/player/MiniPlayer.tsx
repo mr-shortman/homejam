@@ -7,7 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ArtistLink } from "../artists/ArtistLink";
+import { TrackArtists } from "../artists/ArtistLink";
 import { defineMessages, useT } from "../i18n";
 import { Cover } from "../tracks/Cover";
 import { coverId } from "../tracks/coverId";
@@ -17,6 +17,7 @@ import { currentTrack, usePlayer } from "./store";
 import { swipeDirection } from "./swipe";
 import { TrackStrip, useTrackSwipe } from "./TrackSwipe";
 import { WaitingHint } from "./WaitingHint";
+import { artistNames } from "../tracks/artists";
 
 const SWIPE_THRESHOLD = 40;
 
@@ -108,7 +109,7 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
         neighbor={(other) => (
           <>
             <div className="truncate font-semibold">{other.title}</div>
-            <div className="truncate text-sm text-text/80">{other.artist.name}</div>
+            <div className="truncate text-sm text-text/80">{artistNames(other)}</div>
           </>
         )}
       >
@@ -117,12 +118,9 @@ export function MiniPlayer({ onOpen }: MiniPlayerProps) {
           <WaitingHint />
         ) : (
           <div className="flex min-w-0 gap-1 text-sm text-text/80">
-            <ArtistLink
-              artist={track.artist}
-              className="truncate"
-              draggable={false}
-              onClick={(event) => event.stopPropagation()}
-            />
+            <span className="truncate">
+              <TrackArtists track={track} draggable={false} onClick={(event) => event.stopPropagation()} />
+            </span>
             {deviceName !== null && (
               <>
                 <span aria-hidden="true">·</span>

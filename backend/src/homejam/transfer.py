@@ -23,7 +23,7 @@ from alembic.util import CommandError
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, func, insert, select, text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from homejam import catalog, paths
 from homejam.config import Settings
@@ -309,7 +309,11 @@ def compare(
         select(Track)
         # What a radio borrowed is no part of a library.
         .where(Track.temporary_until.is_(None))
-        .options(joinedload(Track.artist), joinedload(Track.album).joinedload(Album.artist))
+        .options(
+            joinedload(Track.artist),
+            joinedload(Track.album).joinedload(Album.artist),
+            selectinload(Track.guests),
+        )
         .order_by(Track.id)
     )
     for song in songs:
@@ -730,6 +734,8 @@ class _Merge:
         self.db.flush()
         for plan, track in new:
             plan.track = track
+            if plan.song.guests:
+                catalog.set_guests(self.db, track, [guest.name for guest in plan.song.guests])
         for plan in self.plan.songs:
             here = plan.first.track if plan.first is not None else plan.track
             assert here is not None
@@ -747,6 +753,7 @@ class _Merge:
             added_by=self._user(song.added_by),
             added_at=song.added_at,
             private_to=self._user(song.private_to),
+            needs_guests=song.needs_guests,
             **{name: getattr(song, name) for name in (*_SOURCE_FIELDS, *AUDIO_FIELDS)},
         )
         self._set_files(track)

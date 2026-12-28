@@ -8,12 +8,12 @@ they are kept (`temporary.py`)."""
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from typing import cast
 
-from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy import ColumnElement, Select, Subquery, and_, func, or_, select, union_all
 from sqlalchemy.orm import Session
 
 from homejam.errors import AppError
 from homejam.events import changed, publish_after_commit, track_event
-from homejam.models import Album, Radio, RadioFeedback, Track, User, utcnow
+from homejam.models import Album, Radio, RadioFeedback, Track, TrackGuest, User, utcnow
 
 # SQLite allows 32,766 values in one statement; CSV imports can have more tracks.
 ID_CHUNK = 10_000
@@ -43,11 +43,32 @@ def get_visible_track_for_any(db: Session, track_id: int, user_ids: Collection[i
     return track
 
 
+def by_artist(artist_ids: Select[int] | Collection[int]) -> ColumnElement[bool]:
+    """The tracks of these artists, also those where they are guests."""
+    guests = select(TrackGuest.track_id).where(TrackGuest.artist_id.in_(artist_ids))
+    return or_(Track.artist_id.in_(artist_ids), Track.id.in_(guests))
+
+
+def artist_track_counts(user_id: int) -> Subquery:
+    """`artist_id` and `track_count` of all artists in the library of the user, guests included."""
+    links = union_all(
+        select(Track.id.label("track_id"), Track.artist_id.label("artist_id")),
+        select(TrackGuest.track_id, TrackGuest.artist_id),
+    ).subquery()
+    return (
+        select(links.c.artist_id, func.count().label("track_count"))
+        .join(Track, Track.id == links.c.track_id)
+        .where(in_library(user_id))
+        .group_by(links.c.artist_id)
+        .subquery()
+    )
+
+
 def is_artist_visible(db: Session, artist_id: int, user_id: int) -> bool:
     """Whether the user sees a track of the artist, or one on an album of the artist."""
     albums = select(Album.id).where(Album.artist_id == artist_id)
     statement = select(Track.id).where(
-        or_(Track.artist_id == artist_id, Track.album_id.in_(albums)), visible_to(user_id)
+        or_(by_artist([artist_id]), Track.album_id.in_(albums)), visible_to(user_id)
     )
     return db.scalar(statement.limit(1)) is not None
 

@@ -63,7 +63,7 @@ export function UploadRow({ upload, take = "replace", decision, onDecide }: Uplo
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{title}</p>
           <p className="truncate text-sm text-text-muted">
-            {[upload.artist, upload.album].filter(Boolean).join(" · ")}
+            {[[upload.artist, ...upload.guests].join(", "), upload.album].filter(Boolean).join(" · ")}
           </p>
           {upload.source_audio && <AudioQuality audio={upload} />}
         </div>

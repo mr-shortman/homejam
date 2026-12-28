@@ -22,6 +22,7 @@ from homejam.db import make_engine, make_sessionmaker
 from homejam.downloader import YtDlpDownloader
 from homejam.errors import install_error_handlers
 from homejam.events import EventBus, publish_on_commit
+from homejam.guests import GuestLookup
 from homejam.importer import PreviewCache
 from homejam.logging_setup import setup_logging
 from homejam.middleware import (
@@ -115,6 +116,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         player_task: asyncio.Task[None] | None = None
         party_task: asyncio.Task[None] | None = None
         radio_task: asyncio.Task[None] | None = None
+        guests_task: asyncio.Task[None] | None = None
         if settings.run_background_tasks:
             worker: Worker = app.state.worker
             worker_task = asyncio.create_task(worker.run())
@@ -124,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             player_task = asyncio.create_task(app.state.player.run())
             party_task = asyncio.create_task(app.state.player.party.run())
             radio_task = asyncio.create_task(app.state.radio.run())
+            guests_task = asyncio.create_task(app.state.guests.run())
         yield
         app.state.transfer_sender.stop()
         if scanner_task is not None:
@@ -154,6 +157,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             radio_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await radio_task
+        if guests_task is not None:
+            guests_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await guests_task
         app.state.text_encoder.stop()
         app.state.engine.dispose()
 
@@ -212,6 +219,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         downloader=lambda: app.state.downloader,
         sound=app.state.sound,
         wake_worker=lambda: app.state.worker.wake(),
+    )
+    app.state.guests = GuestLookup(
+        settings, app.state.sessionmaker, app.state.events, music=lambda: app.state.ytmusic
     )
     app.state.musicbrainz = MusicBrainz()
     app.state.scanner = Scanner(settings, app.state.sessionmaker, app.state.events, app.state.worker)

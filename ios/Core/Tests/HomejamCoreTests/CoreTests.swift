@@ -338,6 +338,20 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     #expect(library.answer("/api/party/users", last: nil) == nil)
 }
 
+@Test func downloadsListASongUnderAllOfItsArtists() throws {
+    let duet = Track(
+        id: 4, youtubeId: "yt4", title: "Under Pressure", artist: ArtistRef(id: 5, name: "Queen"),
+        guests: [ArtistRef(id: 12, name: "Bowie")])
+    var plan = OfflinePlan(userId: 1)
+    plan.set(OfflineSource(track: duet))
+    let library = OfflineLibrary(plan: plan, stored: ["yt4"])
+    #expect(duet.artistNames == "Queen, Bowie")
+    #expect(library.artists.map(\.name) == ["Bowie", "Queen"])
+    let bowie = try #require(library.artist(12))
+    #expect(bowie.name == "Bowie" && bowie.tracks.map(\.id) == [4])
+    #expect(library.search("bowie").tracks.map(\.id) == [4])
+}
+
 @Test func sourcesAskForWhatTheyAre() async throws {
     let transport = FakeTransport()
     let json = String(decoding: try Json.encode(Page(items: [track(3)], nextCursor: nil)), as: UTF8.self)

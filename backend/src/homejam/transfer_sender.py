@@ -57,6 +57,7 @@ _TABLES = frozenset(
         "albums",
         "distinct_artists",
         "tracks",
+        "track_guests",
         "playlists",
         "playlist_tracks",
         "playlist_follows",

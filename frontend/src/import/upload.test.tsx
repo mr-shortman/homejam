@@ -19,6 +19,7 @@ function upload(id: number, overrides: Partial<Upload> = {}): Upload {
     file_size: 1000,
     title: `Song ${id}`,
     artist: "Artist",
+    guests: [],
     album: null,
     year: null,
     duration_s: 185,

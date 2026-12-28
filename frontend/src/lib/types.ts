@@ -121,6 +121,8 @@ export interface Track extends AudioDetails {
   temporary?: boolean;
   title: string;
   artist: ArtistRef;
+  /** The other artists (`tracks/artists.ts`). Missing in tracks that a device stored before 2026-12-28. */
+  guests?: ArtistRef[];
   album: AlbumRef | null;
   year: number | null;
   duration_s: number | null;
@@ -295,6 +297,7 @@ export interface Upload {
   file_size: number;
   title: string;
   artist: string;
+  guests: string[];
   album: string | null;
   year: number | null;
   duration_s: number;
@@ -324,7 +327,7 @@ export interface DiscRelease {
   disambiguation: string | null;
   disc: number;
   has_cover: boolean;
-  tracks: { title: string; artist: string; recording_id: string }[];
+  tracks: { title: string; artist: string; artists: string[]; recording_id: string }[];
 }
 
 export interface UploadImportResult {

@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from homejam.catalog import get_or_create_album, get_or_create_artist, reindex_tracks
+from homejam.catalog import get_or_create_album, get_or_create_artist, reindex_tracks, set_guests
 from homejam.cuts import Cut, checked_cut, cut_id, set_cut
 from homejam.downloader import (
     Downloader,
@@ -510,8 +510,9 @@ def _create_single_track_import(
             private_to=user.id if private else None,
         )
         set_cut(track, info.youtube_id, cut)
+        track.needs_guests = metadata.guests is None
         db.add(track)
-        db.flush()
+        set_guests(db, track, metadata.guests or ())
         reindex_tracks(db, [track.id])
         created_or_reset.append(track)
         item_status = "queued"

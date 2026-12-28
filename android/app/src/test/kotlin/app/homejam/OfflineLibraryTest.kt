@@ -44,6 +44,19 @@ class OfflineLibraryTest {
         ApiJson.decodeFromString(library.answer(path, last)!!)
 
     @Test
+    fun `lists a song under all of its artists`() {
+        val guest = ArtistRef(12, "Bowie")
+        val duet = song(4, "Under Pressure", 6).copy(guests = listOf(guest))
+        val library = OfflineLibrary(plan.with(OfflineSource.of(duet)), setOf("yt1", "yt4"))
+        fun <T> answer(path: String, read: (String) -> T): T = read(library.answer(path, null)!!)
+        val bowie = answer("/api/artists/12") { ApiJson.decodeFromString<ArtistDetail>(it) }
+        assertEquals("Bowie" to listOf(4L), bowie.name to bowie.tracks.map(Track::id))
+        val found = answer("/api/search?q=bowie") { ApiJson.decodeFromString<SearchResult>(it) }
+        assertEquals(listOf(4L) to listOf(12L), found.tracks.map(Track::id) to found.artists.map { it.id })
+        assertEquals("Queen, Bowie", duet.artistNames)
+    }
+
+    @Test
     fun `answers from the downloads`() {
         assertEquals(listOf(3L, 1L), read<Page<Track>>("/api/tracks?sort=title&limit=2").items.map(Track::id))
         val second = read<Page<Track>>("/api/tracks?sort=title&limit=2&cursor=2")
