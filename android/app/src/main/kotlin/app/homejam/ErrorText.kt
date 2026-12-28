@@ -63,6 +63,8 @@ private fun errorId(code: String): Int = when (code) {
     "output_not_found" -> R.string.error_output_not_found
     "device_offline" -> R.string.error_device_offline
     "device_asleep" -> R.string.error_device_asleep
+    "speaker_in_use" -> R.string.error_speaker_in_use
+    "speakers_not_groupable" -> R.string.error_speakers_not_groupable
     "transfer_not_found" -> R.string.error_transfer_not_found
     "sound_search_failed" -> R.string.error_sound_search_failed
     "ytmusic_unavailable" -> R.string.error_ytmusic_unavailable

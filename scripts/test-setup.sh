@@ -109,6 +109,57 @@ fi
 has "# mine"
 has OWN=1
 
+begin "music folders" folders
+mkdir "$work/one" "$work/two songs"
+ACCESS=local MUSIC_FOLDER="$work/one" MUSIC_FOLDER_2= MUSIC_FOLDER_3="$work/two songs" LIBRARY_FOLDER="$work/one" setup server --yes </dev/null || fail "exit code"
+has COMPOSE_FILE=compose.yaml:compose.folders.yaml:compose.library.yaml
+has "MUSIC_FOLDER=$work/one"
+grep -q "^MUSIC_FOLDER_2=.*two songs" .env || fail "the second folder does not move up"
+lacks MUSIC_FOLDER_3
+if [[ -n $real ]] && "$real" compose version >/dev/null 2>&1; then
+  "$real" compose config >"$work/output"
+  shows "MUSIC_FOLDERS: /music/1=$work/one;/music/2=$work/two"
+fi
+cp .env before
+setup server --yes </dev/null || fail "second run"
+cmp -s .env before || fail "a second run changes .env"
+MUSIC_FOLDER= MUSIC_FOLDER_2= LIBRARY_FOLDER= setup server --yes </dev/null || fail "exit code"
+has COMPOSE_FILE=compose.yaml
+lacks MUSIC_FOLDER
+if ACCESS=local MUSIC_FOLDER=/nowhere/else setup server --yes </dev/null; then fail "takes a folder that does not exist"; fi
+
+begin "database and music on two disks" disks
+ACCESS=local HOMEJAM_DATA="$work/ssd/" HOMEJAM_MEDIA="$work/hdd" setup server --yes </dev/null || fail "exit code"
+has COMPOSE_FILE=compose.yaml:compose.media.yaml
+has "HOMEJAM_DATA=$work/ssd"
+has "HOMEJAM_MEDIA=$work/hdd"
+if grep -q relocate "$work/calls"; then fail "moves something in a new installation"; fi
+if [[ -n $real ]] && "$real" compose version >/dev/null 2>&1; then
+  "$real" compose config >"$work/output"
+  shows "MEDIA_DIR: /media"
+  shows "source: $work/hdd"
+fi
+cp .env before
+setup server --yes </dev/null || fail "second run"
+cmp -s .env before || fail "a second run changes .env"
+if HOMEJAM_MEDIA="$work/ssd/music" setup move --yes </dev/null; then fail "takes a folder in the other one"; fi
+cmp -s .env before || fail "a failed move changes .env"
+
+name="move a library to two disks"
+printf '%s\n' COMPOSE_FILE=compose.yaml PUBLIC_URL=http://localhost:8000 "SESSION_SECRET=$(printf 'a%.0s' {1..64})" >.env
+mkdir data
+HOMEJAM_DATA="$work/new ssd" setup move --yes </dev/null || fail "exit code"
+has COMPOSE_FILE=compose.yaml:compose.media.yaml
+has "HOMEJAM_DATA='$work/new ssd'"
+# Nobody asked for another place for the music.
+has HOMEJAM_MEDIA=./data
+sed -n 's/.*homejam.relocate \([a-z]*\) .*/\1/p; s/^docker compose stop.*/stop/p' "$work/calls" | tr '\n' ' ' >"$work/output"
+shows "size copy stop finish accept "
+[[ ! -e .env.before-move ]] || fail "the old settings stay"
+HOMEJAM_DATA=./data HOMEJAM_MEDIA=./data setup move --yes </dev/null || fail "back"
+has COMPOSE_FILE=compose.yaml
+lacks HOMEJAM_
+
 begin "own proxy" proxy
 ACCESS=proxy PUBLIC_URL=music.example.com PROXY_NETWORK=net TRUSTED_PROXIES=172.30.251.2 setup server --yes </dev/null || fail "exit code"
 has COMPOSE_FILE=compose.yaml:compose.proxy.yaml
@@ -226,8 +277,8 @@ if [[ -n $real ]]; then
 fi
 
 begin "questions in German" questions
-# 1: this computer, folder, no more settings, link instead of an account, no speakers, no analyzer
-printf '%s\n' 1 "" n n n n | HOMEJAM_PORT=8057 setup server --lang de || fail "exit code"
+# 1: this computer, two folders, no more settings, link instead of an account, no speakers, no analyzer
+printf '%s\n' 1 "" "" n n n n | HOMEJAM_PORT=8057 setup server --lang de || fail "exit code"
 shows "Wie willst du Homejam erreichen?"
 shows "Fertig"
 has PUBLIC_URL=http://localhost:8057

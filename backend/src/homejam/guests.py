@@ -13,7 +13,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from homejam import catalog, media, paths
+from homejam import catalog, media, originals
 from homejam.config import Settings
 from homejam.events import EventBus, changed
 from homejam.models import SpotifyImportTrack, Track
@@ -124,8 +124,8 @@ class GuestLookup:
     def _source(self, db: Session, track: Track) -> _Source:
         audio_id = track.source_id or track.youtube_id
         if track.uploaded:
-            file = paths.absolute(self._settings, paths.original_rel_path(audio_id))
-            return _Source(file=file) if file.is_file() else _Source()
+            original = originals.locate(db, self._settings, audio_id)
+            return _Source(file=original.path) if original is not None else _Source()
         rows = select(SpotifyImportTrack.artists).where(SpotifyImportTrack.selected_youtube_id == audio_id)
         for artists in db.scalars(rows):
             if artists and catalog.normalize_name(artists[0]) == track.artist.name_normalized:

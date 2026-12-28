@@ -19,10 +19,11 @@ PACMAN_KEY=FDCF8880D79252300C90E5B1554D607D171A7447
 APP_ID=1000
 
 # Settings without a question, only taken over from the environment.
-UNASKED="TRAEFIK_NETWORK_PREFIX DOWNLOAD_PAUSE_S SEARCH_PAUSE_S IMPORT_SCAN_SECONDS LOG_LEVEL"
+UNASKED="TRAEFIK_NETWORK_PREFIX DOWNLOAD_PAUSE_S SEARCH_PAUSE_S IMPORT_SCAN_SECONDS MUSIC_SCAN_MINUTES LOG_LEVEL"
 # Answers that can be given in the environment instead. Compose would prefer them to .env, so they are taken out of there.
 KEYS="ACCESS PUBLIC_URL SESSION_SECRET COMPOSE_FILE PROXY_NETWORK TRUSTED_PROXIES TRAEFIK_HOST TRAEFIK_ENTRYPOINT TRAEFIK_CERTRESOLVER
-HOMEJAM_DATA HOMEJAM_PORT HOMEJAM_VERSION HOMEJAM_ANDROID MAX_PARALLEL_DOWNLOADS MAX_PARALLEL_UPLOADS MIN_FREE_SPACE_MB SOUND_SEARCH
+HOMEJAM_DATA HOMEJAM_MEDIA HOMEJAM_PORT HOMEJAM_VERSION HOMEJAM_ANDROID MAX_PARALLEL_DOWNLOADS MAX_PARALLEL_UPLOADS MIN_FREE_SPACE_MB SOUND_SEARCH
+MUSIC_FOLDER MUSIC_FOLDER_2 MUSIC_FOLDER_3 MUSIC_FOLDER_4 MUSIC_FOLDER_5 LIBRARY_FOLDER
 IMPORT_FOLDER IMPORT_USER IMPORT_USER_ID IMPORT_PRIVATE ADMIN_USER ADMIN_PASSWORD
 SERVER_URL ANALYZER_SERVER_URL BRIDGE_NAME BRIDGE_TOKEN LOCAL_OUTPUT LOCAL_NAME SNAPSERVER SNAPSERVER_BUFFER SNAPSERVER_FIFO SNAPSERVER_FIFO_HOST LAN_IP HTTP_PORT
 ANALYZER_NAME ANALYZER_TOKEN DEVICE THREADS DESCRIPTIONS BACKUP_FOLDER RESTIC_REPOSITORY $UNASKED"
@@ -31,6 +32,7 @@ YES=false BUILD=false GERMAN=false
 DOCKER="" TMP="" APP_TOKEN="" API_URL="" API_BODY="" API_STATUS="" REPLY_VALUE=""
 FOUND_ID="" FOUND_NAME="" FOUND_KIND="" FOUND_ON_HOST=false
 SNAP_ID="" SNAP_NAME=""
+NEW_DATA="" NEW_MEDIA=""
 
 # ---------------------------------------------------------------------------------------------------------------- text
 
@@ -327,13 +329,36 @@ adopt_running() {
 }
 
 data_folder() { local folder; folder=$(env_get HOMEJAM_DATA); printf '%s' "${folder:-./data}"; }
+# The audio can be on another disk than the database. Then these are the folders in its place, and nothing else there is ours.
+MEDIA_PARTS="audio music uploads"
+is_split() { has_part compose.media.yaml; }
+media_folder() { if is_split; then env_get HOMEJAM_MEDIA; else data_folder; fi; }
+set_folders() {
+  if [[ $1 == ./data ]]; then env_set HOMEJAM_DATA ""; else env_set HOMEJAM_DATA "$1"; fi
+  if [[ $2 == "$1" ]]; then
+    env_set HOMEJAM_MEDIA ""
+    drop_part compose.media.yaml
+  else
+    env_set HOMEJAM_MEDIA "$2"
+    add_part compose.media.yaml
+  fi
+}
 absolute() { case $1 in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$PWD" "${1#./}" ;; esac; }
 
-# A helper in the image, with the data folder at /data. In a container it needs no sudo and knows the ids of rootless Docker.
+# in_folder FOLDER USER COMMAND: a helper in the image, with the folder at /folder and MEDIA_PARTS as its arguments. In a container it
+# needs no sudo and knows the ids of rootless Docker.
+in_folder() {
+  # shellcheck disable=SC2086
+  $DOCKER run --rm -i --network none --user "$2" --entrypoint sh -v "$1:/folder" -w /folder "$(image)" -c "$3" sh $MEDIA_PARTS
+}
+
+# The same with the data folder at /data, and the one of the audio at /media when it is another one.
 in_data() {
-  local user=$1
-  shift
-  $DOCKER run --rm -i --network none --user "$user" --entrypoint sh -v "$(absolute "$(data_folder)"):/data" "$(image)" -c "$@"
+  local mounts
+  mounts=(-v "$(absolute "$(data_folder)"):/data")
+  if is_split; then mounts=("${mounts[@]}" -v "$(absolute "$(media_folder)"):/media"); fi
+  # shellcheck disable=SC2086
+  $DOCKER run --rm -i --network none --user "$1" --entrypoint sh "${mounts[@]}" "$(image)" -c "$2" sh $MEDIA_PARTS
 }
 
 make_folder() {
@@ -342,17 +367,39 @@ make_folder() {
 }
 
 prepare_data() {
-  local folder
-  folder=$(absolute "$(data_folder)")
+  prepare_folder "$(absolute "$(data_folder)")"
+  if is_split; then prepare_media "$(absolute "$(media_folder)")"; fi
+}
+
+prepare_folder() {
+  local folder=$1
   make_folder "$folder"
-  if in_data "$APP_ID:$APP_ID" 'test -w /data && { [ ! -e /data/homejam.db ] || [ -w /data/homejam.db ]; }' </dev/null; then return; fi
-  if in_data 0:0 '[ -n "$(ls -A /data)" ]' </dev/null; then
+  if in_folder "$folder" "$APP_ID:$APP_ID" 'test -w . && { [ ! -e homejam.db ] || [ -w homejam.db ]; }' </dev/null; then return; fi
+  if in_folder "$folder" 0:0 '[ -n "$(ls -A)" ]' </dev/null; then
     confirm "$folder belongs to somebody else. Hand it and everything in it over to the server (user $APP_ID)?" "$folder gehört jemand anderem. Den Ordner mit allem Inhalt dem Server (Benutzer $APP_ID) übergeben?" yes ||
       die "The server cannot write to $folder." "Der Server kann nicht in $folder schreiben."
   fi
-  in_data 0:0 "chown -R $APP_ID:$APP_ID /data && chmod 700 /data" </dev/null || true
-  in_data "$APP_ID:$APP_ID" 'test -w /data' </dev/null ||
-    die "The server still cannot write to $folder. With SELinux: sudo chcon -Rt container_file_t $folder" "Der Server kann immer noch nicht in $folder schreiben. Mit SELinux: sudo chcon -Rt container_file_t $folder"
+  in_folder "$folder" 0:0 "chown -R $APP_ID:$APP_ID . && chmod 700 ." </dev/null || true
+  must_write "$folder"
+}
+
+# A large disk may hold much else: only the folder itself and what Homejam puts there changes hands.
+prepare_media() {
+  local folder=$1
+  make_folder "$folder"
+  if in_folder "$folder" "$APP_ID:$APP_ID" 'test -w . && for part; do [ ! -e "$part" ] || [ -w "$part" ] || exit 1; done' </dev/null; then return; fi
+  if in_folder "$folder" 0:0 '[ -n "$(ls -A)" ]' </dev/null; then
+    confirm "$folder belongs to somebody else. Hand it over to the server (user $APP_ID)? Other files in it stay as they are." "$folder gehört jemand anderem. Den Ordner dem Server (Benutzer $APP_ID) übergeben? Andere Dateien darin bleiben, wie sie sind." yes ||
+      die "The server cannot write to $folder." "Der Server kann nicht in $folder schreiben."
+  fi
+  own_media "$folder"
+  must_write "$folder"
+}
+own_media() { in_folder "$1" 0:0 "chown $APP_ID:$APP_ID . && for part; do [ ! -e \"\$part\" ] || chown -R $APP_ID:$APP_ID \"\$part\"; done" </dev/null || true; }
+
+must_write() {
+  in_folder "$1" "$APP_ID:$APP_ID" 'test -w .' </dev/null ||
+    die "The server still cannot write to $1. With SELinux: sudo chcon -Rt container_file_t $1" "Der Server kann immer noch nicht in $1 schreiben. Mit SELinux: sudo chcon -Rt container_file_t $1"
 }
 
 # Compose names a project after its folder. A second folder of the same name would replace the containers of the first.
@@ -908,19 +955,130 @@ ask_proxy_network() {
   env_set TRUSTED_PROXIES "$address"
 }
 
-ask_data() {
-  local folder free
-  ask HOMEJAM_DATA "Folder for music and database" "Ordner für Musik und Datenbank" "$(data_folder)"
-  folder=${REPLY_VALUE/#\~/$HOME}
-  # Without a slash in front Compose would take it for the name of a volume.
+# As it goes into .env. Without a slash in front Compose would take it for the name of a volume.
+clean_path() {
+  local folder=${1/#\~/$HOME}
+  while [[ $folder == ?*/ ]]; do folder=${folder%/}; done
   case $folder in /* | ./*) ;; *) folder=./$folder ;; esac
-  if [[ -n $(env_get SESSION_SECRET) && $folder != "$(data_folder)" ]]; then
-    warn "The music is not moved. Stop the server and move $(data_folder) yourself, or it starts empty." "Die Musik zieht nicht mit um. Stoppe den Server und verschiebe $(data_folder) selbst, sonst startet er leer."
-    confirm "Use the new folder?" "Den neuen Ordner benutzen?" no || return 0
+  printf '%s' "$folder"
+}
+
+# ask_places [apart] -> NEW_DATA, NEW_MEDIA. With "apart" the music stays where it is unless the answer names another folder.
+ask_places() {
+  local media
+  ask HOMEJAM_DATA "Folder for the database and the covers, best on an SSD" "Ordner für Datenbank und Cover, am besten auf einer SSD" "$(data_folder)"
+  NEW_DATA=$(clean_path "$REPLY_VALUE")
+  if is_split || [[ ${1:-} == apart ]]; then media=$(media_folder); else media=$NEW_DATA; fi
+  ask HOMEJAM_MEDIA "Folder for the music, the same one or on a large disk" "Ordner für die Musik, derselbe oder auf einer großen Platte" "$media"
+  NEW_MEDIA=$(clean_path "${REPLY_VALUE:-$NEW_DATA}")
+  if [[ $NEW_MEDIA != "$NEW_DATA" ]]; then
+    case $(absolute "$NEW_MEDIA")/ in "$(absolute "$NEW_DATA")"/*) die "The folder for the music cannot be inside of the other one." "Der Ordner für die Musik darf nicht in dem anderen liegen." ;; esac
+    case $(absolute "$NEW_DATA")/ in "$(absolute "$NEW_MEDIA")"/*) die "The folder for the database cannot be inside of the one for the music." "Der Ordner für die Datenbank darf nicht in dem für die Musik liegen." ;; esac
   fi
-  if [[ $folder == ./data ]]; then env_set HOMEJAM_DATA ""; else env_set HOMEJAM_DATA "$folder"; fi
-  free=$(free_mb "$(absolute "$folder")")
-  if ((free < 5000)); then warn "Only $free MB are free there. A song needs about 4 MB, a lossless one 60 MB." "Dort sind nur $free MB frei. Ein Song braucht etwa 4 MB, ein verlustfreier 60 MB."; fi
+}
+
+same_places() { [[ $NEW_DATA == "$(data_folder)" && $NEW_MEDIA == "$(media_folder)" ]]; }
+
+ask_data() {
+  local free
+  if [[ -n $(env_get SESSION_SECRET) && -d $(absolute "$(data_folder)") ]]; then
+    if $YES; then ask_places; else ask_places apart; fi
+    if same_places; then return; fi
+    get_images missing
+    if [[ -n $(in_data 0:0 'ls /data/homejam.db 2>/dev/null' </dev/null) ]]; then move_data; return; fi
+  else
+    ask_places
+  fi
+  set_folders "$NEW_DATA" "$NEW_MEDIA"
+  free=$(free_mb "$(absolute "$NEW_MEDIA")")
+  if ((free < 5000)); then warn "Only $free MB are free in $NEW_MEDIA. A song needs about 4 MB, a lossless one 60 MB." "In $NEW_MEDIA sind nur $free MB frei. Ein Song braucht etwa 4 MB, ein verlustfreier 60 MB."; fi
+}
+
+# relocate STEP OLD_DATA OLD_MEDIA: one step of the move to NEW_DATA and NEW_MEDIA, see backend/src/homejam/relocate.py.
+relocate() {
+  $DOCKER run --rm --network none --user "$APP_ID:$APP_ID" --entrypoint python \
+    -v "$2:/old/data" -v "$3:/old/media" -v "$(absolute "$NEW_DATA"):/new/data" -v "$(absolute "$NEW_MEDIA"):/new/media" \
+    "$(image)" -m homejam.relocate "$1" /old/data /old/media /new/data /new/media </dev/null
+}
+
+# The library goes to NEW_DATA and NEW_MEDIA. The server only stops for the last changes and the database.
+move_data() {
+  local data media new_data new_media need need_data need_media total
+  data=$(absolute "$(data_folder)") media=$(absolute "$(media_folder)")
+  new_data=$(absolute "$NEW_DATA") new_media=$(absolute "$NEW_MEDIA")
+  $DOCKER run --rm --network none --entrypoint python "$(image)" -c 'import homejam.relocate' </dev/null >/dev/null 2>&1 ||
+    die "This version of the server cannot move its library yet. Update first: ./setup.sh update" "Diese Version des Servers kann ihre Bibliothek noch nicht verschieben. Aktualisiere zuerst: ./setup.sh update"
+  if [[ $new_data != "$data" && -d $new_data && -n $(in_folder "$new_data" 0:0 '[ -e .homejam-move ] || ls homejam.db 2>/dev/null' </dev/null) ]]; then
+    warn "There is a library in $new_data already." "In $new_data liegt schon eine Bibliothek."
+    confirm "Switch to it and leave the present one where it is?" "Zu ihr wechseln und die jetzige liegen lassen?" no || die "Nothing was changed. Choose an empty folder." "Es wurde nichts geändert. Wähle einen leeren Ordner."
+    set_folders "$NEW_DATA" "$NEW_MEDIA"
+    start
+    wait_for_server
+    return
+  fi
+  prepare_folder "$new_data"
+  if [[ $new_media != "$new_data" ]]; then prepare_media "$new_media"; fi
+  need=$(relocate size "$data" "$media") || die "The library cannot be read." "Die Bibliothek lässt sich nicht lesen."
+  need_data=${need%% *} need_media=${need##* }
+  need_data=${need_data:-0} need_media=${need_media:-0}
+  say "Database and covers: $new_data, $need_data MB to copy, $(free_mb "$new_data") MB free" "Datenbank und Cover: $new_data, $need_data MB zu kopieren, $(free_mb "$new_data") MB frei"
+  say "Music: $new_media, $need_media MB to copy, $(free_mb "$new_media") MB free" "Musik: $new_media, $need_media MB zu kopieren, $(free_mb "$new_media") MB frei"
+  if [[ $(disk_of "$new_data") == "$(disk_of "$new_media")" ]]; then
+    total=$((need_data + need_media)) need_data=$total need_media=$total
+  fi
+  if ((need_data > 0 && need_data + 500 > $(free_mb "$new_data"))) || ((need_media > 0 && need_media + 500 > $(free_mb "$new_media"))); then
+    die "That does not fit. Nothing was changed." "Das passt nicht. Es wurde nichts geändert."
+  fi
+  confirm "Move the library? The music plays on until the end, then the server stops shortly." "Die Bibliothek verschieben? Die Musik läuft bis zum Schluss weiter, dann hält der Server kurz an." yes || die "Nothing was changed." "Es wurde nichts geändert."
+  say "Copying …" "Kopiere …"
+  relocate copy "$data" "$media" || die "Copying did not work, see above. The server runs on as before; run the command again to go on." "Das Kopieren hat nicht geklappt, siehe oben. Der Server läuft weiter wie bisher; rufe den Befehl noch einmal auf, um weiterzumachen."
+  dc stop homejam
+  if ! relocate finish "$data" "$media"; then
+    dc start homejam || true
+    die "Moving did not work, see above. The server runs again as before." "Das Verschieben hat nicht geklappt, siehe oben. Der Server läuft wieder wie bisher."
+  fi
+  (umask 077; cp .env .env.before-move)
+  set_folders "$NEW_DATA" "$NEW_MEDIA"
+  if ! (start && wait_for_server); then
+    mv .env.before-move .env
+    start
+    die "The server did not start with the new folders and runs again as before. The copies are still there." "Der Server startete nicht mit den neuen Ordnern und läuft wieder wie bisher. Die Kopien sind noch da."
+  fi
+  rm .env.before-move
+  relocate accept "$data" "$media"
+  move_backup "$new_data" "$new_media"
+  ok "The library has moved" "Die Bibliothek ist umgezogen"
+  if confirm "Play a song first. Delete the old copies now?" "Spiel erst einen Song. Die alten Kopien jetzt löschen?" no; then
+    relocate clean "$data" "$media" || die "The old copies are still there." "Die alten Kopien sind noch da."
+    ok "Deleted" "Gelöscht"
+  else
+    say "The old copies are still there. When everything works, delete them:" "Die alten Kopien sind noch da. Wenn alles läuft, lösche sie:"
+    if [[ $data != "$new_data" ]]; then show_command "sudo rm -rf $(printf %q "$data")/{homejam.db*,covers,backups,models,apps,cookies.txt}"; fi
+    if [[ $media != "$new_media" ]]; then show_command "sudo rm -rf $(printf %q "$media")/{${MEDIA_PARTS// /,},tmp}"; fi
+  fi
+}
+
+disk_of() { df -P "$1" | awk 'NR == 2 { print $1 }'; }
+
+# The nightly backup knows the folders from a file of its own.
+move_backup() {
+  if [[ ! -e /etc/homejam-backup.env ]]; then return; fi
+  backup_folders "$1" "$2" | as_root sh -c 'umask 077; cd /etc && { grep -vE "^HOMEJAM_(DATA|MEDIA)=" homejam-backup.env; cat; } >homejam-backup.env.new && mv homejam-backup.env.new homejam-backup.env' ||
+    warn "The nightly backup still uses the old folders. Change HOMEJAM_DATA and HOMEJAM_MEDIA in /etc/homejam-backup.env." "Das nächtliche Backup benutzt noch die alten Ordner. Ändere HOMEJAM_DATA und HOMEJAM_MEDIA in /etc/homejam-backup.env."
+}
+backup_folders() {
+  printf 'HOMEJAM_DATA=%s\n' "$1"
+  if [[ $2 != "$1" ]]; then printf 'HOMEJAM_MEDIA=%s\n' "$2"; fi
+}
+
+cmd_move() {
+  need_server
+  need_installation
+  title "Move the library" "Bibliothek verschieben"
+  get_images missing
+  ask_places apart
+  if same_places; then say "Everything is there already." "Dort liegt schon alles."; return; fi
+  move_data
 }
 
 # ask_env KEY english german default: writes the answer only when it is not the default of the server
@@ -929,6 +1087,54 @@ ask_env() {
   now=$(env_get "$1")
   ask "$1" "$2" "$3" "${now:-$4}"
   if [[ $REPLY_VALUE == "$4" ]]; then env_set "$1" ""; else env_set "$1" "$REPLY_VALUE"; fi
+}
+
+# ask_folder KEY english german default -> REPLY_VALUE, an existing folder or nothing
+ask_folder() {
+  local folder
+  while true; do
+    ask "$@"
+    folder=${REPLY_VALUE/#\~/$HOME}
+    if [[ -z $folder || $folder == - ]]; then REPLY_VALUE=""; return; fi
+    # The server gets the folders in one variable, with ; between them.
+    if [[ $folder == /* && $folder != *";"* && -d $folder ]]; then REPLY_VALUE=$folder; return; fi
+    if $YES || given "$1"; then die "This folder does not exist: $folder" "Diesen Ordner gibt es nicht: $folder"; fi
+    warn "Give the full path of an existing folder." "Gib den vollen Pfad eines vorhandenen Ordners an."
+  done
+}
+
+# Collections that are played where they are. The slots in compose.folders.yaml are filled from the front.
+ask_folders() {
+  local key folder number=0 folders="" default=no
+  if has_part compose.folders.yaml || given MUSIC_FOLDER; then default=yes; fi
+  if confirm "Play music from folders on this computer, without copying it?" "Musik aus Ordnern auf diesem Rechner abspielen, ohne sie zu kopieren?" $default; then
+    if ! $YES; then say "Up to five folders. Empty: no more. A minus sign takes one out." "Bis zu fünf Ordner. Leer: keine weiteren. Ein Minus nimmt einen heraus."; fi
+    for key in MUSIC_FOLDER MUSIC_FOLDER_2 MUSIC_FOLDER_3 MUSIC_FOLDER_4 MUSIC_FOLDER_5; do
+      folder=$(env_get "$key")
+      ask_folder "$key" "Folder with music" "Ordner mit Musik" "$folder"
+      if [[ -n $REPLY_VALUE ]]; then folders="$folders$REPLY_VALUE"$'\n'
+      elif [[ -z $folder ]] && ! given "$key"; then break; fi
+    done
+  fi
+  while [[ $number -lt 5 ]]; do
+    number=$((number + 1))
+    if [[ $number == 1 ]]; then key=MUSIC_FOLDER; else key=MUSIC_FOLDER_$number; fi
+    env_set "$key" "$(printf '%s' "$folders" | sed -n "${number}p")"
+  done
+  if [[ -n $folders ]]; then
+    add_part compose.folders.yaml
+    say "Then choose in the admin area of the app who sees the songs." "Wähle danach im Adminbereich der App, wer die Songs sieht."
+  else
+    drop_part compose.folders.yaml
+  fi
+}
+
+# Only from the environment: where the originals with readable names are, when not in the data folder.
+take_library() {
+  if ! given LIBRARY_FOLDER; then return; fi
+  ask_folder LIBRARY_FOLDER "" "" ""
+  env_set LIBRARY_FOLDER "$REPLY_VALUE"
+  if [[ -n $REPLY_VALUE ]]; then add_part compose.library.yaml; else drop_part compose.library.yaml; fi
 }
 
 ask_import() {
@@ -1058,7 +1264,8 @@ cmd_server() {
     env_set PROXY_NETWORK ""
   fi
 
-  if $YES || confirm "More settings (folder to import, limits, search by sound)?" "Weitere Einstellungen (Import-Ordner, Grenzen, Suche nach Klang)?" no; then
+  if $YES || confirm "More settings (music folders, limits, search by sound)?" "Weitere Einstellungen (Musikordner, Grenzen, Suche nach Klang)?" no; then
+    ask_folders
     ask_import
     ask_env MAX_PARALLEL_DOWNLOADS "Downloads at the same time" "Downloads gleichzeitig" 2
     ask_env MAX_PARALLEL_UPLOADS "Own files converted at the same time" "Eigene Dateien gleichzeitig umwandeln" 2
@@ -1068,6 +1275,7 @@ cmd_server() {
     env_set SOUND_SEARCH false
     say "Little memory: the search by a description of the sound is off (SOUND_SEARCH)." "Wenig Arbeitsspeicher: Die Suche nach einer Beschreibung des Klangs ist aus (SOUND_SEARCH)."
   fi
+  take_library
   # A bridge or analyzer next to it follows a new address.
   if has_part compose.bridge.yaml || has_part compose.analyzer.yaml; then own_server_url; fi
 
@@ -1077,6 +1285,12 @@ cmd_server() {
   if [[ $access == tailscale ]]; then tailscale_serve "$port"; fi
   if has_part compose.music.yaml && ! dc exec -T homejam sh -c 'ls /inbox >/dev/null 2>&1'; then
     warn "The server cannot read $(env_get IMPORT_FOLDER). Allow others to read it: chmod -R o+rX" "Der Server kann $(env_get IMPORT_FOLDER) nicht lesen. Erlaube anderen das Lesen: chmod -R o+rX"
+  fi
+  if has_part compose.folders.yaml && ! dc exec -T homejam sh -c 'ls /music/1 /music/2 /music/3 /music/4 /music/5 >/dev/null 2>&1'; then
+    warn "The server cannot read all music folders. Allow others to read them: chmod -R o+rX" "Der Server kann nicht alle Musikordner lesen. Erlaube anderen das Lesen: chmod -R o+rX"
+  fi
+  if has_part compose.library.yaml && ! dc exec -T homejam test -w /library; then
+    warn "The server cannot write to $(env_get LIBRARY_FOLDER). It has to belong to the user $APP_ID: sudo chown $APP_ID:$APP_ID" "Der Server kann nicht in $(env_get LIBRARY_FOLDER) schreiben. Er muss dem Benutzer $APP_ID gehören: sudo chown $APP_ID:$APP_ID"
   fi
   if [[ $access == proxy || $access == host ]]; then
     title "Your proxy" "Dein Proxy"
@@ -1546,6 +1760,7 @@ cmd_status() {
   if has_server; then
     printf '\n%s %s\n' "$(t "Address:" "Adresse:")" "$(env_get PUBLIC_URL)"
     printf '%s %s (%s MB %s)\n' "$(t "Data:" "Daten:")" "$(absolute "$(data_folder)")" "$(free_mb "$(absolute "$(data_folder)")")" "$(t free frei)"
+    if is_split; then printf '%s %s (%s MB %s)\n' "$(t "Music:" "Musik:")" "$(absolute "$(media_folder)")" "$(free_mb "$(absolute "$(media_folder)")")" "$(t free frei)"; fi
     if running homejam && connect_api "$(env_get PUBLIC_URL)" && [[ $API_BODY == *'"setup_required":true'* ]]; then show_setup_link; fi
   fi
   printf '%s %s\n' "$(t "Settings:" "Einstellungen:")" "$PWD/.env"
@@ -1607,23 +1822,32 @@ cmd_backup() {
 }
 
 backup_now() {
-  local folder file size free
+  local folder file size free part mounts names skip
   ask BACKUP_FOLDER "Folder for the backup, best on another disk" "Ordner für das Backup, am besten auf einer anderen Platte" "$PWD/backups"
   folder=${REPLY_VALUE/#\~/$HOME}
   (umask 077; mkdir -p "$folder")
   folder=$(cd "$folder" && pwd)
-  case $folder/ in "$(absolute "$(data_folder)")"/*) die "This folder is part of the backup itself." "Dieser Ordner gehört selbst zum Backup." ;; esac
-  size=$(in_data 0:0 'du -sm /data | cut -f1' </dev/null)
+  case $folder/ in "$(absolute "$(data_folder)")"/* | "$(absolute "$(media_folder)")"/*) die "This folder is part of the backup itself." "Dieser Ordner gehört selbst zum Backup." ;; esac
+  size=$(in_data 0:0 'cd /media && for part; do shift; [ ! -e "$part" ] || set -- "$@" "$part"; done; du -smc /data "$@" | tail -n 1 | cut -f1' </dev/null)
   free=$(free_mb "$folder")
   if ((size + 100 > free)); then die "The backup needs up to $size MB, only $free MB are free." "Das Backup braucht bis zu $size MB, frei sind nur $free MB."; fi
   file=$folder/homejam-$(date +%Y-%m-%d-%H%M%S).tar
   dc exec -T homejam python -m homejam.backup >/dev/null
   # The live database stays out: a copy of it while it is written to can be damaged. The snapshot is complete.
+  mounts=(-v "$(absolute "$(data_folder)"):/homejam/data:ro" -v "$PWD/.env:/homejam/.env:ro")
+  names=(.env data)
+  skip=(--exclude=data/tmp --exclude=data/transfer '--exclude=data/homejam.db*' '--exclude=data/backups/homejam-*.db')
+  if is_split; then
+    mounts=("${mounts[@]}" -v "$(absolute "$(media_folder)"):/homejam/media:ro")
+    for part in $MEDIA_PARTS; do
+      if [[ -n $(in_data 0:0 "ls -d /media/$part 2>/dev/null" </dev/null) ]]; then names=("${names[@]}" "media/$part"); fi
+      # Old copies from before a move.
+      skip=("${skip[@]}" "--exclude=data/$part")
+    done
+  fi
   (
     umask 077
-    $DOCKER run --rm --network none --user 0:0 --entrypoint tar \
-      -v "$(absolute "$(data_folder)"):/homejam/data:ro" -v "$PWD/.env:/homejam/.env:ro" "$(image)" \
-      -C /homejam --exclude='data/tmp' --exclude='data/transfer' --exclude='data/homejam.db*' --exclude='data/backups/homejam-*.db' -cf - .env data >"$file.part"
+    $DOCKER run --rm --network none --user 0:0 --entrypoint tar "${mounts[@]}" "$(image)" -C /homejam "${skip[@]}" -cf - "${names[@]}" >"$file.part"
   )
   mv "$file.part" "$file"
   ok "$file" "$file"
@@ -1631,7 +1855,7 @@ backup_now() {
 }
 
 backup_nightly() {
-  local repository user="" password="" data
+  local repository user="" password=""
   have systemctl || die "This needs systemd. With other systems run scripts/backup.sh by yourself, see docs/server.md." "Das braucht systemd. Rufe auf anderen Systemen scripts/backup.sh selbst auf, siehe docs/server.md."
   if as_root test -e /etc/homejam-backup.env; then
     say "It is already set up in /etc/homejam-backup.env." "Es ist schon in /etc/homejam-backup.env eingerichtet."
@@ -1650,10 +1874,10 @@ backup_nightly() {
     user=$REPLY_VALUE
     if [[ -n $user ]]; then ask_secret REST_PASSWORD "Its password" "Sein Passwort"; password=$REPLY_VALUE; fi
   fi
-  data=$(absolute "$(data_folder)")
   as_root sh -c 'umask 077; [ -s /etc/homejam-backup.pass ] || cat >/etc/homejam-backup.pass' < <(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
   {
-    printf 'RESTIC_REPOSITORY=%s\nRESTIC_PASSWORD_FILE=/etc/homejam-backup.pass\nHOMEJAM_DATA=%s\n' "$repository" "$data"
+    printf 'RESTIC_REPOSITORY=%s\nRESTIC_PASSWORD_FILE=/etc/homejam-backup.pass\n' "$repository"
+    backup_folders "$(absolute "$(data_folder)")" "$(absolute "$(media_folder)")"
     if [[ -n $user ]]; then printf 'RESTIC_REST_USERNAME=%s\nRESTIC_REST_PASSWORD=%s\n' "$user" "$password"; fi
   } | as_root sh -c 'umask 077; cat >/etc/homejam-backup.env.new'
   # One that exists already is used, with its password.
@@ -1675,7 +1899,7 @@ backup_nightly() {
 }
 
 cmd_restore() {
-  local file=${1:-} folder old secret
+  local file=${1:-} folder old now secret places
   [[ -n $file ]] || die "Usage: ./setup.sh restore FILE" "Aufruf: ./setup.sh restore DATEI"
   need_docker
   tar -tf "$file" data/backups/latest.db .env >/dev/null 2>&1 || die "This is no backup of setup.sh: $file" "Das ist kein Backup von setup.sh: $file"
@@ -1684,20 +1908,35 @@ cmd_restore() {
   if [[ ! -f .env ]]; then
     (umask 077; cp "$TMP/env" .env)
     # On a new computer the data goes next to these files.
-    env_set HOMEJAM_DATA ""
+    set_folders ./data ./data
   fi
   has_server || add_part compose.yaml
   folder=$(absolute "$(data_folder)")
   get_images missing
-  if [[ -d $folder && -n $(in_data 0:0 'ls -A /data' </dev/null) ]]; then
-    old=$folder.before-$(date +%Y-%m-%d-%H%M%S)
+  now=before-$(date +%Y-%m-%d-%H%M%S)
+  if [[ -d $folder && -n $(in_folder "$folder" 0:0 'ls -A' </dev/null) ]]; then
+    old=$folder.$now
     $YES || confirm "The present data goes to $old. Go on?" "Die jetzigen Daten kommen nach $old. Weiter?" no || exit 1
     dc stop homejam
     mv "$folder" "$old" 2>/dev/null || as_root mv "$folder" "$old" || die "$folder cannot be renamed. If it is a disk of its own, empty it by hand." "$folder lässt sich nicht umbenennen. Ist es eine eigene Platte, leere sie von Hand."
   fi
   make_folder "$folder"
+  # Where the audio goes is decided by this installation, not by the one of the backup.
+  places='s,^media/,data/,'
+  if is_split; then
+    places='s,^data/\(audio\|music\|uploads\)\(/\|$\),media/\1\2,'
+    folder=$(absolute "$(media_folder)")
+    make_folder "$folder"
+    if [[ -n $(in_folder "$folder" 0:0 'ls -d "$@" 2>/dev/null' </dev/null) ]]; then
+      $YES || confirm "The present music goes to $folder/$now. Go on?" "Die jetzige Musik kommt nach $folder/$now. Weiter?" no || exit 1
+      dc stop homejam
+      in_folder "$folder" 0:0 "mkdir $now && chown $APP_ID:$APP_ID $now && for part; do [ ! -e \"\$part\" ] || mv \"\$part\" $now/ || exit 1; done" </dev/null ||
+        die "The music in $folder cannot be set aside." "Die Musik in $folder lässt sich nicht beiseitelegen."
+    fi
+  fi
   say "Unpacking …" "Packe aus …"
-  in_data 0:0 "tar -xf - -C /data --strip-components=1 data && cp /data/backups/latest.db /data/homejam.db && chown -R $APP_ID:$APP_ID /data && chmod 700 /data && chmod 600 /data/homejam.db" <"$file"
+  in_data 0:0 "tar -xf - -C / --exclude=.env --transform='$places' && cp /data/backups/latest.db /data/homejam.db && chown -R $APP_ID:$APP_ID /data && chmod 700 /data && chmod 600 /data/homejam.db" <"$file"
+  if is_split; then own_media "$folder"; fi
   # The tokens of bridges and analyzers count only with the secret they were made with.
   secret=$(sed -n 's/^SESSION_SECRET=//p' "$TMP/env" | tail -n 1)
   env_set SESSION_SECRET "$secret"
@@ -1707,13 +1946,18 @@ cmd_restore() {
   say "Is the address different on this computer? Then: ./setup.sh server" "Ist die Adresse auf diesem Rechner anders? Dann: ./setup.sh server"
 }
 
+places_text() {
+  absolute "$(data_folder)"
+  if is_split; then printf ' %s %s' "$(t and und)" "$(absolute "$(media_folder)")"; fi
+}
+
 cmd_remove() {
   need_installation
   title "Remove" "Entfernen"
   $YES || confirm "Stop and remove all containers of Homejam here? The music stays." "Alle Container von Homejam hier stoppen und entfernen? Die Musik bleibt." no || return 0
   dc down --remove-orphans
   ok "Removed" "Entfernt"
-  if has_server; then say "The data is still in $(absolute "$(data_folder)"), the settings are in $PWD/.env. To delete them, delete the folders." "Die Daten liegen noch in $(absolute "$(data_folder)"), die Einstellungen in $PWD/.env. Zum Löschen lösche die Ordner."; fi
+  if has_server; then say "The data is still in $(places_text), the settings are in $PWD/.env. To delete them, delete the folders." "Die Daten liegen noch in $(places_text), die Einstellungen in $PWD/.env. Zum Löschen lösche die Ordner."; fi
 }
 
 cmd_help() {
@@ -1731,6 +1975,7 @@ Aufruf: ./setup.sh [Befehl] [--yes] [--build] [--lang en|de]
 
   status | logs [Teil] | start | stop | restart
   update                neue Version
+  move                  Datenbank oder Musik auf eine andere Platte verschieben
   backup [now|nightly]  Backup, einmal oder jede Nacht
   restore DATEI         ein Backup zurückholen, auch auf einem neuen Rechner
   remove                Container entfernen, die Musik bleibt
@@ -1757,6 +2002,7 @@ Usage: ./setup.sh [command] [--yes] [--build] [--lang en|de]
 
   status | logs [part] | start | stop | restart
   update                new version
+  move                  move the database or the music to another disk
   backup [now|nightly]  backup, once or every night
   restore FILE          bring back a backup, also on a new computer
   remove                remove the containers, the music stays
@@ -1792,6 +2038,7 @@ cmd_menu() {
       analyzer "Search by sound (analyzer)" "Suche nach Klang (Analyzer)" \
       apps "Apps and invites" "Apps und Einladungen" \
       backup "Backup" "Backup" \
+      move "Move the database or the music to another disk" "Datenbank oder Musik auf eine andere Platte verschieben" \
       restore "Bring back a backup" "Ein Backup zurückholen" \
       logs "Logs" "Logs" \
       restart "Restart" "Neu starten" \
@@ -1824,6 +2071,7 @@ run() {
     update-images) cmd_update_images ;;
     backup) cmd_backup "$@" ;;
     restore) cmd_restore "$@" ;;
+    move) cmd_move ;;
     remove) cmd_remove ;;
     start) need_installation; start; if has_server; then wait_for_server; fi ;;
     stop | restart) need_installation; dc "$command" ;;

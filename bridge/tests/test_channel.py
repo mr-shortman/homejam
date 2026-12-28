@@ -223,3 +223,18 @@ def test_the_output_begins_a_track_that_was_replaced_meanwhile(audio: AudioServe
         await until(lambda: setup.states()[-1][:2] == ("p2", "playing"))
 
     channel_test(audio, test)
+
+
+def test_speakers_that_play_along(audio: AudioServer) -> None:
+    async def test(setup: Setup) -> None:
+        setup.channel.put({"action": "members", "play_id": "p0", "members": ["kitchen"]})
+        setup.channel.put(load_command("p1") | {"members": ["kitchen", "bath"]})
+        await until(lambda: setup.channel.loaded)
+        assert setup.output.members == ["kitchen", "bath"]
+        setup.channel.put({"action": "members", "play_id": "p0", "members": ["kitchen"]})
+        await until(lambda: setup.output.members == ["kitchen"])
+        # An older server does not name them.
+        setup.channel.put(load_command("p2"))
+        await until(lambda: setup.output.members is None)
+
+    channel_test(audio, test)

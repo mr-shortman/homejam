@@ -85,7 +85,8 @@ why. Names, fields and limits are in the code; when this document and the code d
   this id.
 - **Covers of YouTube Music are loaded by the server,** but only from the hosts of Google that keep them: the address comes from a client.
 - **Originals stay on the server** (`originals.py`). The worker preserves the input under the whole source id with the
-  `.original` extension. Only the server can access it because its tags, attachments or additional streams may be private.
+  `.original` extension. No client gets it because its tags, attachments or additional streams may be private. `originals.locate`
+  knows the three places where one can be: there, in the library folder, or in a music folder.
   The server measures codec, sample rate, precision, channels and stream bitrate before conversion. If the bitrate is
   missing, FFmpeg counts the bytes of audio packets without artwork and tags. An old AAC
   copy is insufficient to infer any of those values. Database backups exclude all audio files.
@@ -146,6 +147,42 @@ why. Names, fields and limits are in the code; when this document and the code d
   uploads with all their tags, so there is no second way into the library. `only` of the import keeps other waiting files out of it.
 - **The decision about a known song comes before the reading.** When the library has another song in its place by the time the upload arrives, it waits
   under "Own music" instead of replacing something nobody was asked about.
+
+### Music folders and readable names
+
+Decided on 2026-12-28 for people who already have a collection as `Artist/Album/01 - Title.flac`.
+
+- **Music folders are only read** (`folders.py`). The songs are played from there, nothing in them is ever written, moved or deleted, and
+  they can be mounted read-only. The configuration names them, an admin puts them into use and decides for each whether everybody or
+  one account sees the songs. A path never comes from a client. The older `IMPORT_FOLDER` is something else: an inbox that is copied.
+- **The data folder still gets an AAC file and the cover of every song,** because offline files, parties and speakers need them. The FLAC
+  stream comes from the file itself without a copy: `flac.py` replaces the blocks with tags and pictures while it is sent.
+- **Tags count first, the place fills the gaps** (`uploads.read_path`): artist, album, year, disc and number, and `cover.jpg` when no picture is embedded.
+- **A file is recognized by its content,** the audio alone when its tags changed, so a renamed folder keeps likes and playlists. When tags
+  change, only the fields that differ from the last scan change the song: what somebody corrected in the app stays.
+- **A file that is gone leaves its song,** which still plays from the AAC file. An empty or unreadable folder is taken for a drive that is not
+  mounted and changes nothing. The admin removes songs without a file with one button. A song deleted in the app does not come back.
+- **Songs from folders are compared with the rest of the library, not with each other:** a collection has a song on the album and on a
+  sampler. One the library has from elsewhere waits under "Audio quality", like every new audio for a known song.
+- **Originals get readable names in the library folder** (`filing.py`, `music` in the data folder by default). Imports know nothing of it: a loop
+  compares the shared library with the files whenever it changed. So the originals from before moved by themselves, and a new title or
+  a merged artist moves the file. Names are safe for Windows and network drives, and equal ones get a number.
+- **Downloads get the tags and the cover of the library, files of users keep every byte.** The packets are copied and compared before the old
+  file goes. Opus files get no picture, because ffmpeg cannot embed one there.
+- **Private songs and the whole audio of cut songs stay under their id:** everybody with access to the folder could see the first, and
+  the second is not the song. A song that becomes private or cut moves back.
+
+### Database and music on two disks
+
+- **One line between the two folders** (`config.media_root`): everything big and everything that becomes it is in the media folder, also
+  unfinished files, uploads and what another server sends. So a finished song is only renamed, on one file system. The rest stays with the
+  database, above all the covers, which are small and needed all the time. The names below both folders are the same as in one folder.
+- **What crosses that line goes through `paths.move`:** a rename fails between two disks, and also between two mounts of one disk.
+- **No audio although the library has songs means that the disk is not mounted.** The server then refuses to start: otherwise it would
+  fill the disk below the mount point.
+- **The move is made by `relocate.py` in a container, not by the server.** It copies while the server runs, then once more without it,
+  and the database through SQLite. The old folders do not change, so every error leads back to them. A mark in the new
+  folder allows to replace what is in there; without it nothing that exists is touched.
 
 ### Merging two servers
 
@@ -511,7 +548,15 @@ The server cannot reach the speakers, and the speakers know neither the login no
   continuous stream. The end of a track is only known once it is decoded, therefore it decodes 20 s ahead. It also cuts off the silence with
   which AAC fills its last frame. Without a crossfade there is no gap at all.
 - **Chromecast, Sonos and DLNA load the next track themselves** (a queue of two, `SetNextAVTransportURI`). How short the gap gets depends on the device.
-- Speakers may be in several accounts; whoever starts last takes over. Only groups made in the speaker's own app are used.
+- **Speakers may be in several accounts, and one that plays for somebody else is only taken after a question** (`take` of a transfer,
+  `speaker_in_use`). The other one loses only this speaker and goes on with the rest of a group. Apps from before 2026-12-28 do not ask
+  and take it as before. Paused music needs no question.
+- **Several speakers at once only exist with Snapcast** (`groups`, `group_key`), because snapserver keeps them in sync; everything else
+  would be heard as an echo in the same room. One of them is the active target and gets all commands, the others are named in `members`. When it
+  leaves the group, the next one loads the track at the same place, which makes a short pause. Parties use the same groups.
+- **Exactly the chosen speakers play:** the bridge takes a speaker out of a group of snapserver and puts the groups back afterwards, with their
+  stream and name, unless somebody changed them meanwhile. Servers that name no `members` still play in whole groups. Groups of
+  Chromecast, Sonos and DLNA are the ones made in the speaker's own app.
 - Volume normalization only for `local` and `snapcast`: elsewhere it would move the real volume of the speaker with every track.
 - Audio addresses end in `.m4a` with `audio/mp4`, because some speakers judge by the ending. DLNA devices that do not list it get MP3.
 - **Snapcast:** every playing speaker gets its own stream, so different people hear different music. ffmpeg decodes and the bridge sets the
@@ -633,6 +678,7 @@ one: it cannot check it first (the page may talk only to its own server), and an
 - Offline mode: Android and iOS, especially switching it on while a song that is not downloaded plays.
 - Android phone: everything beyond the emulator, especially how the gestures and their vibration feel, Bluetooth, crossfade, and switching
   between Wi-Fi and mobile data.
+- Several Snapcast speakers at once and the question before taking one, on phones. The bridge was tried with a real snapserver and three clients.
 - Parties: two real devices in one room, Bluetooth, an iPhone as a speaker, a phone with the screen locked, speakers of a bridge.
 - Search by sound: time and memory on the real server, a library of thousands of songs, the analyzer in Docker with a graphics card.
 - Android: a song as the ringtone, also on phones whose maker changed the settings, and its preview while music plays.

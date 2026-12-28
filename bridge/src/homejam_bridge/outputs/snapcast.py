@@ -1,8 +1,11 @@
-"""Snapcast (snapserver). A speaker in a group plays in the whole group.
+"""Snapcast (snapserver). Speakers in one group play the same stream in sync.
 
-Every speaker that plays gets a stream of its own on snapserver, so any number of them can play different
-music at the same time. Streams exist only while needed; afterwards the group gets its former one back.
-"""
+Everybody who plays gets a stream of its own on snapserver, so any number of them can play different music at
+the same time. The server says which speakers belong to it: they become a group, and whoever was in a group
+with them and was not chosen is taken out. Streams exist only while needed; afterwards the groups from before
+come back, with the stream they had.
+
+Servers from before 2026-12-28 name no speakers. Then the whole group plays, as it is on snapserver."""
 
 from __future__ import annotations
 
@@ -50,6 +53,11 @@ class Group:
     muted: bool
     stream_id: str
     clients: tuple[Client, ...]
+    name: str = ""
+
+    @property
+    def ids(self) -> frozenset[str]:
+        return frozenset(client.id for client in self.clients)
 
     def active(self) -> list[Client]:
         """The speakers the volume is about: connected and not muted, unless all of them are muted."""
@@ -62,6 +70,16 @@ class Group:
         if self.muted or all(client.muted for client in clients):
             return 0.0
         return sum(client.percent for client in clients) / len(clients) / 100
+
+
+@dataclass(frozen=True)
+class Home:
+    """The group a speaker was in before it got an own stream."""
+
+    group_id: str
+    name: str
+    clients: frozenset[str]
+    stream_id: str
 
 
 def scaled(percents: list[int], target: float) -> list[int]:
@@ -85,7 +103,7 @@ def _parse_group(data: dict[str, Any]) -> Group:
         )
         for client in data["clients"]
     )
-    return Group(data["id"], data["muted"], data["stream_id"], clients)
+    return Group(data["id"], data["muted"], data["stream_id"], clients, data.get("name", ""))
 
 
 class Snapserver:
@@ -119,9 +137,10 @@ class Snapserver:
         self._next_id = 0
         # Changes of streams, so that two speakers of one group do not undo each other's.
         self._lock = asyncio.Lock()
-        self._own: set[str] = set()
-        # What a group played before it got one of the own streams.
-        self._previous: dict[str, str] = {}
+        # The own streams with the speakers that belong to them.
+        self._own: dict[str, frozenset[str]] = {}
+        # Where the speakers of the own streams go back to.
+        self._homes: dict[str, Home] = {}
 
     # --- connection -----------------------------------------------------------------------------------
 
@@ -223,22 +242,109 @@ class Snapserver:
 
     # --- streams --------------------------------------------------------------------------------------
 
-    async def attach(self, client_id: str, name: str, uri: str, stream_id: str | None) -> str:
-        """Let the group of the speaker play the audio at `uri`; returns the name of the stream."""
+    async def attach(
+        self,
+        client_id: str,
+        name: str,
+        uri: str,
+        stream_id: str | None,
+        members: frozenset[str] | None = None,
+    ) -> str:
+        """Let the speaker and `members` play the audio at `uri` as one group, without `members` its group as
+        it is; returns the name of the stream."""
         async with self._lock:
             await self.refresh()
-            group = self.group_of(client_id)
+            wanted = self.group_of(client_id).ids if members is None else self._known(members | {client_id})
             if stream_id is None or stream_id not in self.streams:
                 stream_id = self._free_name(name)
                 uri += f"&name={quote(stream_id, safe='')}&sampleformat={SAMPLE_FORMAT}"
                 await self.call("Stream.AddStream", streamUri=uri)
-                self._own.add(stream_id)
-            if group.stream_id != stream_id:
-                if group.stream_id not in self._own:
-                    self._previous[group.id] = group.stream_id
-                await self.call("Group.SetStream", id=group.id, stream_id=stream_id)
-            await self.refresh()
+                self._own[stream_id] = frozenset()
+            await self._gather(client_id, stream_id, wanted)
             return stream_id
+
+    async def regroup(self, client_id: str, stream_id: str, members: frozenset[str]) -> None:
+        """Other speakers belong to an own stream now."""
+        async with self._lock:
+            await self.refresh()
+            if stream_id in self.streams:
+                await self._gather(client_id, stream_id, self._known(members | {client_id}))
+
+    def _known(self, client_ids: frozenset[str]) -> frozenset[str]:
+        return client_ids & {client.id for group in self.groups for client in group.clients}
+
+    async def _gather(self, client_id: str, stream_id: str, wanted: frozenset[str]) -> None:
+        """Exactly these speakers play the own stream. Others that have them lose them."""
+        for group in self.groups:
+            if group.stream_id in self._own:
+                continue
+            home = Home(group.id, group.name, group.ids, group.stream_id)
+            for client in group.clients:
+                # Only those that move forget nothing: a part of a group may play already.
+                if client.id in wanted or not group.ids.isdisjoint(wanted):
+                    self._homes.setdefault(client.id, home)
+        for other in self._own:
+            if other != stream_id:
+                self._own[other] -= wanted
+        dropped = self._own.get(stream_id, frozenset()) - wanted
+        self._own[stream_id] = wanted
+        group = self.group_of(client_id)
+        if group.ids != wanted:
+            left = group.ids - wanted
+            await self.call("Group.SetClients", id=group.id, clients=sorted(wanted))
+            await self.refresh()
+            # snapserver gives each of them a group of its own with the same stream.
+            dropped |= left
+        group = self.group_of(client_id)
+        if group.stream_id != stream_id:
+            await self.call("Group.SetStream", id=group.id, stream_id=stream_id)
+            await self.refresh()
+        await self._send_home(dropped)
+
+    def _is_as_left(self, group: Group, home: Home) -> bool:
+        """Whoever plays an own stream was gathered here. In other groups somebody changed something meanwhile
+        when a stranger is in it or it plays something else: that stays."""
+        if group.stream_id.startswith(STREAM_PREFIX):
+            return True
+        return group.stream_id == home.stream_id and group.ids <= home.clients
+
+    async def _send_home(self, client_ids: frozenset[str]) -> None:
+        """Speakers that no own stream wants go back to the group and the stream from before, as far as the
+        others of that group are free as well."""
+        playing = frozenset[str]().union(*self._own.values())
+        others = [other for other in self.streams if not other.startswith(STREAM_PREFIX)]
+        done: set[str] = set()
+        for client_id in sorted(self._known(client_ids) - playing):
+            if client_id in done:
+                continue
+            home = self._homes.get(client_id)
+            group = self.group_of(client_id)
+            if home is None:
+                home = Home(group.id, group.name, group.ids, group.stream_id)
+            free = frozenset(
+                other
+                for other in self._known(home.clients) - playing
+                if self._is_as_left(self.group_of(other), home)
+            )
+            if client_id in free:
+                back = {self.group_of(other).id: self.group_of(other) for other in free}
+                group = back.get(home.group_id, group)
+                if group.ids != free:
+                    await self.call("Group.SetClients", id=group.id, clients=sorted(free))
+                    if home.name and group.name != home.name:
+                        await self.call("Group.SetName", id=group.id, name=home.name)
+                done |= free
+                if free == self._known(home.clients):
+                    for other in home.clients:
+                        self._homes.pop(other, None)
+            else:
+                self._homes.pop(client_id, None)
+            # snapserver would leave the groups on a stream that does not exist.
+            target = home.stream_id if home.stream_id in others else next(iter(others), None)
+            is_ours = client_id in free or group.stream_id.startswith(STREAM_PREFIX)
+            if target is not None and group.stream_id != target and is_ours:
+                await self.call("Group.SetStream", id=group.id, stream_id=target)
+            await self.refresh()
 
     def _free_name(self, name: str) -> str:
         wanted = stream_id = f"{STREAM_PREFIX}{name}"
@@ -251,23 +357,19 @@ class Snapserver:
     async def detach(self, stream_id: str) -> None:
         """Remove an own stream."""
         async with self._lock:
-            self._own.discard(stream_id)
+            members = self._own.pop(stream_id, frozenset())
             await self.refresh()
-            await self._remove(stream_id)
+            await self._remove(stream_id, members)
             await self.refresh()
 
-    async def _remove(self, stream_id: str) -> None:
+    async def _remove(self, stream_id: str, members: frozenset[str] = frozenset()) -> None:
         if stream_id not in self.streams:
+            await self._send_home(members)
             return
-        # snapserver would leave the groups on a stream that does not exist.
-        others = [other for other in self.streams if not other.startswith(STREAM_PREFIX)]
-        for group in self.groups:
-            if group.stream_id != stream_id:
-                continue
-            previous = self._previous.pop(group.id, None)
-            target = previous if previous in others else next(iter(others), None)
-            if target is not None:
-                await self.call("Group.SetStream", id=group.id, stream_id=target)
+        on_it = frozenset(
+            client for group in self.groups if group.stream_id == stream_id for client in group.ids
+        )
+        await self._send_home(members | on_it)
         await self.call("Stream.RemoveStream", id=stream_id)
 
     async def remove_leftovers(self) -> None:
@@ -284,7 +386,7 @@ class Snapserver:
 
 class SnapcastOutput(Output):
     kind = "snapcast"
-    follows = fades = True
+    follows = fades = groups = True
 
     def __init__(self, server: Snapserver, client_id: str) -> None:
         super().__init__(f"snapcast:{client_id}", client_id, "Snapcast")
@@ -303,17 +405,27 @@ class SnapcastOutput(Output):
         """Take over the name from snapserver; returns whether it changed."""
         group = self._server.group_of(self._client_id)
         self._client_name = next(client.name for client in group.clients if client.id == self._client_id)
-        others = sum(1 for client in group.clients if client.connected and client.id != self._client_id)
-        before = self.name, self.is_group
-        self.name = f"{self._client_name} + {others}" if others else self._client_name
-        self.is_group = others > 0
-        return before != (self.name, self.is_group)
+        before = self.name
+        self.name = self._client_name
+        return before != self.name
+
+    def _chosen(self) -> frozenset[str] | None:
+        if self.members is None:
+            return None
+        prefix = f"{self.kind}:"
+        return frozenset(member.removeprefix(prefix) for member in self.members)
 
     async def _attach(self, stream: PcmStream) -> None:
         self._stream_id = await self._server.attach(
-            self._client_id, self._client_name, stream.uri, self._stream_id
+            self._client_id, self._client_name, stream.uri, self._stream_id, self._chosen()
         )
         stream.connect()
+
+    async def set_members(self, members: list[str]) -> None:
+        await super().set_members(members)
+        if self._stream_id is not None:
+            chosen = self._chosen() or frozenset()
+            await self._server.regroup(self._client_id, self._stream_id, chosen)
 
     def _fifo(self, folder: str) -> str:
         # Always the same one, because snapserver leaves the files behind.
@@ -361,7 +473,7 @@ class SnapcastOutput(Output):
 
     async def set_volume(self, volume: float) -> None:
         group = self._server.group_of(self._client_id)
-        clients = group.active()
+        clients = group.active() if self._plays_in(group) else [self._client(group)]
         levels = scaled([client.percent for client in clients], volume * 100)
         for client, percent in zip(clients, levels, strict=True):
             level = {"muted": client.muted and volume == 0, "percent": percent}
@@ -369,6 +481,17 @@ class SnapcastOutput(Output):
         if group.muted and volume > 0:
             await self._server.call("Group.SetMute", id=group.id, mute=False)
         await self._server.refresh()
+
+    def _client(self, group: Group) -> Client:
+        return next(client for client in group.clients if client.id == self._client_id)
+
+    def _plays_in(self, group: Group) -> bool:
+        """The volume is the one of all speakers that play its stream."""
+        return self._stream_id is not None and group.stream_id == self._stream_id
+
+    def _own_volume(self, group: Group) -> float:
+        client = self._client(group)
+        return 0.0 if group.muted or client.muted else client.percent / 100
 
     async def stop(self) -> None:
         await self._release()
@@ -383,7 +506,7 @@ class SnapcastOutput(Output):
         group = self._server.group_of(self._client_id)
         stream = self._stream
         if stream is None or stream.status is None:
-            return Snapshot(None, volume=group.volume)
+            return Snapshot(None, volume=self._own_volume(group))
         if stream.status in FINAL:
             self._release_later()
         elif self._stream_id not in self._server.streams:

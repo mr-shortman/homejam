@@ -426,7 +426,7 @@ def test_startup_creates_spotify_schema(client: TestClient) -> None:
     with app_for(client).state.engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         columns = {row[1] for row in connection.execute(text("PRAGMA table_info(playlists)"))}
-    assert version == "0031"
+    assert version == "0032"
     assert "source_spotify_playlist_id" in columns
 
 
@@ -503,7 +503,7 @@ def test_upgrade_from_0001_preserves_data(tmp_path: Any) -> None:
             is None
         )
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0031"
+    assert version == "0032"
     engine.dispose()
 
 

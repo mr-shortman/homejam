@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.homejam.net.AliveAnswer
+import app.homejam.net.ApiException
 import app.homejam.net.ApiJson
 import app.homejam.net.ChangedEvent
 import app.homejam.net.Connectivity
@@ -23,6 +24,7 @@ import app.homejam.net.PlaylistDetail
 import app.homejam.net.Radio
 import app.homejam.net.ServerStream
 import app.homejam.net.SourceAudio
+import app.homejam.net.SpeakerUse
 import app.homejam.net.StreamEvent
 import app.homejam.net.SyncEvent
 import app.homejam.net.Track
@@ -665,6 +667,31 @@ class Account(private val app: App, me: Me) {
         } catch (e: IOException) {
             undo()
             fail(e)
+        }
+    }
+
+    /** A speaker that somebody else uses, and what to do after a yes. */
+    class SpeakerQuestion(val speakers: List<SpeakerUse>, val run: () -> Unit)
+
+    var speakerQuestion by mutableStateOf<SpeakerQuestion?>(null)
+
+    /** Runs a change that needs a speaker. When it plays for somebody else, the user is asked first; [run] gets the answer. */
+    fun takeSpeaker(done: () -> Unit = {}, run: suspend (take: Boolean) -> Unit): Job = scope.launch {
+        try {
+            run(false)
+            done()
+        } catch (e: IOException) {
+            if (e is ApiException && e.code == "speaker_in_use") {
+                speakerQuestion = SpeakerQuestion(e.speakers) {
+                    attempt {
+                        run(true)
+                        done()
+                    }
+                }
+            } else {
+                done()
+                fail(e)
+            }
         }
     }
 

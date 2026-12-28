@@ -8,7 +8,6 @@ brought and only adds what is new. `transfer_receiver.py` runs the steps."""
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import sqlite3
@@ -29,6 +28,7 @@ from homejam import catalog, paths
 from homejam.config import Settings
 from homejam.db import make_engine
 from homejam.errors import AppError
+from homejam.flac import is_flac
 from homejam.importer import detach_items, move_spotify_matches
 from homejam.migrate import alembic_config, upgrade_to_head
 from homejam.models import (
@@ -629,8 +629,7 @@ def install_files(plan: Plan, settings: Settings, staged: Path) -> None:
         for path in song.files:
             target = paths.absolute(settings, path)
             if not target.is_file() and (staged / path).is_file():
-                target.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(staged / path, target)
+                paths.move(staged / path, target)
 
 
 def merge(
@@ -798,7 +797,10 @@ class _Merge:
         track.file_path = paths.audio_rel_path(track.youtube_id)
         track.file_size = paths.absolute(self.settings, track.file_path).stat().st_size
         audio = track.source_audio
-        if audio and audio.get("flac") and not exists(paths.flac_rel_path(track.youtube_id)):
+        # One from a music folder comes only as the original, which is enough for the streams.
+        original = paths.absolute(self.settings, paths.original_rel_path(track.youtube_id))
+        has_flac = exists(paths.flac_rel_path(track.youtube_id)) or (original.is_file() and is_flac(original))
+        if audio and audio.get("flac") and not has_flac:
             track.source_audio = {**audio, "flac": False}
         if track.cover_id is not None and not exists(paths.cover_rel_path(track.cover_id, 600)):
             track.cover_id = track.cover_hue = track.cover_saturation = None

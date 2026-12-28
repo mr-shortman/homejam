@@ -557,6 +557,12 @@ export interface Target {
   volume: number | null;
 }
 
+/** Where the music plays; several speakers can play it together. */
+export interface ActiveTarget extends Target {
+  /** The one in `id` first. Empty for an app, missing on servers from before 2026-12-28. */
+  speakers?: { id: string; name: string }[];
+}
+
 export interface Device extends Target {
   online: boolean;
   active: boolean;
@@ -565,6 +571,14 @@ export interface Device extends Target {
   last_seen_at: string | null;
   /** Whether it can be a speaker of a party. */
   party: boolean;
+  /** Speakers with the same one can play together; null or missing: only alone. */
+  group_key?: string | null;
+}
+
+/** Of the error `speaker_in_use`: who hears music on which speaker. */
+export interface SpeakerUse {
+  name: string;
+  user: string;
 }
 
 export type PlayerNoticeCode =
@@ -592,7 +606,7 @@ export interface PlayerSession {
   position_ms: number;
   position_revision: number;
   duration_ms: number | null;
-  active: Target | null;
+  active: ActiveTarget | null;
   /** The device that was asked to take over the music and has not answered yet. */
   pending: Target | null;
   notice: PlayerNoticeCode | null;
@@ -643,6 +657,20 @@ export interface Bridge {
 
 export interface BridgeCreated extends Bridge {
   token: string;
+}
+
+/** A folder on the server whose songs are played where they lie; without an id nobody uses it yet. */
+export interface MusicFolder {
+  id: number | null;
+  name: string;
+  /** Null: everybody sees the songs. */
+  private_to: { id: number; username: string } | null;
+  problem: "not_found" | "overlap" | "empty" | "removed" | null;
+  scanning: boolean;
+  last_scan_at: string | null;
+  songs: number;
+  missing: number;
+  unreadable: number;
 }
 
 /** A program on a stronger computer that listens to the songs. */
@@ -846,6 +874,9 @@ export interface AdminStats {
     db_bytes: number;
     disk_free_bytes: number;
     disk_total_bytes: number;
+    /** The disk of the audio, null when it is the one of the database. */
+    media_disk_free_bytes: number | null;
+    media_disk_total_bytes: number | null;
   };
   ytdlp: {
     version: string;

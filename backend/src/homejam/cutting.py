@@ -47,7 +47,7 @@ def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
         if wanted is not None and is_new:
             media.cut_audio(source, audio, wanted.start_ms, wanted.end_ms)
         if wanted and track.source_audio and track.source_audio["flac"]:
-            originals.cut_flac(settings, source_id, new_id, wanted)
+            originals.cut_flac(db, settings, source_id, new_id, wanted)
         info = media.probe_audio(audio)
         loudness = media.measure_loudness(audio)
     except media.MediaError as exc:

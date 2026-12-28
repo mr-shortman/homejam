@@ -10,11 +10,14 @@ public struct APIError: Error, Equatable, Sendable {
     /// Error code of the server, or `offline`.
     public let code: String
     public let message: String
+    /// Of `speaker_in_use`: who hears music on which speaker.
+    public let speakers: [SpeakerUse]
 
-    public init(status: Int, code: String, message: String = "") {
+    public init(status: Int, code: String, message: String = "", speakers: [SpeakerUse] = []) {
         self.status = status
         self.code = code
         self.message = message
+        self.speakers = speakers
     }
 
     public static let offline = APIError(status: 0, code: "offline")
@@ -172,6 +175,7 @@ public final class API: PlayerTransport, Sendable {
             struct Inner: Decodable {
                 var code: String
                 var message: String?
+                var speakers: [SpeakerUse]?
             }
             var error: Inner
         }
@@ -179,7 +183,9 @@ public final class API: PlayerTransport, Sendable {
             // A proxy answers with a page of its own while the server is down.
             return status >= 500 ? .offline : APIError(status: status, code: "unknown_error")
         }
-        return APIError(status: status, code: parsed.error.code, message: parsed.error.message ?? "")
+        return APIError(
+            status: status, code: parsed.error.code, message: parsed.error.message ?? "",
+            speakers: parsed.error.speakers ?? [])
     }
 }
 

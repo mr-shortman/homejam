@@ -349,14 +349,14 @@ export class PartySync {
     await this.send({ type: "calibrate", on });
   }
 
-  /** Switch a device on or off as a speaker. */
-  async setSpeaker(kind: PartySpeaker["kind"], id: string, on: boolean): Promise<void> {
+  /** Switch a device on or off as a speaker; `take` as in `playerSync.transfer`. */
+  async setSpeaker(kind: PartySpeaker["kind"], id: string, on: boolean, take = false): Promise<void> {
     if (on && isThisPage({ kind, id })) {
       const party = partyOf(useParty.getState());
       this.speak().unlock(party === null ? null : this.timeline(party));
     }
     try {
-      this.receive(await api.put<PartyView>("/api/party/speakers", { kind, id, on }));
+      this.receive(await api.put<PartyView>("/api/party/speakers", { kind, id, on, ...(kind === "output" && { take }) }));
     } catch (error) {
       if (on && isThisPage({ kind, id })) this.silence();
       throw error;

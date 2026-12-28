@@ -1,6 +1,10 @@
-"""File locations below DATA_DIR. The database stores paths relative to DATA_DIR."""
+"""File locations below DATA_DIR and MEDIA_DIR. The database stores them without the folder, `audio/…` or
+`covers/…`, so they stay right when the audio moves to another disk."""
 
+import errno
+import os
 import re
+import secrets
 import shutil
 from pathlib import Path
 
@@ -54,20 +58,46 @@ def absolute(settings: Settings, rel_path: str) -> Path:
     relative = Path(rel_path)
     if len(relative.parts) < 2 or relative.parts[0] not in {"audio", "covers", "uploads"}:
         raise ValueError("Invalid media path")
-    target = settings.data_dir / relative
-    if ".." in relative.parts or target.resolve() != settings.data_dir.resolve() / relative:
+    # Covers are small and needed all the time, so they stay next to the database.
+    root = settings.data_dir if relative.parts[0] == "covers" else settings.media_root
+    target = root / relative
+    if ".." in relative.parts or target.resolve() != root.resolve() / relative:
         raise ValueError("Invalid media path")
     return target
 
 
+def move(source: Path, target: Path) -> None:
+    """Like `os.replace`, also to another disk: `target` is the old or the whole new file at any moment."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.replace(source, target)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+    part = target.with_name(f"{target.name}.{secrets.token_hex(4)}.part")
+    try:
+        shutil.copyfile(source, part)
+        os.replace(part, target)
+    finally:
+        part.unlink(missing_ok=True)
+    source.unlink(missing_ok=True)
+
+
+def _free(settings: Settings, folder: Path) -> int:
+    return shutil.disk_usage(folder).free - settings.min_free_space_mb * 1024**2
+
+
 def free_space(settings: Settings) -> int:
-    """Bytes that new files may take."""
-    return max(0, shutil.disk_usage(settings.data_dir).free - settings.min_free_space_mb * 1024**2)
+    """Bytes that new songs may take."""
+    return max(0, _free(settings, settings.media_root))
 
 
-def has_space(settings: Settings, incoming: int = 0) -> bool:
-    return shutil.disk_usage(settings.data_dir).free >= settings.min_free_space_mb * 1024**2 + incoming
+def has_space(settings: Settings, incoming: int = 0, *, covers: int = 0) -> bool:
+    """`covers` is the part of it that ends up next to the database. That disk always needs its reserve."""
+    return _free(settings, settings.media_root) >= incoming and _free(settings, settings.data_dir) >= covers
 
 
 def tmp_dir(settings: Settings) -> Path:
-    return settings.data_dir / "tmp"
+    """On the disk of the audio, which is finished here and then only renamed."""
+    return settings.media_root / "tmp"

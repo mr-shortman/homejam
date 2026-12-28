@@ -50,8 +50,8 @@ def test_nobody_waits_and_one_measurement_runs_at_a_time(
     assert sizes.read() == (None, True)
     assert sizes.read() == (None, True)
     release.set()
-    assert finished(sizes) == Sizes(audio=7, covers=7, backups=7)
-    assert len(measured) == 3
+    assert finished(sizes) == Sizes(audio=14, covers=7, backups=7)
+    assert len(measured) == 4
 
 
 def test_an_old_measurement_is_shown_until_the_new_one_is_done(
@@ -88,7 +88,8 @@ def test_an_error_keeps_the_old_sizes_and_is_not_repeated(
 
 
 def test_stats_show_the_sizes(admin_client: TestClient, settings: Settings) -> None:
-    write(settings.audio_dir / "a", 3)
+    write(settings.audio_dir / "a", 2)
+    write(settings.library_dir / "Artist" / "Album" / "01 - Song.flac", 1)
     deadline = time.monotonic() + 5
     storage = admin_client.get("/api/admin/stats").json()["storage"]
     while storage["measuring"] and time.monotonic() < deadline:

@@ -11,6 +11,7 @@ import { CrossfadeControl } from "../player/CrossfadeControl";
 import { DEVICE_ICONS } from "../player/deviceIcons";
 import { fill } from "../player/sliders";
 import { usePlayer } from "../player/store";
+import { useTakeSpeaker } from "../player/TakeSpeaker";
 import { Button, IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { InviteDialog } from "./InviteDialog";
@@ -164,6 +165,7 @@ function SpeakerRow({ type, name, hint, speaker, disabled = false, canChange, on
 function Speakers({ party, userId, isHost }: { party: Party; userId: number; isHost: boolean }) {
   const t = useT(messages);
   const { run } = useAction();
+  const { ask, dialog } = useTakeSpeaker((error) => void run(() => Promise.reject(error as Error)));
   const thisName = useDeviceName((state) => state.name);
   const devices = useQuery({
     queryKey: ["devices"],
@@ -185,7 +187,7 @@ function Speakers({ party, userId, isHost }: { party: Party; userId: number; isH
   const calibrating = party.calibration_at_ms !== null;
   const ticking = party.speakers.filter((speaker) => speaker.kind === "client").length;
   const change = (kind: PartySpeaker["kind"], id: string) => (on: boolean) =>
-    void run(() => partySync.setSpeaker(kind, id, on));
+    ask((take) => partySync.setSpeaker(kind, id, on, take));
   const nameOf = (id: number) => party.members.find((member) => member.id === id)?.username ?? "";
 
   return (
@@ -247,6 +249,7 @@ function Speakers({ party, userId, isHost }: { party: Party; userId: number; isH
           {ticking < 2 && <p className="mt-1.5 text-sm text-text-muted">{t("calibrateNeedsTwo")}</p>}
         </div>
       )}
+      {dialog}
     </section>
   );
 }

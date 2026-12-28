@@ -54,6 +54,9 @@ class StorageStats(BaseModel):
     db_bytes: int
     disk_free_bytes: int
     disk_total_bytes: int
+    # The disk of the audio, None when it is the one of the database.
+    media_disk_free_bytes: int | None
+    media_disk_total_bytes: int | None
 
 
 class YtDlpStats(BaseModel):
@@ -134,6 +137,8 @@ def get_stats(
     disk = shutil.disk_usage(settings.data_dir)
     folder_sizes: FolderSizes = request.app.state.folder_sizes
     sizes, measuring = folder_sizes.read()
+    is_split = settings.media_root.stat().st_dev != settings.data_dir.stat().st_dev
+    media_disk = shutil.disk_usage(settings.media_root) if is_split else None
     return StatsOut(
         tracks=TrackCounts(total=total, ready=ready, failed=failed, pending=pending),
         users=db.scalar(select(func.count(User.id))) or 0,
@@ -145,6 +150,8 @@ def get_stats(
             db_bytes=_db_bytes(settings),
             disk_free_bytes=disk.free,
             disk_total_bytes=disk.total,
+            media_disk_free_bytes=media_disk.free if media_disk else None,
+            media_disk_total_bytes=media_disk.total if media_disk else None,
         ),
         ytdlp=YtDlpStats(
             version=downloader.ytdlp_version(),

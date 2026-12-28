@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+from collections.abc import Collection, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -109,8 +110,12 @@ class OutputItem:
     # The bridge can go on to the next track by itself, and let two tracks overlap.
     follows: bool = False
     fades: bool = False
+    # Several of them can play in sync, when the bridge is told which.
+    groups: bool = False
     # What the bridge was told about the next track, the newest last.
     offers: list[Offer] = field(default_factory=list)
+    # In a party: the speakers that play along with this one, as the bridge knows it.
+    others: list[int] = field(default_factory=list)
     # In a party: the play before the current one, which the speaker may still be at.
     previous_play_id: str | None = None
 
@@ -123,6 +128,7 @@ class OutputItem:
         self.missed_seek = False
         self.heard_at = None
         self.offers = []
+        self.others = []
         self.previous_play_id = None
 
 
@@ -188,7 +194,7 @@ class OutputHub:
             .where(UserOutput.user_id == session.user_id)
             .order_by(Output.name.collate("NOCASE"), Output.id)
         ).all()
-        active = session.active
+        active = session.outputs
         result = []
         for row in rows:
             item = self._remember(row)
@@ -201,10 +207,11 @@ class OutputHub:
                     "type": TARGET_TYPES[row.kind],
                     "volume": item.volume,
                     "online": item.online,
-                    "active": active is not None and active.kind == "output" and active.output_id == row.id,
+                    "active": row.id in active,
                     "is_group": row.is_group,
                     "last_seen_at": None,
                     "party": True,
+                    "group_key": str(row.bridge_id) if item.groups else None,
                 }
             )
         return result
@@ -277,12 +284,18 @@ class OutputHub:
                 item = self._remember(row)
                 item.follows = data["follows"]
                 item.fades = data["fades"]
+                item.groups = data["groups"]
                 self._set_online(item, bridge_id in self.connections)
                 self._reported_volume(item, data["volume"])
             db.commit()
             for item in self._of_bridge(bridge_id):
                 if item.external_id not in seen:
                     self._set_online(item, False)
+            for item in self._of_bridge(bridge_id):
+                session = self._session_of(item)
+                # The others can do without the one that was told what to play.
+                if not item.online and session and any(map(self.is_online, session.others)):
+                    self._withdraw(db, session, {item.id}, None)
             connection = self.connections.get(bridge_id)
             if connection is not None and not connection.reconciled:
                 connection.reconciled = True
@@ -304,6 +317,7 @@ class OutputHub:
                 if item.missed_seek:
                     item.position_revision = -1
                 self.apply(db, session)
+                self.send_members(session)
             elif session.is_playing:
                 self.apply(db, session, reload=True)
                 self.hub.commit(db, session)
@@ -336,12 +350,12 @@ class OutputHub:
                 self.hub.party.output_gone(db, output_id, user_id)
 
     def _drop_sessions(self, db: Session, item: OutputItem, user_id: int | None) -> None:
-        for session in list(self.hub.sessions.values()):
-            active = session.active
-            if active is None or active.kind != "output" or active.output_id != item.id:
-                continue
-            if user_id is None or session.user_id == user_id:
-                self.hub.drop_active(db, session, "target_lost" if user_id is None else None)
+        for session in self._sessions_with(item.id):
+            if user_id is None:
+                # All speakers of a group are behind the same bridge.
+                self.hub.drop_active(db, session, "target_lost")
+            elif session.user_id == user_id:
+                self._withdraw(db, session, {item.id}, None)
 
     def delete_unused(self, db: Session, cutoff: Any) -> int:
         """Outputs not seen since `cutoff` that are in nobody's account; online ones count as seen now."""
@@ -362,6 +376,91 @@ class OutputHub:
             for output_id in unused:
                 self.items.pop(output_id, None)
             return len(unused)
+
+    # --- several speakers and several users ------------------------------------------------------------
+
+    def can_group(self, output_ids: Sequence[int]) -> bool:
+        """Only speakers of one bridge that keeps them in sync."""
+        items = [self.items[output_id] for output_id in output_ids]
+        return all(item.groups for item in items) and len({item.bridge_id for item in items}) == 1
+
+    def _sessions_with(self, output_id: int) -> list[PlayerSession]:
+        return [session for session in self.hub.sessions.values() if output_id in session.outputs]
+
+    def used_by_others(self, db: Session, output_ids: Sequence[int], user_id: int) -> list[dict[str, str]]:
+        """Who hears music on these speakers now, with the names of the speakers."""
+        used = []
+        for output_id in output_ids:
+            item = self.items[output_id]
+            listeners = [
+                session.user_id
+                for session in self._sessions_with(output_id)
+                if session.is_playing and session.user_id != user_id
+            ]
+            party = self.hub.party.parties.get(item.party_id or "")
+            if party is not None and party.is_playing and user_id not in party.members:
+                listeners.append(party.host_id)
+            for listener in listeners:
+                user = db.get(User, listener)
+                used.append({"name": item.name, "user": user.username if user is not None else ""})
+        return used
+
+    def claim(self, db: Session, output_ids: Collection[int], keep: PlayerSession | None = None) -> None:
+        """The speakers belong to `keep` or to a party now, and to nobody else."""
+        ids = set(output_ids)
+        for session in list(self.hub.sessions.values()):
+            if session is not keep and ids.intersection(session.outputs):
+                self._withdraw(db, session, ids, "taken_over")
+        if keep is not None:
+            for output_id in ids:
+                if self.items[output_id].party_id is not None:
+                    self.hub.party.output_gone(db, output_id)
+
+    def _withdraw(self, db: Session, session: PlayerSession, ids: Collection[int], notice: Any) -> None:
+        """The session loses these speakers and goes on with the others, if there are any."""
+        from homejam.player import Target
+
+        before = session.outputs
+        rest = [output_id for output_id in before if output_id not in ids]
+        lost = [self.items[output_id].name for output_id in before if output_id in ids]
+        if not lost:
+            return
+        leader = self.items[before[0]]
+        in_use = session.is_playing or leader.user_id == session.user_id
+        if not in_use:
+            notice = None
+        if not rest:
+            self.hub.drop_active(db, session, notice)
+            return
+        now = self.hub.clock()
+        session.revision += 1
+        session.notice = notice
+        session.notice_name = lost[0] if notice is not None else None
+        if rest[0] == before[0]:
+            session.others = rest[1:]
+            self.send_members(session)
+        else:
+            # Another speaker gets the track from here on. It is still the same play.
+            session.set_position(session.position(now), now)
+            session.continued = True
+            self.release(session)
+            session.active = Target("output", str(rest[0]))
+            session.others = rest[1:]
+            session.paused_since = now
+            self.apply(db, session)
+        self.hub.commit(db, session)
+
+    def members(self, item: OutputItem, others: Sequence[int] = ()) -> dict[str, Any]:
+        """The part of a command that names all speakers that play. Older bridges play in whole groups."""
+        if not item.groups:
+            return {}
+        items = [item, *(self.items[output_id] for output_id in others if output_id in self.items)]
+        return {"members": [member.external_id for member in items]}
+
+    def send_members(self, session: PlayerSession) -> None:
+        item = self._item_of(session)
+        if item is not None and item.groups and item.user_id == session.user_id and item.play_id is not None:
+            self._send(item, "members", item.play_id, **self.members(item, session.others))
 
     # --- commands -------------------------------------------------------------------------------------
 
@@ -463,11 +562,7 @@ class OutputHub:
                 if item.user_id == session.user_id:
                     self._stop(item)
                 return
-        previous = self._session_of(item)
-        if previous is not None and previous is not session:
-            self.hub.drop_active(db, previous, "taken_over")
-        if item.party_id is not None:
-            self.hub.party.output_gone(db, item.id)
+        self.claim(db, session.outputs, session)
         position = session.position(now)
         if item.user_id != session.user_id or item.entry != session.entry:
             # Moved here from another device: from the threshold on the other side has counted the play.
@@ -491,6 +586,7 @@ class OutputHub:
             item.play_id,
             track=track_out(track, _duration_ms(track), normalize),
             position_ms=position,
+            **self.members(item, session.others),
         )
 
     def _stop(self, item: OutputItem) -> None:
@@ -533,6 +629,7 @@ class OutputHub:
             "play_id": item.play_id,
             "counted": item.counted,
             "heard_ms": item.heard_ms,
+            "others": session.others,
         }
         if item.offers:
             stored["next"] = asdict(item.offers[-1])
@@ -546,6 +643,7 @@ class OutputHub:
             return False
         now = self.hub.clock()
         session.active = Target("output", str(item.id))
+        session.others = [output_id for output_id in stored.get("others") or [] if output_id in self.items]
         session.is_playing = True
         session.anchor_at = now
         item.user_id = session.user_id

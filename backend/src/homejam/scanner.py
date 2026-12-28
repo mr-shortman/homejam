@@ -9,7 +9,7 @@ import threading
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -23,7 +23,7 @@ from homejam.events import EventPublisher, changed, track_event
 from homejam.importer import job_event
 from homejam.models import ScanEntry, Upload, User, utcnow
 from homejam.schemas import UtcDateTime
-from homejam.uploads import MAX_FILE_BYTES, add_upload, import_uploads
+from homejam.uploads import MAX_FILE_BYTES, add_upload, import_uploads, read_path
 from homejam.worker import Worker
 
 logger = logging.getLogger(__name__)
@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 MAX_JOB_SONGS = 100
 # In front of the signature of a file without readable audio: it is not copied again until it changes.
 _UNREADABLE = "unreadable:"
-_EXTENSIONS = frozenset(
+AUDIO_SUFFIXES = frozenset(
     [
         ".aac",
         ".aif",
@@ -167,6 +167,7 @@ class Scanner:
                         item.file,
                         item.name,
                         auto_private=self.settings.import_private,
+                        place=read_path(PurePosixPath(item.shown)),
                     )
                     added[upload.id] = upload.source_id
                 except OSError:
@@ -210,8 +211,9 @@ class Scanner:
             self.worker.wake()
 
     def _folder(self, owner: int, root: Path, known: dict[str, str]) -> None:
-        data = self.settings.data_dir.resolve()
-        if not root.is_absolute() or not root.is_dir() or root.resolve() != root or root.is_relative_to(data):
+        own = [folder.resolve() for folder in (self.settings.data_dir, self.settings.media_root)]
+        is_folder = root.is_absolute() and root.is_dir() and root.resolve() == root
+        if not is_folder or any(root.is_relative_to(folder) for folder in own):
             self.status.skipped += 1
             return
         root = root.resolve()
@@ -233,11 +235,11 @@ class Scanner:
             # No symlink traversal, including in ancestors. Open relative to a pinned directory descriptor.
             for directory, dirs, names, fd in os.fwalk(root, onerror=failed, follow_symlinks=False):
                 # Sorted like the files: "CD 1" comes before "CD 2" on every file system.
-                dirs[:] = sorted(d for d in dirs if not d.startswith(".") and Path(directory, d) != data)
+                dirs[:] = sorted(d for d in dirs if not d.startswith(".") and Path(directory, d) not in own)
                 for name in sorted(names):
                     if self.stop.is_set():
                         return
-                    if name.startswith(".") or Path(name).suffix.lower() not in _EXTENSIONS:
+                    if name.startswith(".") or Path(name).suffix.lower() not in AUDIO_SUFFIXES:
                         continue
                     try:
                         item = self._fetch(root, Path(directory, name), fd, known)

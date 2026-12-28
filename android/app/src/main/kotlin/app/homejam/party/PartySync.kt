@@ -239,12 +239,13 @@ class PartySync(
         change("POST", "/invitations/${escaped(invitation.partyId)}/decline")
     }
 
-    /** Switch a device on or off as a speaker. */
-    suspend fun setSpeaker(kind: String, id: String, on: Boolean) {
+    /** Switch a device on or off as a speaker; [take] as in `PlayerSync.transfer`. */
+    suspend fun setSpeaker(kind: String, id: String, on: Boolean, take: Boolean = false) {
         change("PUT", "/speakers", buildJsonObject {
             put("kind", kind)
             put("id", id)
             put("on", on)
+            if (kind == "output") put("take", take)
         })
     }
 

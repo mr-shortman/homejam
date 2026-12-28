@@ -151,6 +151,32 @@ as well and add `--remove-orphans` to the first `docker compose up`, otherwise t
 database and backups by itself at the first start; going back to the old version means renaming `data/homejam.db` back.
 The Android and iOS apps have new ids: install them anew, log in and delete the old ones.
 
+## Database and music on two disks
+
+The database is small and wants a fast disk, the music is large. `./setup.sh server` asks for a folder for each:
+
+| Folder | Contents |
+|---|---|
+| `HOMEJAM_DATA`, for example on an SSD | database, covers, database backups, models, `cookies.txt` |
+| `HOMEJAM_MEDIA`, for example on an HDD | `music/` originals as `Artist/Album/01 - Title.flac`, `audio/` the copies for playback, `uploads/`, unfinished files |
+
+**With a library that is there already** run `./setup.sh move`, or without questions:
+
+```sh
+HOMEJAM_DATA=/srv/homejam HOMEJAM_MEDIA=/mnt/hdd/homejam ./setup.sh move --yes
+```
+
+- To move only the database, name the present folder for the music: nothing in it is copied.
+- The music is copied while the server runs. It only stops at the end, for the last changes and the database, which is checked after
+  copying. After an error the server goes on with the old folders, and the same command continues where it stopped.
+- The old copies stay until you delete them. Both folders the same brings everything together again.
+- Choose a folder on the disk instead of the whole disk. Neither folder may lie in the other one.
+- When the disk with the music is not mounted, the server does not start instead of taking all songs for lost.
+
+The library of [another server](#merging-two-servers) finds its place in both folders by itself, whatever it looks like there.
+
+By hand: stop the server, move `audio`, `music` and `uploads`, append `:compose.media.yaml` to `COMPOSE_FILE` and set `HOMEJAM_MEDIA`.
+
 ## Backups
 
 **Once, into one file:** `./setup.sh backup now` writes the settings, a fresh snapshot of the database and all music into a `.tar`, while the
@@ -176,6 +202,7 @@ encrypted and with older versions: it writes a fresh snapshot (`docker compose e
    RESTIC_REST_PASSWORD=...
    RESTIC_PASSWORD_FILE=/etc/homejam-backup.pass
    HOMEJAM_DATA=/opt/homejam/data
+   # HOMEJAM_MEDIA=/mnt/hdd/homejam      with the music on another disk
    ```
 
    With `--append-only` on the rest-server somebody who takes over this server cannot delete the backups. Old versions are then
@@ -191,7 +218,7 @@ encrypted and with older versions: it writes a fresh snapshot (`docker compose e
    ```
 
 **Restore,** also to try it out: `restic restore latest --target /restore` brings back the folders with their full paths. Put the data
-folder and `.env` in their places, copy `backups/latest.db` to `homejam.db` (there must be no `homejam.db-wal` or `homejam.db-shm`
+folder, the one of the music if it is another one, and `.env` in their places, copy `backups/latest.db` to `homejam.db` (there must be no `homejam.db-wal` or `homejam.db-shm`
 from before), let everything belong to 1000:1000 and start the server. Two servers must not run with the same speakers at once, so
 start a trial without the network.
 
@@ -220,7 +247,7 @@ The short way for a small library is `backup now` and `restore`. With much music
 
 1. Prepare the new server up to `docker compose pull`, with the same version, and copy `.env`: `SESSION_SECRET` keeps the tokens of
    bridges and analyzers valid. Only change `PUBLIC_URL` and the proxy.
-2. Copy the data folder with `rsync -a` while the old server still runs. That takes the longest and changes nothing.
+2. Copy the data folder, and `HOMEJAM_MEDIA` if there is one, with `rsync -a` while the old server still runs. That takes the longest and changes nothing.
 3. Stop the old server (`docker compose stop homejam`), run `rsync -a --delete` once more and start the new one. Stopped first, the
    database is complete; a copy of a running one can be damaged.
 4. Set `SERVER_URL` of the bridge and the analyzer to the new address. In the apps it is changed under Settings → Account. A new
@@ -242,11 +269,17 @@ Environment variables of the server, in `.env`:
 | `TRAEFIK_CERTRESOLVER` | unset | For `compose.traefik-labels.yaml`: its certificate resolver, empty if it has the certificate already |
 | `SESSION_SECRET` | dev value | Key for the hashes of logins and tokens. With an https `PUBLIC_URL` the app refuses to start with less than 32 characters. A new value logs everybody out and makes all tokens invalid |
 | `HOMEJAM_DATA` | `./data` | Compose: folder on the host for database, audio, covers and backups. A relative path begins with `./` |
+| `HOMEJAM_MEDIA` | the data folder | Host folder for `compose.media.yaml`: audio, originals and uploads, see [two disks](#database-and-music-on-two-disks) |
 | `HOMEJAM_PORT` | `8000` | Compose: port on `127.0.0.1` for Tailscale or a proxy on the host |
 | `HOMEJAM_VERSION` | `latest` | Compose: tag of the images. `local` with images built here |
 | `DATA_DIR` | `./data` (image: `/data`) | The same folder as the server sees it. Leave it alone with Docker |
+| `MEDIA_DIR` | unset (`/media` with `compose.media.yaml`) | The folder of the music as the server sees it |
 | `MAX_PARALLEL_DOWNLOADS` | `2` | Downloads at the same time |
 | `MAX_PARALLEL_UPLOADS` | `2` | Own music files converted at the same time, besides the downloads |
+| `MUSIC_FOLDER`, `MUSIC_FOLDER_2` to `_5` | unset | Host folders for `compose.folders.yaml`, see [Music folders](#music-folders) |
+| `MUSIC_FOLDERS` | unset | The same without Docker: absolute paths with `;` between them |
+| `MUSIC_SCAN_MINUTES` | `15` | Time between two searches for changes in the music folders |
+| `LIBRARY_FOLDER` | `music` next to `audio` | Where originals get readable names. With Compose, the host path for `compose.library.yaml` |
 | `IMPORT_USER` | unset | Name of the account that owns the automatic imports. Required with `IMPORT_FOLDER` |
 | `IMPORT_FOLDER` | unset | Absolute music directory outside the data directory. With Compose, the host path for `compose.music.yaml` |
 | `IMPORT_PRIVATE` | `true` | Add automatic imports privately. Set to `false` for shared imports |
@@ -299,7 +332,46 @@ tried again.
 The pacman package installs `cd-paranoia` and `flac`, the AppImage contains them. When the app says that the user may not read the
 drive, add them to the group of `/dev/sr0`, usually `optical` or `cdrom`. CDs that begin with data are not supported.
 
+## Music folders
+
+Homejam can play a collection where it lies, without copying it. The folders are mounted read-only, so nothing in them can change.
+
+`./setup.sh server` asks for up to five folders under "More settings". By hand, append `:compose.folders.yaml` to `COMPOSE_FILE` in `.env` and name them:
+
+```dotenv
+MUSIC_FOLDER=/data/music
+MUSIC_FOLDER_2=/mnt/nas/flac
+```
+
+Run `docker compose up -d`, then open **Admin → Music folders** and choose who sees the songs: everybody, or only one account. The songs
+appear as they are read. Homejam looks for changes every 15 minutes and when you press the button.
+
+- The files have to be readable for the user 1000 of the container (`chmod -R o+rX`).
+- Tags count first. What they do not say comes from the place of the file, `Artist/Album/01 - Title.flac`, also with `CD 1` in between or a year
+  as in `Album (1999)`. `cover.jpg`, `folder.jpg` and the like are used when a file has no picture of its own.
+- `data/` gets an AAC copy and the cover of every song, because phones, parties and speakers need them. That is about 2 MB per minute.
+  Lossless formats other than FLAC also get a FLAC copy.
+- Move, rename or retag files as you like. A song whose file is gone still plays, but not lossless; the admin area shows how many there are.
+- A song that the library already has from elsewhere waits under **Downloads → Audio quality**.
+- "Stop using" removes the songs from the library, and from playlists and likes. The files stay.
+
+Without Docker set `MUSIC_FOLDERS=/data/music;/mnt/nas/flac`.
+
+## Files with readable names
+
+The originals of downloads, uploads and CDs lie in `data/music`, or in `HOMEJAM_MEDIA/music`, as `Artist/Album/01 - Title.flac`. Downloads carry title, artist, album and cover as
+tags (Opus files without the cover), so other programs can use them as well. Files that you uploaded are not changed. Homejam moves a
+file when you change its song. Do not change files there yourself; use a music folder for your own collection.
+
+Private songs, the whole recording of cut songs and the copies for playback stay in `data/audio` under their ids. Songs that were downloaded
+before 2026-12-24 have no original.
+
+For another place, append `:compose.library.yaml` to `COMPOSE_FILE` and set `LIBRARY_FOLDER=/srv/homejam-music`. It has to belong to the
+user 1000, must not be one of the music folders, and is then not part of the backups of `setup.sh`.
+
 ## Automatic folder imports
+
+This is an inbox: Homejam copies what it finds. To play a collection in place see [Music folders](#music-folders).
 
 Automatic imports are off by default. `./setup.sh server` asks for them under "More settings". By hand, `IMPORT_USER` is the name of the
 account that owns the songs. New songs are private by default. A possible replacement goes to

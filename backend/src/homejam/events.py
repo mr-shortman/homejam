@@ -201,6 +201,11 @@ class EventBus:
         with self._lock:
             return {topic: self._version(topic, user_id, is_admin) for topic in TOPICS}
 
+    def shared_version(self, topic: Topic) -> int:
+        """Of what everybody sees of the topic."""
+        with self._lock:
+            return self._for_all[topic]
+
     def _version(self, topic: str, user_id: int, is_admin: bool) -> int:
         own = self._for_user[user_id][topic] if user_id in self._for_user else 0
         return self._for_all[topic] + own + (self._for_admins[topic] if is_admin else 0)

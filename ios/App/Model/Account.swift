@@ -29,6 +29,7 @@ final class Account {
     /// Newer than what the loaded lists say.
     private var likes: [Int: Bool] = [:]
     var toast: Toast?
+    var speakerQuestion: SpeakerQuestion?
 
     @ObservationIgnored private var stream: ServerStream!
     @ObservationIgnored private var engine: AudioEngine!
@@ -708,6 +709,35 @@ final class Account {
             }
         }
     }
+
+    /// Runs a change that needs a speaker. When it plays for somebody else, the user is asked first; `run` gets the answer.
+    func takeSpeaker(
+        done: (@MainActor () -> Void)? = nil, _ run: @escaping @MainActor (_ take: Bool) async throws -> Void
+    ) {
+        Task {
+            do {
+                try await run(false)
+                done?()
+            } catch let error as APIError where error.code == "speaker_in_use" {
+                speakerQuestion = SpeakerQuestion(speakers: error.speakers) { [weak self] in
+                    self?.attempt {
+                        try await run(true)
+                        done?()
+                    }
+                }
+            } catch is CancellationError {
+            } catch {
+                done?()
+                toast = Toast(text: errorText(error))
+            }
+        }
+    }
+}
+
+/// A speaker that somebody else uses, and what to do after a yes.
+struct SpeakerQuestion {
+    var speakers: [SpeakerUse]
+    var run: @MainActor () -> Void
 }
 
 struct Toast: Equatable {

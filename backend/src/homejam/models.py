@@ -483,6 +483,57 @@ class ScanEntry(Base):
     signature: Mapped[str] = mapped_column(String)
 
 
+class MusicFolder(Base):
+    """A folder of the operator that an admin has put into use (`folders.py`). Its files stay there."""
+
+    __tablename__ = "music_folders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # As `MUSIC_FOLDERS` calls it. Where it is now stands only in the configuration.
+    name: Mapped[str] = mapped_column(String, unique=True)
+    # The only user who sees its songs; null = everybody.
+    private_to: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_scan_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class FolderFile(Base):
+    """A file in a `MusicFolder` as the last scan saw it. It stays when its song is deleted, so that the song
+    does not come back."""
+
+    __tablename__ = "folder_files"
+    __table_args__ = (
+        UniqueConstraint("folder_id", "path", name="uq_folder_files_path"),
+        Index("ix_folder_files_source_id", "source_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    folder_id: Mapped[int] = mapped_column(ForeignKey("music_folders.id", ondelete="CASCADE"))
+    # Below the folder, with `/`.
+    path: Mapped[str] = mapped_column(String)
+    # Size and time of the last change.
+    signature: Mapped[str] = mapped_column(String)
+    # The id of its audio, null = not readable. It stays while only the tags of the file change.
+    source_id: Mapped[str | None] = mapped_column(String)
+    # Of the audio alone, to recognize a file after its tags were changed.
+    audio_hash: Mapped[str | None] = mapped_column(String)
+    # What its tags and its path said (`uploads.FileMetadata`): only what changes in them changes the song.
+    tags: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    missing: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+
+
+class LibraryFile(Base):
+    """An original that has a readable name in the library folder (`filing.py`)."""
+
+    __tablename__ = "library_files"
+
+    source_id: Mapped[str] = mapped_column(String, primary_key=True)
+    path: Mapped[str] = mapped_column(String, unique=True)
+    # Hash of the tags that were written into it; null = the file is as it came.
+    tags: Mapped[str | None] = mapped_column(String)
+
+
 class Upload(Base):
     """An own music file that waits for its import."""
 

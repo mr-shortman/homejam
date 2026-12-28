@@ -67,7 +67,7 @@ class FolderSizes:
         sizes: Sizes | None = None
         try:
             sizes = Sizes(
-                audio=folder_bytes(self._settings.audio_dir),
+                audio=folder_bytes(self._settings.audio_dir) + folder_bytes(self._settings.library_dir),
                 covers=folder_bytes(self._settings.covers_dir),
                 backups=folder_bytes(self._settings.backups_dir),
             )

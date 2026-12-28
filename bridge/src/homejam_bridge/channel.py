@@ -121,6 +121,10 @@ class Channel:
                     await self._prepare()
             elif action == "volume":
                 await self.output.set_volume(command["volume"])
+            elif action == "members":
+                # Not about one track: the output may have gone on to the next one meanwhile.
+                if self.loaded:
+                    await self.output.set_members(command["members"])
             elif command.get("play_id") != self._play_id:
                 logger.debug("%s: %s for another track ignored", self.output.name, action)
             elif action == "stop":
@@ -149,6 +153,8 @@ class Channel:
         self._play_id = command["play_id"]
         self._last = Snapshot(Status.LOADING)
         self._loaded_at = self.clock()
+        # Remembered first: the speakers are gathered while the track is loaded.
+        self.output.members = command.get("members")
         await self.output.load(self._media, command.get("position_ms") or 0)
 
     def _media_of(self, track: dict[str, Any]) -> Media:

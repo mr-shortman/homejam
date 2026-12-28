@@ -499,6 +499,18 @@ struct DevicesView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .buttonStyle(.plain)
+        .alert(
+            "Take over the speaker?",
+            isPresented: Binding { account.speakerQuestion != nil } set: { if !$0 { account.speakerQuestion = nil } },
+            presenting: account.speakerQuestion
+        ) { question in
+            Button("Take over") { question.run() }
+            Button("Cancel", role: .cancel) {}
+        } message: { question in
+            let uses = question.speakers.map { String(localized: "\($0.user) is listening on \($0.name) right now.") }
+            let consequence = String(localized: "The music there stops or goes on without this speaker.")
+            Text(verbatim: (uses + [consequence]).joined(separator: "\n"))
+        }
     }
 
     private var devices: some View {
@@ -511,12 +523,22 @@ struct DevicesView: View {
                     if player.role == .remote { move { try await account.sync.transferHere() } }
                 }
                 ForEach(devices.filter { $0.id != account.api.clientId }) { device in
-                    let active = player.role == .remote && player.target?.id == device.id
+                    let active = plays(device)
+                    let group = mates(device, devices)
+                    let rest = group.filter { $0.id != device.id && plays($0) }
                     row(
                         name: device.name, second: device.online ? nil : "Not reachable",
-                        symbol: deviceSymbol(device.type), active: active, enabled: device.online
+                        symbol: deviceSymbol(device.type), active: active, enabled: device.online,
+                        together: group.count < 2
+                            ? nil
+                            : Together(isOn: active, enabled: !active || !rest.isEmpty) {
+                                playTogether(active ? rest : rest + [device])
+                            }
                     ) {
-                        if !active { move { try await account.sync.transfer(kind: device.kind, id: device.id) } }
+                        guard !active || !rest.isEmpty else { return }
+                        account.takeSpeaker(done: { dismiss() }) { take in
+                            try await account.sync.transfer(kind: device.kind, id: device.id, take: take)
+                        }
                     }
                 }
                 if player.role == .remote, let volume = player.target?.volume {
@@ -541,7 +563,55 @@ struct DevicesView: View {
         dismiss()
     }
 
+    private func plays(_ device: Device) -> Bool {
+        player.role == .remote && player.target?.plays(device) == true
+    }
+
+    /// The speakers that can play together with this one, itself included; those that are away only count while they play.
+    private func mates(_ device: Device, _ devices: [Device]) -> [Device] {
+        guard let key = device.groupKey, device.online || plays(device) else { return [] }
+        return devices.filter { $0.groupKey == key && ($0.online || plays($0)) }
+    }
+
+    private func playTogether(_ speakers: [Device]) {
+        guard let first = speakers.first else { return }
+        account.takeSpeaker { take in
+            try await account.sync.transfer(
+                kind: "output", id: first.id, others: speakers.dropFirst().map(\.id), take: take)
+        }
+    }
+
+    /// The tick of a speaker that can play together with others.
+    private struct Together {
+        var isOn: Bool
+        var enabled: Bool
+        var change: () -> Void
+    }
+
     private func row(
+        name: String, second: LocalizedStringKey?, symbol: String, active: Bool, enabled: Bool,
+        together: Together? = nil, _ run: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 0) {
+            choice(name: name, second: second, symbol: symbol, active: active, enabled: enabled, run)
+            if let together {
+                Button(action: together.change) {
+                    Image(systemName: together.isOn ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(palette(together.isOn ? .accent : .muted))
+                        .frame(width: 48, height: 60)
+                        .contentShape(.rect)
+                }
+                .disabled(!together.enabled)
+                .opacity(together.enabled ? 1 : 0.45)
+                .accessibilityLabel("Also play on \(name)")
+                .accessibilityAddTraits(together.isOn ? .isSelected : [])
+            }
+        }
+        .plainRow()
+    }
+
+    private func choice(
         name: String, second: LocalizedStringKey?, symbol: String, active: Bool, enabled: Bool,
         _ run: @escaping () -> Void
     ) -> some View {
@@ -562,6 +632,5 @@ struct DevicesView: View {
         }
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.45)
-        .plainRow()
     }
 }

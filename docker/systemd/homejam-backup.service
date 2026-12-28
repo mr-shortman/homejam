@@ -6,7 +6,7 @@ After=network-online.target docker.service
 
 [Service]
 Type=oneshot
-# RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE and, if the data is not in /opt/homejam/data, HOMEJAM_DATA
+# RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE and, if the data is not in /opt/homejam/data, HOMEJAM_DATA and HOMEJAM_MEDIA
 EnvironmentFile=/etc/homejam-backup.env
 Environment=RESTIC_CACHE_DIR=/var/cache/homejam-backup
 CacheDirectory=homejam-backup

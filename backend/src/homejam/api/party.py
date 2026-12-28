@@ -124,6 +124,8 @@ class SpeakerIn(BaseModel):
     kind: Literal["client", "output"]
     id: str = Field(min_length=1, max_length=64)
     on: bool
+    # Like `take` of a transfer.
+    take: bool | None = None
 
 
 class SpeakerVolumeIn(BaseModel):
@@ -322,7 +324,7 @@ def remove_guest(
 def set_speaker(
     body: SpeakerIn, user: User = Depends(current_user), party: PartyHub = Depends(get_party)
 ) -> Any:
-    return party.set_speaker(user.id, body.kind, body.id, body.on)
+    return party.set_speaker(user.id, body.kind, body.id, body.on, body.take)
 
 
 @router.put("/party/speakers/volume", status_code=204)

@@ -49,6 +49,7 @@ class FakeSnapserver:
         # Whether it reads the audio of the streams, and whether it sees the same folder as the bridge.
         self.reads = self.same_folder = True
         self.port = 0
+        self.number = 0
         self._server: asyncio.Server | None = None
         self._writers: list[asyncio.StreamWriter] = []
         self._readers: dict[str, asyncio.Task[None]] = {}
@@ -98,7 +99,13 @@ class FakeSnapserver:
     def answer(self, method: str, params: dict[str, Any]) -> Any:
         if method == "Server.GetStatus":
             groups = [
-                {"id": key, "muted": g["muted"], "stream_id": g["stream"], "clients": g["clients"]}
+                {
+                    "id": key,
+                    "name": g.get("name", ""),
+                    "muted": g["muted"],
+                    "stream_id": g["stream"],
+                    "clients": g["clients"],
+                }
                 for key, g in self.groups.items()
             ]
             streams = [
@@ -133,6 +140,10 @@ class FakeSnapserver:
         elif method == "Group.SetStream":
             assert params["stream_id"] in self.streams
             self.groups[params["id"]]["stream"] = params["stream_id"]
+        elif method == "Group.SetClients":
+            self.set_clients(params["id"], params["clients"])
+        elif method == "Group.SetName":
+            self.groups[params["id"]]["name"] = params["name"]
         elif method == "Group.SetMute":
             self.groups[params["id"]]["muted"] = params["mute"]
         elif method == "Client.SetVolume":
@@ -141,6 +152,27 @@ class FakeSnapserver:
         else:
             raise KeyError(method)
         return {}
+
+    def set_clients(self, group_id: str, wanted: list[str]) -> None:
+        """Like the real one: who is not in the list gets a group of its own with the same stream."""
+        group = self.groups[group_id]
+        for client in list(group["clients"]):
+            if client["id"] not in wanted:
+                group["clients"].remove(client)
+                self.number += 1
+                key = f"n{self.number}"
+                self.groups[key] = {"stream": group["stream"], "muted": False, "clients": [client]}
+        for key, other in list(self.groups.items()):
+            for client in list(other["clients"]):
+                if key != group_id and client["id"] in wanted:
+                    other["clients"].remove(client)
+                    group["clients"].append(client)
+            if not other["clients"]:
+                del self.groups[key]
+
+    def rooms(self) -> dict[str, str]:
+        """The speakers of every group with its stream."""
+        return {" ".join(sorted(c["id"] for c in g["clients"])): g["stream"] for g in self.groups.values()}
 
     async def _read(self, name: str, host: str | None, port: int | None) -> None:
         if not self.reads:
@@ -375,13 +407,11 @@ def test_another_stream_takes_the_speaker_over(audio: AudioServer) -> None:
     snapcast_test(test)
 
 
-def test_groups(audio: AudioServer) -> None:
+def test_an_old_server_plays_in_the_whole_group(audio: AudioServer) -> None:
     async def test(setup: Setup) -> None:
         fake, kitchen, bath = setup.fake, setup.outputs["Kitchen"], setup.outputs["Bath"]
         fake.join()
         await setup.watch.once()
-        assert [(o.name, o.is_group) for o in (kitchen, bath)] == [("Kitchen + 1", True), ("Bath + 1", True)]
-        assert setup.events[2:] == ["changed", "changed"]
         await kitchen.load(media(audio, track_id=1), 0)
         await plays(kitchen)
         await bath.load(media(audio, track_id=2), 0)
@@ -401,6 +431,9 @@ def test_volume(audio: AudioServer) -> None:
         clients = fake.groups["g-Kitchen"]["clients"]
         clients[1]["config"]["volume"]["percent"] = 50
         await setup.watch.once()
+        # One speaker is about itself, unless it plays for others as well.
+        assert (await kitchen.poll()).volume == 1
+        await kitchen.load(media(audio), 0)
         assert (await kitchen.poll()).volume == 0.75
 
         def volumes() -> list[tuple[int, bool]]:
@@ -417,6 +450,102 @@ def test_volume(audio: AudioServer) -> None:
         await kitchen.set_volume(0.6)
         assert volumes() == [(60, False), (20, True)]
         assert (await kitchen.poll()).volume == 0.6
+
+    snapcast_test(test)
+
+
+def test_exactly_the_chosen_speakers_play(audio: AudioServer) -> None:
+    async def test(setup: Setup) -> None:
+        fake, kitchen, bath = setup.fake, setup.outputs["Kitchen"], setup.outputs["Bath"]
+        assert kitchen.describe()["groups"] is True
+        fake.groups["g-Attic"] = {"stream": "radio", "muted": False, "clients": [fake.client("Attic")]}
+        fake.join()
+        fake.groups["g-Kitchen"] |= {"name": "Downstairs", "stream": "radio"}
+        await setup.watch.once()
+        attic = setup.outputs["Attic"]
+        # Only one speaker of a group. The other one stays with what played.
+        kitchen.members = ["snapcast:kitchen"]
+        await kitchen.load(media(audio, track_id=1), 0)
+        assert fake.rooms() == {"kitchen": "Homejam Kitchen", "bath": "radio", "attic": "radio"}
+        # Somebody else on the other one.
+        bath.members = ["snapcast:bath"]
+        await bath.load(media(audio, track_id=2), 0)
+        assert fake.rooms() == {"kitchen": "Homejam Kitchen", "bath": "Homejam Bath", "attic": "radio"}
+        # The second one comes along, and another one from elsewhere.
+        await kitchen.set_members(["snapcast:kitchen", "snapcast:attic", "snapcast:gone"])
+        assert fake.rooms() == {"attic kitchen": "Homejam Kitchen", "bath": "Homejam Bath"}
+        assert (await kitchen.poll()).status in (Status.LOADING, Status.PLAYING)
+        assert (await attic.poll()).status is None
+        await kitchen.set_members(["snapcast:kitchen"])
+        assert fake.rooms() == {"kitchen": "Homejam Kitchen", "bath": "Homejam Bath", "attic": "radio"}
+        await kitchen.stop()
+        assert fake.rooms() == {"kitchen": "radio", "bath": "Homejam Bath", "attic": "radio"}
+        await bath.stop()
+        # The group is back, with its name.
+        assert fake.rooms() == {"bath kitchen": "radio", "attic": "radio"}
+        (group,) = [group for group in fake.groups.values() if len(group["clients"]) == 2]
+        assert group["name"] == "Downstairs"
+
+    snapcast_test(test)
+
+
+def test_a_speaker_is_taken_out_of_a_group_that_plays(audio: AudioServer) -> None:
+    async def test(setup: Setup) -> None:
+        fake, kitchen, bath = setup.fake, setup.outputs["Kitchen"], setup.outputs["Bath"]
+        kitchen.members = ["snapcast:kitchen", "snapcast:bath"]
+        await kitchen.load(media(audio, track_id=1), 0)
+        await plays(kitchen)
+        assert fake.rooms() == {"bath kitchen": "Homejam Kitchen"}
+        bath.members = ["snapcast:bath"]
+        await bath.load(media(audio, track_id=2), 0)
+        assert fake.rooms() == {"kitchen": "Homejam Kitchen", "bath": "Homejam Bath"}
+        assert (await kitchen.poll()).status is Status.PLAYING
+        # The speaker whose stream it is goes to somebody else, and the rest gets a stream of its own.
+        await bath.stop()
+        await kitchen.set_members(["snapcast:kitchen", "snapcast:bath"])
+        kitchen.members = ["snapcast:kitchen"]
+        await kitchen.load(media(audio, track_id=3), 0)
+        assert fake.rooms() == {"kitchen": "Homejam Kitchen", "bath": "default"}
+        await bath.load(media(audio, track_id=1), 0)
+        assert fake.rooms() == {"kitchen": "Homejam Kitchen", "bath": "Homejam Bath"}
+        await kitchen.stop()
+        await bath.stop()
+        assert fake.rooms() == {"kitchen": "default", "bath": "default"}
+
+    snapcast_test(test)
+
+
+def test_a_group_of_speakers_from_several_ones_is_taken_apart(audio: AudioServer) -> None:
+    async def test(setup: Setup) -> None:
+        fake, bath = setup.fake, setup.outputs["Bath"]
+        fake.groups["g-Attic"] = {"stream": "radio", "muted": False, "clients": [fake.client("Attic")]}
+        fake.join()
+        await setup.watch.once()
+        kitchen = setup.outputs["Kitchen"]
+        kitchen.members = ["snapcast:kitchen"]
+        await kitchen.load(media(audio), 0)
+        bath.members = ["snapcast:attic", "snapcast:bath"]
+        await bath.load(media(audio), 0)
+        assert fake.rooms() == {"kitchen": "Homejam Kitchen", "attic bath": "Homejam Bath"}
+        await kitchen.stop()
+        await bath.stop()
+        assert fake.rooms() == {"bath kitchen": "default", "attic": "radio"}
+
+    snapcast_test(test)
+
+
+def test_groups_somebody_changed_meanwhile_stay(audio: AudioServer) -> None:
+    async def test(setup: Setup) -> None:
+        fake, kitchen = setup.fake, setup.outputs["Kitchen"]
+        fake.groups["g-Attic"] = {"stream": "default", "muted": False, "clients": [fake.client("Attic")]}
+        fake.join()
+        await setup.watch.once()
+        kitchen.members = ["snapcast:kitchen"]
+        await kitchen.load(media(audio), 0)
+        # In Snapweb: the bath joins the attic.
+        fake.set_clients("g-Attic", ["attic", "bath"])
+        await kitchen.stop()
+        assert fake.rooms() == {"kitchen": "default", "attic bath": "default"}
 
     snapcast_test(test)
 

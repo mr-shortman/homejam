@@ -601,13 +601,14 @@ class PartyHub:
             position_ms = session.position(now)
             same_track = bool(party.queue) and party.queue[at].track_id == session.track_id
             playing = session.is_playing and same_track
-            target = session.active
+            target, outputs = session.active, session.outputs
             self.hub.drop_active(db, session, None)
             self.parties[party.id] = party
             if party.queue:
                 self._enter(db, party, at, now - position_ms / 1000, position_ms if same_track else 0)
             if target is not None and playing:
-                self._add_speaker(db, party, user.id, target.kind, target.id, quiet=True)
+                for speaker_id in map(str, outputs) if outputs else [target.id]:
+                    self._add_speaker(db, party, user.id, target.kind, speaker_id, quiet=True)
                 party.is_playing = bool(party.speakers)
             self._commit(db, party)
             return self.view(user.id)
@@ -772,11 +773,20 @@ class PartyHub:
         if speaker.kind == "output":
             self.speakers.release(int(speaker.id))
 
-    def set_speaker(self, user_id: int, kind: SpeakerKind, speaker_id: str, on: bool) -> dict[str, Any]:
-        """Own devices, and outputs that the user has in the account."""
+    def set_speaker(
+        self, user_id: int, kind: SpeakerKind, speaker_id: str, on: bool, take: bool | None = None
+    ) -> dict[str, Any]:
+        """Own devices, and outputs that the user has in the account; `take` as in `PlayerHub.transfer`."""
         with self.hub.lock, self.hub.session_factory() as db:
             party = self._mine(user_id)
             if on:
+                outputs = self.hub.outputs
+                if kind == "output" and take is False and speaker_id.isdecimal():
+                    known = [int(speaker_id)] if int(speaker_id) in outputs.items else []
+                    if used := outputs.used_by_others(db, known, user_id):
+                        raise AppError(
+                            409, "speaker_in_use", "Somebody else uses the speaker", {"speakers": used}
+                        )
                 self._add_speaker(db, party, user_id, kind, speaker_id)
             else:
                 speaker = self._speaker(party, kind, speaker_id)

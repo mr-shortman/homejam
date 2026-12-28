@@ -6,8 +6,8 @@ Self-hosted music streaming for a household or circle of friends, in the style o
 
 ![The home page of the web app](docs/images/home.jpg)
 
-- **Fill it from anywhere:** search YouTube Music for songs, albums and whole artists, YouTube and SoundCloud for the rest, import Spotify playlists, upload your files, watch a
-  folder or read audio CDs.
+- **Fill it from anywhere:** search YouTube Music for songs, albums and whole artists, YouTube and SoundCloud for the rest, import Spotify playlists, upload your files, read
+  audio CDs, or play the collection you already have on the server.
 - **Listen everywhere:** browser, desktop (Linux, Windows), Android and iPhone, also offline. Lossless where the source is.
 - **Play together:** every device controls every other one, speakers at home (Chromecast, Sonos, DLNA, Snapcast), and parties where guests add
   songs without an account.
@@ -71,8 +71,8 @@ Each of these can run on the computer of the server or on another one. There, lo
   [More](docs/speakers.md)
 - **Search by sound:** `./setup.sh analyzer`, best on a PC with an NVIDIA card. It only has to be on for new songs.
   [More](docs/sound-search.md)
-- **A folder with your music:** `./setup.sh server` → "More settings". New files in it are imported by themselves.
-  [More](docs/server.md#automatic-folder-imports)
+- **Your music collection:** `./setup.sh server` → "More settings". Homejam plays the files where they are, or imports what arrives in a folder.
+  [More](docs/server.md#music-folders)
 - **CDs:** with the desktop app for Linux. [More](docs/server.md#audio-cds)
 
 ## Every day
@@ -81,6 +81,7 @@ Each of these can run on the computer of the server or on another one. There, lo
 |---|---|
 | `./setup.sh update` | New version. Do this regularly, and first of all when downloads fail |
 | `./setup.sh backup` | Everything into one file now, or every night encrypted to another disk or computer |
+| `./setup.sh move` | Move the database or the music to another disk, for example to an SSD and an HDD |
 | `./setup.sh restore FILE` | Bring a backup back, also on a new computer |
 | `./setup.sh status` | What runs, address, free space |
 | `./setup.sh logs` | What the server says, `logs bridge` for one part |

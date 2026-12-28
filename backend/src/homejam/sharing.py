@@ -43,7 +43,7 @@ AUDIO_FIELDS = (
 def make_shared(db: Session, settings: Settings, track: Track) -> Track:
     """Everybody sees the private `track` from now on. Commits; returns the shared track, which is
     another one when the library has the same source meanwhile."""
-    return _move(db, settings, track, None)
+    return move(db, settings, track, None)
 
 
 def make_private(db: Session, settings: Settings, track: Track, user: User) -> Track:
@@ -62,7 +62,7 @@ def make_private(db: Session, settings: Settings, track: Track, user: User) -> T
         .where(ImportJobItem.track_id == track.id, ImportJobItem.job_id.in_(foreign_jobs))
         .values(track_id=None)
     )
-    return _move(db, settings, track, user.id)
+    return move(db, settings, track, user.id)
 
 
 def _is_used_by_others(db: Session, track: Track, user: User) -> bool:
@@ -87,7 +87,8 @@ def _require_idle(db: Session, track: Track) -> None:
         raise AppError(409, "track_busy", "Track is being downloaded")
 
 
-def _move(db: Session, settings: Settings, track: Track, private_to: int | None) -> Track:
+def move(db: Session, settings: Settings, track: Track, private_to: int | None) -> Track:
+    """Without asking who loses the track. Commits."""
     _require_idle(db, track)
     twin = db.scalar(
         select(Track).where(Track.youtube_id == track.youtube_id, Track.private_to == private_to)

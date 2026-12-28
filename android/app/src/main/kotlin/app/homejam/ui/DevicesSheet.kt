@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.homejam.R
 import app.homejam.net.Device
@@ -37,6 +40,7 @@ fun deviceIcon(type: String): ImageVector = when (type) {
 fun DevicesSheet(onClose: () -> Unit) = Sheet(onClose, whole = true) {
     val account = LocalAccount.current
     val party = account.party.party
+    TakeSpeaker()
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
         Arrangement.spacedBy(6.dp),
@@ -49,6 +53,21 @@ fun DevicesSheet(onClose: () -> Unit) = Sheet(onClose, whole = true) {
         Devices(onClose)
         PartyEntrance()
     }
+}
+
+/** Asks before a speaker is taken from somebody. */
+@Composable
+private fun TakeSpeaker() {
+    val account = LocalAccount.current
+    val question = account.speakerQuestion ?: return
+    val uses = question.speakers.map { text(R.string.speaker_used, it.user, it.name) }
+    Confirm(
+        text(R.string.speaker_take_title),
+        (uses + text(R.string.speaker_take_text)).joinToString("\n"),
+        text(R.string.speaker_take),
+        { account.speakerQuestion = null },
+        onConfirm = question.run,
+    )
 }
 
 @Composable
@@ -69,21 +88,42 @@ private fun Devices(onClose: () -> Unit) {
     for (device in devices) {
         // This app once more, or an earlier start of it.
         if (device.id == account.api.clientId || device.deviceId == account.settings.deviceId) continue
-        val active = !local && target?.id == device.id
+        fun plays(other: Device) = !local && target?.plays(other) == true
+        val active = plays(device)
         val note = if (device.online) null else text(R.string.not_reachable)
-        DeviceRow(device.name, note, deviceIcon(device.type), active, device.online) {
-            if (!active) move { account.sync.transfer(device.kind, device.id) }
+        // The speakers that can play together with this one, and those of them that do.
+        val group = devices.filter { it.groupKey != null && it.groupKey == device.groupKey && (it.online || plays(it)) }
+        val rest = group.filter { it.id != device.id && plays(it) }
+        val together = if (group.size < 2 || device !in group) null else Together(active, !active || rest.isNotEmpty()) {
+            val wanted = (if (active) rest else rest + device).map(Device::id)
+            account.takeSpeaker { take -> account.sync.transfer("output", wanted.first(), wanted.drop(1), take) }
+        }
+        DeviceRow(device.name, note, deviceIcon(device.type), active, device.online, together) {
+            if (!active || rest.isNotEmpty()) {
+                account.takeSpeaker(onClose) { take -> account.sync.transfer(device.kind, device.id, take = take) }
+            }
         }
         val volume = target?.volume
-        if (active && volume != null) Volume(volume, account.sync::setVolume)
+        if (active && target?.id == device.id && volume != null) Volume(volume, account.sync::setVolume)
     }
     if (devices.none { it.id != account.api.clientId && it.deviceId != account.settings.deviceId }) {
         Label(text(R.string.devices_note), Modifier.padding(8.dp), Type.second, Role.MUTED)
     }
 }
 
+/** The tick of a speaker that can play together with others. */
+private class Together(val on: Boolean, val enabled: Boolean, val onChange: () -> Unit)
+
 @Composable
-private fun DeviceRow(name: String, note: String?, icon: ImageVector, active: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun DeviceRow(
+    name: String,
+    note: String?,
+    icon: ImageVector,
+    active: Boolean,
+    enabled: Boolean,
+    together: Together? = null,
+    onClick: () -> Unit,
+) {
     val base = Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f).clip(Shapes.card)
     Row(
         (if (active) base.hero(Shapes.card) else base).tap(enabled, onClick = onClick)
@@ -97,6 +137,10 @@ private fun DeviceRow(name: String, note: String?, icon: ImageVector, active: Bo
             if (note != null) Label(note, style = Type.second, role = Role.MUTED, lines = 1)
         }
         if (active) PlayingBars(LocalAccount.current.player.isPlaying)
+        if (together != null) {
+            val label = text(R.string.speaker_together, name)
+            Checkbox(together.on, { together.onChange() }, Modifier.semantics { contentDescription = label }, together.enabled)
+        }
     }
 }
 

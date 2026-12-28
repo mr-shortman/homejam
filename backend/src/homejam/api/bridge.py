@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 import anyio
 from fastapi import APIRouter, Depends, Path, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -37,6 +37,8 @@ class OutputIn(BaseModel):
     # Whether it goes on to the next track by itself, and lets two tracks overlap. Older bridges do neither.
     follows: bool = False
     fades: bool = False
+    # Whether several of them play in sync when the commands name them (`members`).
+    groups: bool = False
 
 
 class ReportIn(BaseModel):
@@ -111,7 +113,7 @@ def bridge_stream(
     bridge: Bridge = Depends(token_bridge),
     db: Session = Depends(get_db),
     player: PlayerHub = Depends(get_player),
-) -> FileResponse:
+) -> Response:
     return stream_response(db, request.app.state.settings, track_id, player.outputs.listeners(bridge.id))
 
 
