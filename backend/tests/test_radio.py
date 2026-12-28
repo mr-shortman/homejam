@@ -293,6 +293,7 @@ def test_the_radio_asks_for_more_before_it_ends(bob: Listener) -> None:
 def test_a_radio_runs_for_hours(bob: Listener, monkeypatch: pytest.MonkeyPatch) -> None:
     """Without silence, without the same song twice, and without filling the disk."""
     monkeypatch.setattr(radio_module, "MAX_TEMPORARY", 100)
+    monkeypatch.setattr(radio_module, "MAX_BY_ITSELF", 300)
     bob.music.pages = [
         [suggestion(number) for number in range(start, start + 49)] for start in range(1, 400, 49)
     ]
@@ -311,6 +312,86 @@ def test_a_radio_runs_for_hours(bob: Listener, monkeypatch: pytest.MonkeyPatch) 
     assert len(set(played)) == 130
     assert len(bob.temporary()) == 100
     assert bob.music.seeds == [SEED_ID]
+
+
+def many_pages(bob: Listener) -> None:
+    bob.music.pages = [
+        [suggestion(number) for number in range(start, start + 30)] for start in range(1, 400, 30)
+    ]
+
+
+def play_to_the_end(bob: Listener) -> None:
+    for _ in range(200):
+        bob.loaded()
+        session = bob.page.session()
+        if session["index"] + 1 == len(bob.http.get("/api/player/queue").json()["queue"]):
+            return
+        bob.next(automatic=True)
+        bob.hub.tick()
+    raise AssertionError("The radio has no end")
+
+
+def test_a_radio_ends(bob: Listener, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the user makes it longer than its limit."""
+    monkeypatch.setattr(radio_module, "MAX_BY_ITSELF", 50)
+    many_pages(bob)
+    bob.start()
+    bob.hub.tick()
+    play_to_the_end(bob)
+    first = titles(bob)
+    assert len(first) == 50
+    bob.player.clock.now += PAUSE_S
+    bob.page.alive()
+    bob.hub.tick()
+    assert (titles(bob), bob.view["notice"]) == (first, None)
+
+    extend(bob)
+    bob.hub.tick()
+    play_to_the_end(bob)
+    assert len(titles(bob)) == 75
+    assert titles(bob)[:50] == first
+
+
+def test_the_last_round_only_fills_the_list(bob: Listener, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(radio_module, "MAX_BY_ITSELF", 28)
+    many_pages(bob)
+    bob.start()
+    bob.hub.tick()
+    play_to_the_end(bob)
+    assert len(titles(bob)) == 28
+
+
+def test_skipping_does_not_make_a_radio_endless(bob: Listener, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(radio_module, "MAX_BY_ITSELF", 50)
+    many_pages(bob)
+    bob.start()
+    bob.hub.tick()
+    for _ in range(200):
+        bob.loaded()
+        if bob.page.session()["index"] + 1 == len(bob.http.get("/api/player/queue").json()["queue"]):
+            break
+        bob.next()
+        bob.hub.tick()
+        assert len(titles(bob)) <= 50
+    else:
+        raise AssertionError("The radio has no end")
+    bob.hub.tick()
+    assert (bob.view["renewing"], bob.view["notice"]) == (False, None)
+
+
+def test_the_limit_also_counts_while_youtube_blocks(bob: Listener, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(radio_module, "MAX_BY_ITSELF", 10)
+    for number in range(20):
+        track = bob.song(f"liked{number:06d}", f"Liked {number}", f"Friend {number}")
+        assert bob.http.put(f"/api/likes/{track}").status_code == 204
+    bob.music.error = YtMusicError("ytmusic_rate_limited", "blocked")
+    bob.start()
+    bob.hub.tick()
+    play_to_the_end(bob)
+    bob.player.clock.now += PAUSE_S
+    bob.page.alive()
+    bob.hub.tick()
+    assert len(titles(bob)) == 10
 
 
 def test_a_radio_survives_a_restart(bob: Listener) -> None:

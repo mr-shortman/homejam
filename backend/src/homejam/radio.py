@@ -81,6 +81,8 @@ MAX_TEMPORARY = 500
 RECENT = timedelta(days=14)
 # With fewer songs left the next round is asked for.
 REFILL_BELOW = 6
+# So long a radio gets by itself. More come only when the user asks for them.
+MAX_BY_ITSELF = 125
 # Pages of suggestions for one round, when most songs of the first ones do not fit.
 MAX_PAGES = 3
 ENOUGH = 10
@@ -298,7 +300,13 @@ class RadioHub:
             )
             coming += len(session.queue) - session.index - 1
             left = waiting + max(0, coming - AHEAD)
-            few = left < REFILL_BELOW or _is_makeshift(state)
+            size = _round_size(state)
+            if state.renewing and size == 0:
+                # Skipped to the end of a full list: nothing is left that others could replace.
+                state.renewing = False
+                self._save(db, radio)
+                db.commit()
+            few = size > 0 and (left < REFILL_BELOW or _is_makeshift(state))
             wanted = not state.started or (_is_listening(radio, session) and few)
         # Who asks for more does not wait: during a block the client of YouTube Music asks for nothing anyway.
         if state.extending or state.renewing or (wanted and self.clock() >= radio.ask_after):
@@ -630,7 +638,8 @@ class RadioHub:
         found: list[RadioEntry] = []
         notice: Notice | None = None
         wait_s = 0.0
-        enough, pages = (SIZE, MAX_PAGES_MORE) if extending else (ENOUGH, MAX_PAGES)
+        size = _round_size(state)
+        enough, pages = (size, MAX_PAGES_MORE) if extending else (min(size, ENOUGH), MAX_PAGES)
         with self._session_factory() as db:
             since = self.now() - RECENT
             recent = set(
@@ -651,8 +660,9 @@ class RadioHub:
                 else:
                     for _ in range(pages):
                         candidates = self._suggestions(db, user_id, state, fitting)
-                        size = SIZE - len(found) if extending else SIZE
-                        found += select_songs(seed.entry, candidates, [*used, *found], recent, size=size)
+                        found += select_songs(
+                            seed.entry, candidates, [*used, *found], recent, size=size - len(found)
+                        )
                         # At the end of the suggestions a new request brings others.
                         is_end = all(source.next is None for source in state.sources)
                         if len(found) >= enough or (is_end and not extending):
@@ -668,7 +678,7 @@ class RadioHub:
                 wait_s = RETRY_S
             if not found and not any(is_left(entry) for entry in state.entries):
                 library = self._library_songs(db, user_id, seed, fitting, sound_only=notice == "no_match")
-                found = select_songs(seed.entry, library, used, recent, mostly_new=False)
+                found = select_songs(seed.entry, library, used, recent, size=size, mostly_new=False)
             if not found and notice is None:
                 notice = "no_songs"
         if notice in ("no_match", "no_songs"):
@@ -1261,6 +1271,19 @@ def _sources(state: RadioState, fitting: Companions | None) -> list[RadioSource]
         else RadioSource(youtube_id=video, weight=weight)
         for video, weight in weights.items()
     ]
+
+
+def _round_size(state: RadioState) -> int:
+    """How many songs the next round may bring. By itself a radio only gets as long as its limit, also when
+    others replace what the user does not like; what the user asked for comes on top."""
+    is_new_mood = state.renewing and state.mood_place == _next_place(state.entries)
+    if state.extending or is_new_mood:
+        return SIZE
+    # What was deleted after it was played is not in the list any more.
+    listed = [e for e in state.entries if _is_shown(e, {e.track_id} if e.track_id is not None else ())]
+    replaces = state.renewing or _is_makeshift(state)
+    replaced = sum(is_left(entry) for entry in listed) if replaces else 0
+    return min(SIZE, max(0, MAX_BY_ITSELF - len(listed)) + replaced)
 
 
 def _is_makeshift(state: RadioState) -> bool:

@@ -481,6 +481,9 @@ shows it.
   nothing. It is remembered by the id of the video, because the track is usually deleted soon.
 - **Jobs load the songs like imports,** so they share the pace, the retries and the recovery after a restart. No list shows these jobs,
   and they are deleted when they are done.
+- **By itself a radio gets 125 songs long, then it ends** (decided 2026-12-28, before it went on up to 300). Songs that replace others after
+  skipping count, too. Only "More songs" and another mood go beyond the limit. What was deleted after 48 hours is not in the list any more
+  and makes room.
 - **"More songs" adds one more round to the list,** as often as the user likes and also while the radio does not play. It looks through more
   pages than the radio does by itself and does not wait for the pause after an error.
 - **"Keep all" and "Make a playlist" mean the whole list,** also what was skipped and what is only suggested (decided 2026-12-24). The missing
