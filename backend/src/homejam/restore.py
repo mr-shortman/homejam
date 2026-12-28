@@ -2,6 +2,7 @@
 
     python -m homejam.restore nodes          the nodes that are connected now
     python -m homejam.restore fetch SOURCE   SOURCE is the id of a node, or the folder with the backup itself
+    python -m homejam.restore ready          whether there is something for `apply`
     python -m homejam.restore apply          put what was fetched in the place of the present data
 
 `fetch` runs next to the server and changes nothing but the folder `restore`; the key comes from stdin.
@@ -228,6 +229,11 @@ class Restore:
             self.folder.rmdir()
         return data / before if (data / before).exists() else None
 
+    def check_ready(self) -> None:
+        """Before the server is stopped for it."""
+        if "before" not in self._state():
+            check_database(self.folder / "data" / "backups" / "latest.db")
+
     def _state(self) -> dict[str, Any]:
         try:
             state: dict[str, Any] = json.loads((self.folder / MARK).read_text())
@@ -313,6 +319,11 @@ def main() -> None:
                     print(name)
             except RestoreError as exc:
                 sys.exit(str(exc))
+        case ["ready"]:
+            try:
+                restore.check_ready()
+            except RestoreError as exc:
+                sys.exit(str(exc))
         case ["apply"]:
             try:
                 before = restore.apply(datetime.now())
@@ -321,7 +332,7 @@ def main() -> None:
             if before is not None:
                 print(before.name)
         case _:
-            sys.exit("Usage: python -m homejam.restore nodes | fetch SOURCE | apply")
+            sys.exit("Usage: python -m homejam.restore nodes | fetch SOURCE | ready | apply")
 
 
 if __name__ == "__main__":

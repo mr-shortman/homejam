@@ -621,6 +621,11 @@ def test_removing_a_node_that_is_busy(installation: Installation) -> None:
     assert installation.http.get("/api/nodes").json()["nodes"] == []
     # restic could take its lock back before the connection ended.
     assert list((installation.disk / "locks").iterdir()) == []
+    # A new one in its place begins at once.
+    installation.stop_node()
+    installation.token = installation.http.post("/api/nodes", json={"name": "New"}).json()["token"]
+    installation.start_node()
+    installation.wait(lambda: installation.node()["current"] is not None, 10)
 
 
 @needs_restic
@@ -776,6 +781,8 @@ def test_a_second_restore_keeps_the_first(tmp_path: Path) -> None:
 def test_a_damaged_database_changes_nothing(tmp_path: Path) -> None:
     restore = prepared(tmp_path)
     (restore.folder / "data" / "backups" / "latest.db").write_bytes(b"SQLite format 3\0" + b"x" * 5000)
+    with pytest.raises(RestoreError, match="damaged"):
+        restore.check_ready()
     with pytest.raises(RestoreError, match="damaged"):
         restore.apply(NOW)
     assert (restore.settings.data_dir / "audio" / "old.m4a").read_text() == "old"

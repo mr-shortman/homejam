@@ -40,7 +40,9 @@ _RANGE = re.compile(r"bytes=(\d+)-(\d*)")
 def socket_path(settings: Settings) -> Path:
     """The same for every process with this data folder: `restore.py` finds the running server with it."""
     name = hashlib.sha256(str(settings.data_dir.resolve()).encode()).hexdigest()[:12]
-    return Path(tempfile.gettempdir()) / f"homejam-{name}" / "nodes.sock"
+    path = Path(tempfile.gettempdir()) / f"homejam-{name}" / "nodes.sock"
+    # Longer ones are not possible for a socket.
+    return path if len(os.fsencode(path)) < 100 else Path("/tmp") / f"homejam-{name}" / "nodes.sock"
 
 
 def _secret_path(settings: Settings) -> Path:

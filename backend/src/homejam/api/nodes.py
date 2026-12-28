@@ -270,7 +270,7 @@ def delete_node(node_id: NodeId, request: Request, _user: Admin, db: Db) -> None
     """What is stored on the node stays there."""
     node, backups = _node(db, node_id), _backups(request)
     backups.stop(db, node, "cancelled")
-    backups.wait_until_free(node_id, 10)
+    backups.let_go(node_id, 10)
     db.delete(node)
     db.commit()
     _hub(request).forget(node_id)

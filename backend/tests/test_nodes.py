@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+import tempfile
 from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx2 as httpx
@@ -12,9 +14,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+from homejam.config import Settings
 from homejam.events import Event
 from homejam.models import BackupRun, Node, NodeSample, utcnow
-from homejam.node_repository import NodeRepository
+from homejam.node_repository import NodeRepository, socket_path
 from homejam.nodes import NodeError, NodeHub, clean_up, is_slow, read_all
 from tests.helpers import db_session
 
@@ -344,6 +347,14 @@ def test_restic_that_ends_in_the_middle_leaves_nothing(admin_client: TestClient,
         assert hub._exchanges == {}
 
     run_with_node(app, node, scenario)
+
+
+def test_the_socket_has_a_short_path(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", "/short")
+    usual = socket_path(settings)
+    assert usual.is_relative_to("/short")
+    monkeypatch.setattr(tempfile, "tempdir", "/long" * 30)
+    assert socket_path(settings) == Path("/tmp") / usual.relative_to("/short")
 
 
 # --- how it is ------------------------------------------------------------------------------------------

@@ -1973,6 +1973,7 @@ restore_node() {
     names=$(printf '%s\n' "$key" | restore_tool -v "$source:/repository:ro" -- fetch /repository) || die "It did not work, see above. The same command goes on where it stopped." "Das hat nicht geklappt, siehe oben. Derselbe Befehl macht dort weiter."
   fi
   $YES || confirm "The backup is here. The present data goes to a folder \"before-…\" next to it. Go on?" "Das Backup ist da. Die jetzigen Daten kommen in einen Ordner „before-…“ daneben. Weiter?" no || exit 1
+  restore_tool -- ready </dev/null || die "The backup cannot be used, see above. Nothing was changed." "Das Backup lässt sich nicht benutzen, siehe oben. Nichts wurde geändert."
   dc stop homejam
   before=$(restore_tool -- apply </dev/null) || die "It did not work, see above. The same command goes on: ./setup.sh restore-apply" "Das hat nicht geklappt, siehe oben. Weiter geht es mit: ./setup.sh restore-apply"
   finish_restore "$before" "$names"
@@ -2012,6 +2013,7 @@ cmd_restore_apply() {
   local before
   need_installation
   need_server
+  restore_tool -- ready </dev/null || die "There is nothing to go on with. Nothing was changed." "Es gibt nichts, womit es weitergehen kann. Nichts wurde geändert."
   dc stop homejam
   before=$(restore_tool -- apply </dev/null) || die "It did not work, see above." "Das hat nicht geklappt, siehe oben."
   finish_restore "$before" ""

@@ -277,11 +277,13 @@ class BackupManager:
         db.commit()
         self._from_thread(lambda: self._end(node.id, ending))
 
-    def wait_until_free(self, node_id: int, seconds: float) -> None:
-        """Until restic has taken its lock back."""
+    def let_go(self, node_id: int, seconds: float) -> None:
+        """The node is about to be removed: waits until restic has taken its lock back."""
         end = time.monotonic() + seconds
         while self.busy_with(node_id) and time.monotonic() < end:
             time.sleep(0.05)
+        # The next node may get the same id.
+        self._ended_at.pop(node_id, None)
 
     def _from_thread(self, call: Callable[[], None]) -> None:
         if self._loop is not None and not self._loop.is_closed():
