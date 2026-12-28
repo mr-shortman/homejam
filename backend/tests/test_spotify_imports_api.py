@@ -248,6 +248,23 @@ def test_create_from_csv_name_and_url(admin_client: TestClient) -> None:
     assert named.json()["url"] == "Road Trip.csv"
 
 
+def test_csv_takes_over_when_songs_were_added(admin_client: TestClient) -> None:
+    dates = ["2019-05-04T10:11:12Z", "2021-02-03", "", "yesterday", "0001-01-01T00:00:00+05:00"]
+    rows = "".join(f"Song {index},Artist,someone,{date}\n" for index, date in enumerate(dates))
+    response = admin_client.post(
+        "/api/spotify-imports/csv",
+        files={"file": ("Old.csv", f"Track Name,Artist Name(s),Added By,Added At\n{rows}", "text/csv")},
+    )
+    assert response.status_code == 201
+    assert [track["added_at"] for track in response.json()["tracks"]] == [
+        "2019-05-04T10:11:12Z",
+        "2021-02-03T00:00:00Z",
+        None,
+        None,
+        None,
+    ]
+
+
 def test_csv_errors(admin_client: TestClient) -> None:
     too_large = admin_client.post(
         "/api/spotify-imports/csv",
