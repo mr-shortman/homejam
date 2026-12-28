@@ -35,10 +35,6 @@ def app_for(client: TestClient) -> FastAPI:
     return cast(FastAPI, client.app)
 
 
-def audio_total(settings: Settings) -> int:
-    return sum(path.stat().st_size for path in settings.audio_dir.rglob("*") if path.is_file())
-
-
 def test_stats_as_admin(admin_client: TestClient, settings: Settings) -> None:
     with db_session(admin_client) as db:
         create_track(db, settings, "dQw4w9WgXcQ", status="ready")
@@ -60,9 +56,8 @@ def test_stats_as_admin(admin_client: TestClient, settings: Settings) -> None:
     }
     assert body["tracks"] == {"total": 3, "ready": 1, "failed": 1, "pending": 1}
     assert body["users"] == 1
-    assert body["storage"]["audio_bytes"] == audio_total(settings)
-    assert body["storage"]["audio_bytes"] > 0
     assert set(body["storage"]) == {
+        "measuring",
         "audio_bytes",
         "covers_bytes",
         "db_bytes",

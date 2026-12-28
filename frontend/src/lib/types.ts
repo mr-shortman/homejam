@@ -837,10 +837,13 @@ export interface AdminStats {
   tracks: { total: number; ready: number; failed: number; pending: number };
   users: number;
   storage: {
-    audio_bytes: number;
-    covers_bytes: number;
+    /** Null until the server has measured its folders for the first time since its start. */
+    audio_bytes: number | null;
+    covers_bytes: number | null;
+    backups_bytes: number | null;
+    /** A newer measurement of the folders is on its way. */
+    measuring: boolean;
     db_bytes: number;
-    backups_bytes: number;
     disk_free_bytes: number;
     disk_total_bytes: number;
   };

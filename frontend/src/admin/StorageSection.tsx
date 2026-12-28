@@ -11,6 +11,7 @@ const messages = defineMessages({
     database: "Database",
     backups: "Backups",
     diskFree: "{free} free of {total}",
+    measuring: "Calculating…",
     tracksHeading: "Tracks",
     total: "Total",
     ready: "Ready",
@@ -24,6 +25,7 @@ const messages = defineMessages({
     database: "Datenbank",
     backups: "Backups",
     diskFree: "{free} frei von {total}",
+    measuring: "Wird berechnet…",
     tracksHeading: "Titel",
     total: "Gesamt",
     ready: "Bereit",
@@ -43,11 +45,16 @@ export function StorageSection({ storage, tracks }: StorageSectionProps) {
   const usedPercent =
     storage.disk_total_bytes > 0 ? Math.min(100, (usedBytes / storage.disk_total_bytes) * 100) : 0;
 
+  const folderSize = (bytes: number | null) => {
+    if (bytes !== null) return formatBytes(bytes);
+    return storage.measuring ? t("measuring") : "–";
+  };
+
   const rows: Array<[string, string]> = [
-    [t("audio"), formatBytes(storage.audio_bytes)],
-    [t("covers"), formatBytes(storage.covers_bytes)],
+    [t("audio"), folderSize(storage.audio_bytes)],
+    [t("covers"), folderSize(storage.covers_bytes)],
     [t("database"), formatBytes(storage.db_bytes)],
-    [t("backups"), formatBytes(storage.backups_bytes)],
+    [t("backups"), folderSize(storage.backups_bytes)],
   ];
 
   return (

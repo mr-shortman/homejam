@@ -40,6 +40,7 @@ function stats(overrides: Partial<AdminStats> = {}): AdminStats {
     tracks: { total: 10, ready: 8, failed: 1, pending: 1 },
     users: 2,
     storage: {
+      measuring: false,
       audio_bytes: 1536,
       covers_bytes: 2048,
       db_bytes: 4096,
@@ -120,6 +121,35 @@ describe("AdminPage", () => {
     expect(await screen.findByText("2.0 KB")).toBeDefined();
     expect(await screen.findByRole("progressbar")).toBeDefined();
     expect(await screen.findByText("All imports")).toBeDefined();
+  });
+
+  it("shows the other sections while the numbers are still loading", async () => {
+    mockFetch({ ...baseHandlers, "GET /api/admin/stats": () => new Promise(() => undefined) });
+    renderWithProviders(<AdminPage />, { route: "/admin" });
+    expect(await screen.findByText("bob")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "Invites" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Storage" })).toBeNull();
+  });
+
+  it("asks again until the server has measured its folders", async () => {
+    let calls = 0;
+    mockFetch({
+      ...baseHandlers,
+      "GET /api/admin/stats": () => {
+        calls += 1;
+        const { storage } = stats();
+        return calls === 1
+          ? stats({
+              storage: { ...storage, measuring: true, audio_bytes: null, covers_bytes: null, backups_bytes: null },
+            })
+          : stats();
+      },
+    });
+    renderWithProviders(<AdminPage />, { route: "/admin" });
+    expect(await screen.findAllByText("Calculating…")).toHaveLength(3);
+    expect(await screen.findByText("1.5 KB", {}, { timeout: 4000 })).toBeDefined();
+    expect(screen.queryByText("Calculating…")).toBeNull();
+    expect(calls).toBe(2);
   });
 
   it("shows German texts when the locale is German", async () => {
