@@ -100,7 +100,7 @@ def get_soundcloud_info(downloader: Downloader, cache: PreviewCache, url: str) -
     return info
 
 
-def _parse_ref(
+def parse_ref(
     downloader: Downloader, url: str, mode: Literal["video", "playlist"] | None
 ) -> YoutubeRef | SoundcloudRef:
     """Only a short link of SoundCloud asks another server, for where it leads."""
@@ -222,7 +222,7 @@ def preview(
     mode: Literal["video", "playlist"] | None,
 ) -> PreviewOut:
     try:
-        ref = _parse_ref(downloader, url, mode)
+        ref = parse_ref(downloader, url, mode)
     except UrlError as exc:
         raise AppError(400, exc.code, str(exc)) from exc
     except DownloadError as exc:
@@ -411,7 +411,7 @@ def create_import(
     `playlist_id` with `mode: "playlist"` is ignored. Commits; returns the job and the tracks that were
     created or reset (for track events)."""
     try:
-        ref = _parse_ref(downloader, req.url, req.mode)
+        ref = parse_ref(downloader, req.url, req.mode)
     except UrlError as exc:
         raise AppError(400, exc.code, str(exc)) from exc
     except DownloadError as exc:

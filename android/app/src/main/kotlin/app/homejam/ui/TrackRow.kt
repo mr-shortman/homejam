@@ -247,6 +247,7 @@ fun ResultRow(
     second: String?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    current: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
@@ -260,7 +261,7 @@ fun ResultRow(
 ) {
     picture(Modifier.size(48.dp))
     Column(Modifier.weight(1f)) {
-        Label(title, style = Type.title, lines = 1)
+        Label(title, style = Type.title, role = if (current) Role.ACCENT else Role.TEXT, lines = 1)
         if (!second.isNullOrEmpty()) Label(second, style = Type.second, role = Role.MUTED, lines = 1)
     }
     trailing()

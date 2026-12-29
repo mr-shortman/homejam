@@ -397,10 +397,18 @@ class PlayerSync(
 
     private val rules: QueueRules get() = QueueRules(connectivity.online, ::isPlayable)
 
+    /** The user chose what plays, so nothing that was asked for earlier may come in between. */
+    var onChoice: () -> Unit = {}
+
     private fun record(automatic: Boolean = false, run: (PlayState, QueueRules) -> PlayState) {
         val action = Action(automatic, run)
+        val before = model.state
         if (!perform(action)) return
-        if (!automatic) lastActionAt = clock()
+        if (!automatic) {
+            lastActionAt = clock()
+            val now = model.state
+            if (now.current?.id != before.current?.id || now.isPlaying != before.isPlaying || now.context != before.context) onChoice()
+        }
         if (phase == Phase.OFFLINE) {
             setDirty(true)
             return

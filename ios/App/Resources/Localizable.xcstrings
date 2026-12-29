@@ -241,22 +241,22 @@
         }
       }
     },
-    "A tap on a song opens it on SoundCloud. Many official songs are missing, because SoundCloud only plays them in its own app.": {
+    "A tap on a cover opens the song on SoundCloud. Many official songs are missing, because SoundCloud only plays them in its own app.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Tipp auf einen Song öffnet ihn bei SoundCloud. Viele offizielle Songs fehlen, weil SoundCloud sie nur in der eigenen App abspielt."
+            "value": "Ein Tipp auf ein Cover öffnet den Song bei SoundCloud. Viele offizielle Songs fehlen, weil SoundCloud sie nur in der eigenen App abspielt."
           }
         }
       }
     },
-    "A tap on a video opens it on YouTube.": {
+    "A tap on a picture opens the video on YouTube.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Tipp auf ein Video öffnet es bei YouTube."
+            "value": "Ein Tipp auf ein Bild öffnet das Video bei YouTube."
           }
         }
       }
@@ -1981,22 +1981,22 @@
         }
       }
     },
-    "Opens SoundCloud": {
+    "Open on SoundCloud": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffnet SoundCloud"
+            "value": "Bei SoundCloud öffnen"
           }
         }
       }
     },
-    "Opens YouTube": {
+    "Open on YouTube": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffnet YouTube"
+            "value": "Bei YouTube öffnen"
           }
         }
       }
@@ -2577,6 +2577,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pause"
+          }
+        }
+      }
+    },
+    "There are too many borrowed songs in your queue. Clear the queue and try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In deiner Warteschlange sind zu viele geliehene Titel. Leere sie und versuch es noch einmal."
           }
         }
       }

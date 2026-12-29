@@ -58,6 +58,8 @@ class FakeDownloader:
         self.max_concurrent = 0
         self._lock = threading.Lock()
         self._active = 0
+        # The videos somebody waited for.
+        self.urgent: list[str] = []
 
     def video_info(self, video_id: str) -> VideoInfo:
         self._record("video_info", video_id)
@@ -118,8 +120,12 @@ class FakeDownloader:
             raise DownloadError("video_unavailable", f"Unknown short link {url}")
         return entry
 
-    def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
+    def download(
+        self, video_id: str, work_dir: Path, progress: ProgressCallback, *, urgent: bool = False
+    ) -> DownloadResult:
         self._record("download", video_id)
+        if urgent:
+            self.urgent.append(video_id)
         queued = self.download_errors.get(video_id)
         if queued:
             raise queued.pop(0)
@@ -130,7 +136,9 @@ class FakeDownloader:
             raise DownloadError("video_unavailable", f"Unknown video {video_id}")
         return self._write_download(video_id, info, work_dir, progress)
 
-    def download_url(self, url: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
+    def download_url(
+        self, url: str, work_dir: Path, progress: ProgressCallback, *, urgent: bool = False
+    ) -> DownloadResult:
         self._record("download_url", url)
         queued = self.download_errors.get(url)
         if queued:

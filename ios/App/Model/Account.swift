@@ -74,6 +74,7 @@ final class Account {
         let sound = SoundSession()
         engine = AudioEngine(account: self, sound: sound)
         speaker = PartySound(account: self, sound: sound)
+        sync.onChoice = { [weak self] in self?.forgetInstant() }
         changes.onWaiting = { [weak self] in self?.sendChanges() }
         changes.onSent = { [weak self] in self?.changesSent(refused: $0) }
         party.onTimeline = { [weak self] in self?.speaker.set($0) }
@@ -116,6 +117,7 @@ final class Account {
     }
 
     func close() {
+        forgetInstant()
         sendsChanges?.cancel()
         network.cancel()
         stream.stop()
@@ -504,6 +506,46 @@ final class Account {
         let job: JobDetail = try await api.post(path, body)
         live.bump(["jobs"])
         return job
+    }
+
+    // MARK: Playing what is not in the library
+
+    private func forgetInstant() {
+        instantTask?.cancel()
+        instant = nil
+    }
+
+    /// The link of the search result that plays as soon as it is loaded.
+    private(set) var instant: String?
+    private var instantTask: Task<Void, Never>?
+
+    /// The server borrows the song like one of a radio and answers when it can be played. Only the last choice counts, and
+    /// what another device started meanwhile goes on.
+    func playNow(_ result: YtMusicTrack) {
+        guard let song = InstantSong(result), instant != song.url, player.role != .party else { return }
+        forgetInstant()
+        instant = song.url
+        let before = player.context
+        let isWanted = { @MainActor in !Task.isCancelled && self.player.context == before && self.player.role != .party }
+        instantTask = Task {
+            do {
+                // One request waits up to eight seconds for the song.
+                var asked = song
+                for _ in 0..<12 where isWanted() {
+                    let track: Track = try await api.post("/api/instant", asked)
+                    guard track.isReady else {
+                        asked.again = true
+                        continue
+                    }
+                    if isWanted() { sync.playContext([track], context: PlayerContext(type: "search")) }
+                    instant = nil
+                    return
+                }
+                if isWanted() { toast = Toast(text: String(localized: "Could not be downloaded")) }
+            } catch is CancellationError {
+            } catch { if isWanted() { toast = Toast(text: errorText(error)) } }
+            if !Task.isCancelled { instant = nil }
+        }
     }
 
     // MARK: Queue

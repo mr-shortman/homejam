@@ -135,6 +135,7 @@ func errorText(_ error: Error) -> String {
     case "ytmusic_unavailable": String(localized: "YouTube Music could not be reached. Try again later.")
     case "ytmusic_not_found": String(localized: "YouTube Music does not know this album or artist.")
     case "soundcloud_unavailable": String(localized: "SoundCloud could not be reached. Try again later.")
+    case "too_many_borrowed": String(localized: "There are too many borrowed songs in your queue. Clear the queue and try again.")
     case "spotify_unavailable": String(localized: "Spotify could not be read. Try again later.")
     case "spotify_playlist_not_found": String(localized: "Spotify does not know this playlist or it is private.")
     case "device_offline", "device_not_found": String(localized: "The device is not reachable.")

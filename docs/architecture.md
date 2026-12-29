@@ -63,6 +63,9 @@ why. Names, fields and limits are in the code; when this document and the code d
   page of an artist only show in the row of the artists.
 - **Songs of a radio are borrowed.** They belong only to the listener, are in no list and disappear after 48 hours. A like, a playlist
   or "Keep" makes them normal songs, private or shared like an import. Nothing comes into the shared library by itself.
+- **A search result plays at once** (`api/instant.py`, decided 2026-12-28). It is borrowed like a song of a radio, so trying something out
+  leaves no trace in the library; "+" keeps it. Only the song itself plays, nothing follows it, because more would be downloads nobody asked
+  for. A party has no such songs, since it plays only shared ones.
 - **What somebody skips in a radio is only for them,** also hidden from admins, and can be deleted in the settings.
 - **Not wanted:** video, splitting mixes by chapters, Subsonic API.
 - **Ideas for later:** crossfade on Chromecast, Sonos and DLNA, forking, merging and following playlists without a connection, desktop app for
@@ -288,6 +291,11 @@ All of these are unofficial and change without notice.
   fast client needs two requests per song, the default clients three, so with them the pause is half as long again. After a rest
   three start at once, and the pauses are made up for afterwards: a radio needs its first songs soon. Single songs go before
   playlists, albums and artists. Only network and unknown errors are retried.
+- **A song that somebody waits for goes first** (`Worker.hurry`): it has a slot of its own and passes the pauses, up to ten in a row, which
+  the other downloads make up for. It is not streamed from YouTube while it loads: of the seconds until it plays, the audio itself takes 0.2.
+  What takes long is the question to YouTube (2 s on a Raspberry Pi 4) and the work afterwards. So that runs side by side, and the loudness
+  is measured before the song begins. Otherwise the volume would jump in the middle of it. YouTube answers a shorter question, without the
+  page of the video, with a bot check.
 - **When YouTube blocks the server, all its downloads wait** (`Brake` in `worker.py`): 15 minutes, then 30, then an hour each time. Then a
   single download shows whether it is over. Every request during a block could make it longer. SoundCloud and own files go on, new
   cookies end the wait. A song that is blocked five times fails, because it may be this video alone.
@@ -373,6 +381,8 @@ One session per user, one device that makes the sound, all others control it, li
 
 - Only one `<audio>` element and no preload: iOS allows `play()` without a tap only on an element that was started by a tap. So there is no
   crossfade either.
+- An element also plays without a tap when `load()` was called on it in one (`primeSound`). A search result needs that, because it plays
+  only seconds after the tap.
 - `audio.volume` is read-only, so no normalization. Web Audio is not used, because it can break playback in the background.
 - ±10 s handlers of the media session are left out: they would replace previous/next on the lock screen.
 - A web app has no share target there, hence the shortcut with its own token.
@@ -672,6 +682,7 @@ one: it cannot check it first (the page may talk only to its own server), and an
 
 ## 11. Not yet tried on real devices
 
+- Search results that play at once: in Safari on an iPhone as the very first sound after opening the app, and in the iOS app.
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app, and whether they go on to the next track by
   themselves. Snapcast and the local output were measured with a real snapserver and mpv, not on a Raspberry Pi.

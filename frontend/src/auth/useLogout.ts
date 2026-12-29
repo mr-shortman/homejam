@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { api } from "../lib/api";
 import { clearApiCache } from "../lib/apiCache";
 import { useUploader } from "../import/uploader";
+import { useInstant } from "../player/instant";
 import { playerSync } from "../player/session";
 
 export function useLogout(): { logout: () => Promise<void>; pending: boolean } {
@@ -15,6 +16,7 @@ export function useLogout(): { logout: () => Promise<void>; pending: boolean } {
     if (pending) return;
     setPending(true);
     try {
+      useInstant.getState().forget();
       playerSync.loggedOut();
       useUploader.getState().cancel();
       await api.post("/api/auth/logout");

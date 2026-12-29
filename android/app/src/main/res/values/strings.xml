@@ -554,6 +554,7 @@
     <string name="error_ytmusic_rate_limited">YouTube Music is limiting requests right now. Try again in a few minutes.</string>
     <string name="error_ytmusic_not_found">YouTube Music does not know this album or artist.</string>
     <string name="error_soundcloud_unavailable">SoundCloud could not be reached. Try again later.</string>
+    <string name="error_too_many_borrowed">There are too many borrowed songs in your queue. Clear the queue and try again.</string>
     <string name="error_party_not_found">This party does not exist any more.</string>
     <string name="error_not_in_party">You are not in a party.</string>
     <string name="error_already_in_party">You are already in a party.</string>

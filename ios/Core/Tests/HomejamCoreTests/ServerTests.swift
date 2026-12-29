@@ -146,6 +146,10 @@ struct ServerTests {
         let _: [HistoryEntry] = try await api.get("/api/history")
         let _: [Device] = try await api.get("/api/devices")
         let _: [Track] = try await api.get("/api/likes")
+        let song = try #require(InstantSong(music.songs[1]))
+        var borrowed: Track = try await api.post("/api/instant", song)
+        while !borrowed.isReady { borrowed = try await api.post("/api/instant", song) }
+        #expect(borrowed.temporary == true && music.songs[1].isSource(of: borrowed))
         struct Import: Encodable { var url: String, mode = "video" }
         let job: JobDetail = try await api.post(
             "/api/import", Import(url: "https://music.youtube.com/watch?v=\(music.songs[0].youtubeId!)"))

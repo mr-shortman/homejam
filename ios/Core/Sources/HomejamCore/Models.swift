@@ -73,6 +73,10 @@ public struct SourceAudio: Codable, Hashable, Sendable {
     }
 }
 
+public struct TrackCut: Codable, Hashable, Sendable {
+    public var sourceId: String
+}
+
 public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var id: Int
     public var youtubeId: String
@@ -96,6 +100,9 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var liked: Bool
     /// Missing in what older versions of the app stored.
     public var addedAt: String?
+    public var soundcloudUrl: String?
+    /// The part of a longer song that it plays.
+    public var cut: TrackCut?
     public var uploaded: Bool?
     public var `private`: Bool?
     /// Loaded by the radio; it disappears unless the user keeps it. Older servers know no radio.
@@ -335,9 +342,40 @@ public struct YtMusicTrack: Codable, Hashable, Sendable {
     public var existingTrackId: Int?
     /// Of a song that is not on YouTube.
     public var url: String?
+    /// Who uploaded a video or a song of SoundCloud; `artists` only repeats it then.
+    public var channel: String?
 
     /// What the server imports it from.
     public var link: String? { url ?? youtubeId.map { "https://www.youtube.com/watch?v=\($0)" } }
+
+    public func isSource(of track: Track) -> Bool {
+        // A cut has an id of its own.
+        track.soundcloudUrl.map { $0 == url } ?? ((track.cut?.sourceId ?? track.youtubeId) == youtubeId)
+    }
+}
+
+/// Body of `POST /api/instant`: what the search said about a song, so that the server has to ask nobody again.
+public struct InstantSong: Codable, Hashable, Sendable {
+    public var url: String
+    public var title: String
+    /// Only of a song of YouTube Music; the server takes the title of a video apart.
+    public var artists: [String]
+    public var album: String?
+    public var channel: String
+    public var durationS: Int?
+    /// This tap was asked about before, and the song was still loading.
+    public var again = false
+
+    /// nil when there is nothing to load.
+    public init?(_ song: YtMusicTrack) {
+        guard let link = song.link else { return nil }
+        url = link
+        title = song.title
+        artists = song.channel == nil ? song.artists : []
+        album = song.album
+        channel = song.channel ?? ""
+        durationS = song.durationS
+    }
 }
 
 public struct YtMusicRelease: Codable, Hashable, Identifiable, Sendable {
@@ -431,7 +469,7 @@ public struct YoutubeVideo: Codable, Hashable, Sendable {
     public var song: YtMusicTrack {
         YtMusicTrack(
             youtubeId: youtubeId, title: title, artists: channel.isEmpty ? [] : [channel], durationS: durationS,
-            thumbnailUrl: thumbnailUrl, existingTrackId: existingTrackId)
+            thumbnailUrl: thumbnailUrl, existingTrackId: existingTrackId, channel: channel)
     }
 }
 
@@ -448,7 +486,7 @@ public struct SoundcloudTrack: Codable, Hashable, Sendable {
     public var song: YtMusicTrack {
         YtMusicTrack(
             title: title, artists: channel.isEmpty ? [] : [channel], durationS: durationS, thumbnailUrl: thumbnailUrl,
-            existingTrackId: existingTrackId, url: url)
+            existingTrackId: existingTrackId, url: url, channel: channel)
     }
 }
 

@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from homejam import catalog, mood
 from homejam.config import Settings
+from homejam.db import begin_write
 from homejam.downloader import BLOCK_CODES, Downloader, DownloadError
 from homejam.errors import AppError
 from homejam.events import EventBus, changed, publish_after_commit, track_event
@@ -75,6 +76,8 @@ logger = logging.getLogger(__name__)
 TICK_INTERVAL_S = 2
 # Loaded songs that nobody keeps are deleted after this time.
 KEEP_FOR = timedelta(hours=48)
+# Hidden jobs that ended and that nobody asked about any more.
+JOBS_FOR = timedelta(hours=1)
 # So many of them per user, about 2 GB; then the oldest go first.
 MAX_TEMPORARY = 500
 # What was heard or skipped in a radio does not come again for this long.
@@ -998,10 +1001,100 @@ class RadioHub:
             return True
         if track is not None:
             self._delete(db, [track])
-        if not self._make_room(db, radio):
+        track = self._borrow(db, user_id, entry, soon=soon, radio=radio)
+        if track is None:
             return False
+        entry.state, entry.track_id = "loading", track.id
+        return True
+
+    def lend(
+        self,
+        db: Session,
+        user: User,
+        song: RadioEntry,
+        soundcloud_url: str | None,
+        *,
+        blocked: str | None,
+        again: bool,
+    ) -> Track:
+        """The track of a song that the user wants to hear now, from the library or borrowed like a song of a
+        radio. It may still be loading. `blocked` is why YouTube loads nothing at the moment. Who asks `again`
+        about the same tap gets a failure instead of a new try. Commits."""
+        with self._lock:
+            begin_write(db)
+            track = usable_tracks(db, user.id, [song.youtube_id], private=True, keep=False).get(
+                song.youtube_id
+            )
+            failed = track is not None and track.status == "failed"
+            if track is not None and (track.status == "ready" or (failed and again)):
+                db.commit()
+                return track
+            if blocked is not None and soundcloud_url is None:
+                raise AppError(503, blocked, "YouTube blocks the server at the moment")
+            if track is not None and failed and track.temporary_until is not None:
+                self._delete(db, [track])
+                track = None
+            if track is None:
+                track = self._borrow(db, user.id, song, soon=True, soundcloud_url=soundcloud_url)
+            if track is None:
+                raise AppError(409, "too_many_borrowed", "Every borrowed song is in the queue")
+            db.commit()
+            return track
+
+    def finished(self, db: Session, user_id: int, track_id: int, youtube_id: str) -> None:
+        """A lent song was loaded, or failed: then nothing of it stays. It is looked at again, because an
+        import may have kept it or begun anew, and its id may belong to another song. Commits."""
+        with self._lock:
+            begin_write(db)
+            track = db.get(Track, track_id, populate_existing=True)
+            if track is None or track.private_to != user_id or track.youtube_id != youtube_id:
+                return
+            # A radio looks after its own songs.
+            for radio in self.radios.get(user_id, {}).values():
+                if any(
+                    entry.state == "loading" and entry.track_id == track_id for entry in radio.state.entries
+                ):
+                    return
+            if track.status == "failed" and track.temporary_until is not None:
+                self._delete(db, [track])
+            elif track.status in ("ready", "failed"):
+                self._delete_done_jobs(db, [track_id])
+            db.commit()
+
+    def _delete_done_jobs(self, db: Session, track_ids: Sequence[int] | None = None) -> None:
+        """The hidden jobs that loaded borrowed songs; without ids all that ended a while ago."""
+        done = (
+            ~select(ImportJobItem.id)
+            .where(
+                ImportJobItem.job_id == ImportJob.id,
+                ImportJobItem.status.in_(("queued", "downloading", "processing")),
+            )
+            .exists()
+        )
+        statement = delete(ImportJob).where(ImportJob.url == RADIO_JOB_URL, done)
+        if track_ids is None:
+            statement = statement.where(ImportJob.created_at < self.now() - JOBS_FOR)
+        else:
+            jobs = select(ImportJobItem.job_id).where(ImportJobItem.track_id.in_(track_ids))
+            statement = statement.where(ImportJob.id.in_(jobs))
+        db.execute(statement.execution_options(synchronize_session=False))
+
+    def _borrow(
+        self,
+        db: Session,
+        user_id: int,
+        entry: RadioEntry,
+        *,
+        soon: bool,
+        radio: RunningRadio | None = None,
+        soundcloud_url: str | None = None,
+    ) -> Track | None:
+        """A temporary track that the worker loads; None when there is no room for it."""
+        if not self._make_room(db, user_id, radio):
+            return None
         until = self.now() + KEEP_FOR
         track = self._new_track(db, user_id, entry, private_to=user_id, temporary_until=until)
+        track.soundcloud_url = soundcloud_url
         job = ImportJob(
             user_id=user_id,
             url=RADIO_JOB_URL,
@@ -1014,8 +1107,7 @@ class RadioHub:
         )
         _add_items(db, job, [(entry, track)])
         catalog.reindex_tracks(db, [track.id])
-        entry.state, entry.track_id = "loading", track.id
-        return True
+        return track
 
     def _new_track(
         self,
@@ -1093,6 +1185,8 @@ class RadioHub:
     def clean_up(self) -> int:
         """Delete the songs nobody kept. Returns how many."""
         with self._lock, self._session_factory() as db:
+            self._delete_done_jobs(db)
+            db.commit()
             old = [
                 track
                 for user_id in db.scalars(
@@ -1143,17 +1237,17 @@ class RadioHub:
             statement = statement.where(Track.temporary_until < before)
         return [track for track in db.scalars(statement) if track.id not in needed]
 
-    def _make_room(self, db: Session, radio: RunningRadio) -> bool:
-        """Whether one more song of the radio fits, after deleting the oldest ones."""
+    def _make_room(self, db: Session, user_id: int, radio: RunningRadio | None) -> bool:
+        """Whether another borrowed song fits, after deleting the oldest ones. `radio` is what it is for."""
         count = db.scalar(
             select(func.count(Track.id)).where(
-                Track.private_to == radio.user_id, Track.temporary_until.is_not(None)
+                Track.private_to == user_id, Track.temporary_until.is_not(None)
             )
         )
         too_many = (count or 0) - MAX_TEMPORARY + 1
         if too_many <= 0:
             return True
-        old = self._unused(db, radio.user_id, loading=radio)[:too_many]
+        old = self._unused(db, user_id, loading=radio)[:too_many]
         if old:
             self._delete(db, old)
         return len(old) == too_many

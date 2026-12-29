@@ -3,6 +3,7 @@ import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { formatDuration } from "../lib/format";
 import type { YtMusicTrack } from "../lib/types";
+import { InstantMark, InstantTitle } from "../player/InstantPlay";
 import { IconButton } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../ui/Toast";
@@ -18,17 +19,25 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
   const importSong = useImportSong();
   const { youtube_id: youtubeId } = song;
   const album = number === undefined ? song.album : null;
+  const instant = youtubeId === null ? null : { ...song, url: `https://music.youtube.com/watch?v=${youtubeId}` };
+  const mark = instant && <InstantMark song={instant} />;
 
   return (
-    <li className={`rounded-2xl py-1 pr-1 hover:bg-surface-raised md:pl-2 ${youtubeId === null ? "opacity-50" : ""}`}>
+    <li className={`group relative rounded-2xl py-1 pr-1 hover:bg-surface-raised md:pl-2 ${youtubeId === null ? "opacity-50" : ""}`}>
       <div className="flex items-center gap-3">
         {number === undefined ? (
-          <Thumbnail url={song.thumbnail_url} className="size-11.5 rounded-xl" />
+          <span className="relative shrink-0">
+            <Thumbnail url={song.thumbnail_url} className="size-11.5 rounded-xl" />
+            {mark}
+          </span>
         ) : (
-          <span className="w-7 shrink-0 text-center text-text-muted tabular-nums">{number}</span>
+          <span className="relative flex size-8 shrink-0 items-center justify-center text-text-muted tabular-nums">
+            {number}
+            {mark}
+          </span>
         )}
         <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold">{song.title}</div>
+          {instant ? <InstantTitle song={instant} /> : <div className="truncate font-semibold">{song.title}</div>}
           <div className="truncate text-sm text-text-muted">
             <ArtistNames of={song} />
             {song.artists.length > 0 && album && " · "}
@@ -36,7 +45,7 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
           </div>
         </div>
         <span className="shrink-0 text-sm text-text-muted tabular-nums">{formatDuration(song.duration_s)}</span>
-        <span className="flex size-11 shrink-0 items-center justify-center">
+        <span className="relative flex size-11 shrink-0 items-center justify-center">
           {youtubeId === null ? (
             <span className="sr-only">{t("unavailable")}</span>
           ) : song.existing_track_id !== null ? (

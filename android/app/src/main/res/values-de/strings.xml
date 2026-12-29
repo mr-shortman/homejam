@@ -553,6 +553,7 @@
     <string name="error_ytmusic_rate_limited">YouTube Music begrenzt gerade die Anfragen. Versuch es in ein paar Minuten noch einmal.</string>
     <string name="error_ytmusic_not_found">YouTube Music kennt dieses Album oder diesen Künstler nicht.</string>
     <string name="error_soundcloud_unavailable">SoundCloud ist nicht erreichbar. Versuch es später noch einmal.</string>
+    <string name="error_too_many_borrowed">In deiner Warteschlange sind zu viele geliehene Titel. Leere sie und versuch es noch einmal.</string>
     <string name="error_party_not_found">Diese Party gibt es nicht mehr.</string>
     <string name="error_not_in_party">Du bist in keiner Party.</string>
     <string name="error_already_in_party">Du bist schon in einer Party.</string>

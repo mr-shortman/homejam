@@ -99,6 +99,8 @@ With "reduce motion" in the system nothing moves; colors change at once.
    the online results changes from YouTube Music to regular YouTube or SoundCloud; the browser remembers it.
    A second switch at the top changes from names to a description of the sound. It shows only songs of the library and is
    part of the address instead of remembered, because the next search is usually for a name again.
+   A tap on an online song plays it, its cover shows a circle until it is loaded, and the plus keeps it. The picture of a video or of a song of
+   SoundCloud opens its page.
 2. **Where it plays is always visible.** The device name stands at the player; tapping it opens the devices.
    In a party the button and the panel say "Party" instead: its speakers and people take the place of the devices.
 3. **Nothing technical in the navigation:** Home, (Search,) Library. Downloads are a button with the number of loading tracks and

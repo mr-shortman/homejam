@@ -115,7 +115,9 @@ def test_a_block_that_begins_during_the_pause_stops_the_waiting_download(admin_c
     class Pausing(FakeDownloader):
         asked = False
 
-        def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
+        def download(
+            self, video_id: str, work_dir: Path, progress: ProgressCallback, *, urgent: bool = False
+        ) -> DownloadResult:
             app_for(admin_client).state.worker.brake.pull("bot_detected")
             progress(0.0)
             self.asked = True

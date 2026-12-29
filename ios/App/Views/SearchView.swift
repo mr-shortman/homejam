@@ -253,10 +253,10 @@ private struct SongResults: View {
             } else if songs?.isEmpty == true {
                 Text("Nothing found.").style(.second).foregroundStyle(palette(.muted))
             } else if onSoundcloud {
-                Text("A tap on a song opens it on SoundCloud. Many official songs are missing, because SoundCloud only plays them in its own app.")
+                Text("A tap on a cover opens the song on SoundCloud. Many official songs are missing, because SoundCloud only plays them in its own app.")
                     .style(.second).foregroundStyle(palette(.muted))
             } else {
-                Text("A tap on a video opens it on YouTube.").style(.second).foregroundStyle(palette(.muted))
+                Text("A tap on a picture opens the video on YouTube.").style(.second).foregroundStyle(palette(.muted))
             }
         }
         .plainRow()
@@ -394,6 +394,7 @@ func kindName(_ kind: String) -> String {
 struct ResultRow<Picture: View>: View {
     let title: String
     let second: String?
+    var isCurrent = false
     @ViewBuilder let picture: Picture
     @Environment(\.palette) private var palette
 
@@ -401,7 +402,7 @@ struct ResultRow<Picture: View>: View {
         HStack(spacing: 12) {
             picture.frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).style(.title)
+                Text(title).style(.title).foregroundStyle(palette(isCurrent ? .accent : .text))
                 if let second { Text(second).style(.second).foregroundStyle(palette(.muted)) }
             }
             .lineLimit(1)
@@ -411,11 +412,11 @@ struct ResultRow<Picture: View>: View {
     }
 }
 
-/// A song of YouTube Music or SoundCloud, or a video, with a button that imports it. Swiped like any other song it joins the queue, which
+/// A song of YouTube Music or SoundCloud, or a video: a tap plays it, the button imports it. Swiped like any other song it joins the queue, which
 /// imports it as well.
 struct MusicTrackRow: View {
     let song: YtMusicTrack
-    /// Where to look at it first.
+    /// Where a tap on the picture leads.
     var page: URL?
     @Environment(\.openURL) private var openURL
     @Environment(Account.self) private var account
@@ -423,11 +424,20 @@ struct MusicTrackRow: View {
     @State private var requested = false
 
     private var isKnown: Bool { song.existingTrackId != nil || requested }
+    private var isCurrent: Bool { account.player.current.map(song.isSource(of:)) ?? false }
 
     var body: some View {
         HStack(spacing: 12) {
-            let row = ResultRow(title: song.title, second: song.artists.joined(separator: ", ")) { ForeignCover(url: song.thumbnailUrl) }
-            if let page { Button { openURL(page) } label: { row }.accessibilityHint(Text(song.url == nil ? "Opens YouTube" : "Opens SoundCloud")) } else { row }
+            Button {
+                if isCurrent { account.sync.toggle() } else { account.playNow(song) }
+            } label: {
+                ResultRow(title: song.title, second: song.artists.joined(separator: ", "), isCurrent: isCurrent) { picture }
+            }
+            .disabled(song.link == nil || account.player.role == .party)
+            .accessibilityIdentifier("play-\(song.title)")
+            .accessibilityActions {
+                if let page { Button(song.url == nil ? "Open on YouTube" : "Open on SoundCloud") { openURL(page) } }
+            }
             if let seconds = song.durationS {
                 Text(verbatim: duration(ms: seconds * 1000)).style(.second).monospacedDigit().foregroundStyle(palette(.muted))
             }
@@ -448,6 +458,17 @@ struct MusicTrackRow: View {
             if !isKnown && song.link != nil {
                 Button("Import", systemImage: "plus.circle", action: importSong).tint(palette.swipeSecond)
             }
+        }
+    }
+
+    @ViewBuilder private var picture: some View {
+        if let link = song.link, account.instant == link {
+            ProgressView()
+        } else if let page {
+            ForeignCover(url: song.thumbnailUrl)
+                .highPriorityGesture(TapGesture().onEnded { openURL(page) })
+        } else {
+            ForeignCover(url: song.thumbnailUrl)
         }
     }
 

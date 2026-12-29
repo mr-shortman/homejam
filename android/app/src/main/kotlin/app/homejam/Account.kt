@@ -15,6 +15,7 @@ import app.homejam.net.ChangedEvent
 import app.homejam.net.Connectivity
 import app.homejam.net.CoverColor
 import app.homejam.net.KnownVersions
+import app.homejam.net.InstantSong
 import app.homejam.net.Me
 import app.homejam.net.PartyView
 import app.homejam.net.PlayerContext
@@ -62,6 +63,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /** A short message at the edge of the screen. */
@@ -113,6 +116,11 @@ class Account(private val app: App, me: Me) {
         save = ::saveSession,
         deviceId = settings.deviceId,
     )
+
+    init {
+        sync.onChoice = ::forgetInstant
+    }
+
     val party = PartySync(player, sync, api, app.clientId, scope, clock, ::showPartyMessage)
     val partyPlayer = PartyPlayer(
         core = app.core,
@@ -732,6 +740,48 @@ class Account(private val app: App, me: Me) {
         }
     }
 
+    private fun forgetInstant() {
+        instantJob?.cancel()
+        instant = null
+    }
+
+    /** The link of the search result that plays as soon as it is loaded. */
+    var instant by mutableStateOf<String?>(null)
+        private set
+    private var instantJob: Job? = null
+
+    /**
+     * Plays a song that is not in the library. The server borrows it like a song of a radio and answers when it can be
+     * played. Only the last choice counts, and what another device started meanwhile goes on.
+     */
+    fun playNow(song: InstantSong) {
+        if (instant == song.url || player.role == PlayerRole.PARTY) return
+        forgetInstant()
+        instant = song.url
+        val before = player.state.context
+        fun isWanted() = player.state.context == before && player.role != PlayerRole.PARTY
+        instantJob = scope.launch {
+            try {
+                var tries = 0
+                while (isWanted()) {
+                    val body = ApiJson.encodeToJsonElement(song.copy(again = tries > 0)).jsonObject
+                    val track: Track = api.request("POST", "/api/instant", body)
+                    if (track.isReady) {
+                        if (isWanted()) sync.playContext(listOf(track), 0, PlayerContext("search"))
+                        break
+                    }
+                    if (++tries == INSTANT_TRIES) {
+                        say(R.string.error_unknown)
+                        break
+                    }
+                }
+            } catch (e: IOException) {
+                if (isWanted()) fail(e)
+            }
+            instant = null
+        }
+    }
+
     // --- messages ------------------------------------------------------------------------------------------
 
     private fun showNotice(notice: PlayerNotice) {
@@ -762,6 +812,9 @@ class Account(private val app: App, me: Me) {
         const val FIRST_PAUSE_MS = 2000L
         private const val UNKNOWN = "?"
         const val MAX_PAUSE_MS = 30_000L
+
+        /** One request waits up to eight seconds for the song. */
+        private const val INSTANT_TRIES = 12
         private const val LIBRARY_LISTS = "/api/playlists?scope=library"
         private val TRACK_PLAYLISTS = Regex("/api/tracks/(\\d+)/playlists")
         private const val TABLET_DP = 600
