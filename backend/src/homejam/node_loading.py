@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import re
+import time
 import zlib
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -29,6 +30,11 @@ logger = logging.getLogger(__name__)
 # The node says every second that it is still at it.
 WAIT_S = 20.0
 FETCH_WAIT_S = 30.0
+# It also says so when yt-dlp hangs, so everything has an end: a song of 100 MB over a slow line, a question
+# that somebody waits for, a page of a catalog.
+SONG_S = 20 * 60.0
+QUESTION_S = 90.0
+FETCH_S = 60.0
 MAX_FILE_BYTES = 110 * 1024**2
 MAX_HEAD_BYTES = 8 * 1024**2
 MAX_RESPONSE_BYTES = 16 * 1024**2
@@ -48,15 +54,23 @@ class NodeFailed(DownloadError):
         super().__init__("network_error", detail)
 
 
-class _Body:
-    """The answer of a node, for a thread."""
+class _TooSlow(Exception):
+    """The node is still at it, but nobody waits any longer."""
 
-    def __init__(self, hub: NodeHub, answer: Answer) -> None:
+
+class _Body:
+    """The answer of a node, for a thread. `end` is when it has to be complete."""
+
+    def __init__(self, hub: NodeHub, answer: Answer, end: float) -> None:
         self._hub = hub
         self._chunks = answer.chunks
+        self._end = end
         self._rest = bytearray()
 
     def _more(self) -> bool:
+        if time.monotonic() > self._end:
+            raise _TooSlow
+
         async def following(chunks: AsyncIterator[bytes]) -> bytes | None:
             return await anext(chunks, None)
 
@@ -118,7 +132,7 @@ class NodeClient:
         if len(json.dumps(request)) > MAX_REQUEST_BYTES:
             raise OSError("The request is too long for a node")
         try:
-            answer, reader = self._ask("fetch", FETCH_WAIT_S, **request)
+            answer, reader = self._ask("fetch", FETCH_WAIT_S, FETCH_S, **request)
             try:
                 head = reader.line()
                 status, encoding = head.get("status"), head.get("encoding")
@@ -127,6 +141,8 @@ class NodeClient:
                 data = reader.rest(MAX_RESPONSE_BYTES)
             finally:
                 self._hub.close(answer)
+        except _TooSlow as exc:
+            raise ConnectionError("The node takes too long") from exc
         except (NodeError, NodeFailed) as exc:
             raise ConnectionError(str(exc)) from exc
         return status, _unpacked(data, encoding)
@@ -141,9 +157,10 @@ class NodeClient:
         progress: ByteProgress | None,
     ) -> dict[str, Any]:
         """What yt-dlp says about `url`. With a `folder` the song is there afterwards."""
+        limit = SONG_S if folder is not None else QUESTION_S
         try:
             answer, reader = self._ask(
-                "extract", WAIT_S, url=url, fast=fast, flat=flat, download=folder is not None
+                "extract", WAIT_S, limit, url=url, fast=fast, flat=flat, download=folder is not None
             )
             try:
                 while "progress" in (head := reader.line()):
@@ -156,16 +173,23 @@ class NodeClient:
                     _take_files(reader, info, head, folder)
             finally:
                 self._hub.close(answer)
+        except _TooSlow as exc:
+            if folder is None:
+                raise NodeFailed("The node takes too long") from exc
+            # Perhaps only this song. When it happens again and again, `Sources.failed` notices.
+            raise DownloadError("network_error", "The node takes too long for the song") from exc
         except NodeError as exc:
             raise NodeFailed(str(exc)) from exc
         return info
 
-    def _ask(self, op: str, timeout: float, **parameters: Any) -> tuple[Answer, _Body]:
+    def _ask(self, op: str, timeout: float, limit: float, **parameters: Any) -> tuple[Answer, _Body]:
+        """`timeout` is for the beginning of the answer, `limit` for all of it."""
+        end = time.monotonic() + limit
         answer = self._hub.run(self._hub.request(self._id, op, backup=False, **parameters), timeout)
         if answer.status != 200:
             self._hub.close(answer)
             raise NodeFailed(f"The node answered with status {answer.status}")
-        return answer, _Body(self._hub, answer)
+        return answer, _Body(self._hub, answer, end)
 
 
 def _error(head: dict[str, Any]) -> DownloadError:

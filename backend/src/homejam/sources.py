@@ -3,7 +3,8 @@
 YouTube counts what comes over one line, so every line has its own pace and its own pause after a block. A
 line belongs to a place: nodes where the server stands share the one of the server, and only take work off
 it. A song goes to whoever has it soonest. What a node cannot do the server does itself, so a node that is
-gone, blocked or too old costs some seconds and never a song.
+gone, blocked or too old costs some seconds and never a song. While YouTube blocks the server, such a song
+waits for it (`ServerBlocked`).
 
 YouTube Music is spread in `ytmusic.py`, request by request, over the routes that come from here."""
 
@@ -22,17 +23,21 @@ from typing import Literal
 from homejam.config import Settings
 from homejam.downloader import (
     BLOCK_CODES,
+    BLOCKED,
     DOWNLOAD_BURST,
+    NEEDS_SERVER,
+    TRANSIENT_CODES,
     Downloader,
     DownloadError,
     DownloadPacer,
     DownloadResult,
     PlaylistInfo,
     ProgressCallback,
+    ServerBlocked,
     VideoInfo,
     YtDlpDownloader,
 )
-from homejam.models import Node
+from homejam.models import Node, utcnow
 from homejam.node_loading import NodeClient, NodeDownloader, NodeFailed
 from homejam.nodes import NodeHub
 from homejam.spotify import HttpFetch, urllib_fetch
@@ -48,11 +53,15 @@ SPOTIFY_REST_S = 600.0
 NODE_REST_S = 60.0
 MAX_NODE_REST_S = 1800.0
 # After so many songs in a row that a node could not load and the server could, its yt-dlp is probably old.
+# While the server is blocked, errors that say nothing about the song count instead.
 NODE_FAILURES = 3
 FAILING_REST_S = 6 * 3600.0
 # Songs that a node loads at once, and all nodes together: every one also needs a bit of the server.
 NODE_SLOTS = 2
 MAX_NODE_SLOTS = 8
+# These are the same everywhere, so the word of a node is enough. Others may not be true for the server: it
+# can stand in another country and have the cookies of an account.
+CERTAIN_CODES = frozenset({"video_private", "live_stream"})
 # How long one song takes, before anybody knows, and how much the last one counts.
 FIRST_GUESS_S = 5.0
 WEIGHT = 0.3
@@ -95,6 +104,8 @@ class Source:
     # Songs in a row that only it could not load. Requests to the catalogs may work all the same.
     failures: int = 0
     fails_until: float = 0.0
+    # YouTube blocked it the last time.
+    blocked: bool = False
 
     @property
     def is_own(self) -> bool:
@@ -211,6 +222,10 @@ class Sources:
         """Try the line of the server again at once, because something changed, such as the cookies."""
         self.own.line.brake.release()
 
+    def own_block(self) -> str | None:
+        """The error code when YouTube blocks the server now."""
+        return self.own.line.brake.code()
+
     # --- songs ----------------------------------------------------------------------------------------------
 
     @contextmanager
@@ -231,6 +246,10 @@ class Sources:
         left = [source for source in self._with_ytdlp() if source not in tried]
         if youtube:
             left = [source for source in left if source.line.brake.code() is None]
+            if self.own.line.brake.testing:
+                # Its line was blocked. The server shows whether that is over: a node there may be blocked
+                # for a reason of its own, and would block the line again before the server ever had a turn.
+                left = [source for source in left if source.is_own or source.line is not self.own.line]
         # What a node could not do the server knows better than the next node.
         if self.own in left and any(not source.is_own for source in tried):
             return self.own
@@ -271,14 +290,37 @@ class Sources:
                 source.loaded.append(self._clock())
                 self._forget_old(source)
 
+    def blocked(self, source: Source, code: str) -> None:
+        source.line.brake.pull(code)
+        with self._lock:
+            source.blocked = True
+
+    def unblocked(self, source: Source) -> None:
+        """It got a song from YouTube."""
+        source.line.brake.loaded()
+        if source.line.brake.code() is not None:
+            return  # It began before the block.
+        with self._lock:
+            source.blocked = False
+            suspects = [
+                node
+                for node in self._nodes.values()
+                if source.is_own and node.line is source.line and node.blocked
+            ]
+            for node in suspects:
+                node.blocked = False
+        for node in suspects:
+            # When that happens again and again it is not the line.
+            self.failed(node)
+
     def failed(self, source: Source) -> None:
-        """The server could load what this node could not."""
+        """The server could load what this node could not, or the error is not about the song."""
         with self._lock:
             source.failures += 1
             if source.failures < NODE_FAILURES:
                 return
             source.fails_until = self._clock() + FAILING_REST_S
-        logger.warning("The %s cannot load songs that the server can. Is its yt-dlp too old?", source.name)
+        logger.warning("The %s could not load the last songs. Is its yt-dlp too old?", source.name)
 
     def trouble(self, source: Source, error: Exception) -> None:
         """The node itself does not work."""
@@ -430,7 +472,9 @@ class SharedDownloader:
         while True:
             with self._sources.loading(tried, youtube=youtube) as source:
                 if source is None:
-                    raise self._verdict(problems)
+                    if youtube and self._sources.own not in tried and self._sources.own_block() is None:
+                        continue  # The block has just ended.
+                    raise self._verdict(problems, youtube=youtube)
                 if tried:
                     # What the last one left behind.
                     shutil.rmtree(work_dir, ignore_errors=True)
@@ -454,7 +498,7 @@ class SharedDownloader:
                     problems[source] = exc
                     if exc.code in BLOCK_CODES:
                         if youtube:
-                            source.line.brake.pull(exc.code)
+                            self._sources.blocked(source, exc.code)
                         continue
                     if isinstance(exc, NodeFailed):
                         self._sources.trouble(source, exc)
@@ -462,26 +506,39 @@ class SharedDownloader:
                         raise
                     continue
             if youtube:
-                source.line.brake.loaded()
+                self._sources.unblocked(source)
             self._sources.worked(source, self._clock() - began[0] if began else None)
             for other, problem in problems.items():
                 if source.is_own and _is_fault_of_node(problem):
                     self._sources.failed(other)
             return result
 
-    def _verdict(self, problems: dict[Source, DownloadError]) -> DownloadError:
-        """Nobody is left who could try it. The server knows best, then whoever said something about the
-        song."""
+    def _verdict(self, problems: dict[Source, DownloadError], *, youtube: bool) -> DownloadError:
+        """Nobody is left who could try it, and YouTube blocks the server. What a node says may be its own
+        fault, so the song waits for the server unless the error is a certain one."""
         own = self._sources.own
-        if own in problems:
-            return problems[own]
-        for problem in problems.values():
-            if problem.code not in BLOCK_CODES and not isinstance(problem, NodeFailed):
+        refused = problems.pop(own, None)
+        if not youtube:
+            return refused or DownloadError("network_error", "Nobody can load the song")
+        node_code = None
+        for source, problem in problems.items():
+            if problem.code in BLOCK_CODES or isinstance(problem, NodeFailed):
+                continue
+            if problem.code in CERTAIN_CODES:
                 return problem
-        code = own.line.brake.code()
-        if code is not None:
-            return DownloadError(code, "YouTube blocks the server at the moment")
-        return next(iter(problems.values()), DownloadError("network_error", "Nobody can load the song"))
+            node_code = node_code or problem.code
+            if problem.code in TRANSIENT_CODES:
+                self._sources.failed(source)
+        block = refused.code if refused is not None else self._sources.own_block()
+        in_vain = any(problem.code not in BLOCK_CODES for problem in problems.values())
+        return ServerBlocked(
+            block or "youtube_rate_limited",
+            NEEDS_SERVER if in_vain else BLOCKED,
+            # Without a block any more: at once.
+            until=own.line.brake.until() or utcnow(),
+            asked=refused is not None,
+            node_code=node_code,
+        )
 
     # --- questions ------------------------------------------------------------------------------------------
 

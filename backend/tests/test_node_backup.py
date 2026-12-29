@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 from homejam import node_backup
 from homejam.config import Settings
 from homejam.main import create_app
-from homejam.models import BackupRun, MusicFolder, Node, utcnow
+from homejam.models import BackupRun, FolderFile, MusicFolder, Node, utcnow
 from homejam.node_backup import (
     BackupManager,
     Current,
@@ -261,13 +261,26 @@ def test_what_is_backed_up(tmp_path: Path) -> None:
             db.commit()
         # `uploads` was made at the start; the rest of the media folder belongs to somebody else.
         parts = [data, media / "audio", media / "music", media / "uploads"]
-        assert backups.sources() == parts
+        assert backups.sources() == (parts, [])
         with db_session(client) as db:
             row = db.get(MusicFolder, 1)
             assert row is not None
             row.backup = True
             db.commit()
-        assert backups.sources() == [*parts, folder]
+        assert backups.sources() == ([*parts, folder], [])
+        # An empty folder is all right until there were songs in it: then its disk is not mounted.
+        with db_session(client) as db:
+            db.add(FolderFile(folder_id=1, path="a.flac", signature="1"))
+            db.commit()
+        (folder / ".hidden").touch()
+        # Or it belongs into a folder further down.
+        (folder / "disk" / "@eaDir").mkdir(parents=True)
+        (folder / "disk" / "cover.jpg").touch()
+        assert backups.sources() == (parts, [str(folder)])
+        (folder / "disk" / "b.FLAC").touch()
+        assert backups.sources() == ([*parts, folder], [])
+        shutil.rmtree(folder)
+        assert backups.sources() == (parts, [str(folder)])
         excluded = backups.excludes()
         assert f"{data}/homejam.db*" in excluded and f"{data}/audio" in excluded
 
@@ -512,6 +525,174 @@ def test_a_full_node_says_so(installation: Installation) -> None:
     run = installation.finish(1)
     assert (run["status"], run["error_code"]) == ("failed", "storage_full")
     assert set(installation.node()["problems"]) == {"backup_failed", "storage_full"}
+
+
+@needs_restic
+def test_a_full_node_does_not_stop_the_next_backup(
+    installation: Installation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_latest = node_backup.write_latest
+
+    def slowly(*arguments: Any) -> None:
+        # As on a Raspberry Pi. Meanwhile the backup is watched every second.
+        time.sleep(2.5)
+        write_latest(*arguments)
+
+    monkeypatch.setattr(node_backup, "write_latest", slowly)
+    installation.app.state.nodes.refusals[1] = 507
+    installation.start_node()
+    run = installation.finish(1)
+    assert run["status"] == "done", run
+
+
+@needs_restic
+def test_a_music_folder_that_is_not_mounted(installation: Installation, tmp_path: Path) -> None:
+    folders = [tmp_path / "collection", tmp_path / "vinyl"]
+    for folder in folders:
+        folder.mkdir()
+        (folder / "a.flac").write_text(folder.name)
+    installation.settings.music_folders = ";".join(map(str, folders))
+    with installation.app.state.sessionmaker() as db:
+        for number, folder in enumerate(folders, start=1):
+            db.add(MusicFolder(name=str(folder), created_at=utcnow(), backup=True))
+            db.flush()
+            db.add(FolderFile(folder_id=number, path="a.flac", signature="1"))
+        db.commit()
+    installation.start_node()
+    run = installation.finish(1)
+    assert (run["status"], run["unreadable"]) == ("done", False), run
+    folders[0].rename(tmp_path / "unmounted")
+    folders[0].mkdir()
+    (folders[1] / "a.flac").write_text("new vinyl")
+    installation.do("start")
+    run = installation.finish(2)
+    assert (run["status"], run["unreadable"]) == ("done", True) and str(folders[0]) in run["error_text"]
+    assert "expire" not in [step["phase"] for step in run["steps"]]
+    assert installation.node()["problems"] == ["files_missing"]
+    # The folder comes from the night before, and the other one is not there twice.
+    restore = Restore(Settings(data_dir=tmp_path / "new", public_url="http://testserver"))
+    assert restore.fetch(str(installation.disk), installation.key) == ["vinyl", "collection"]
+    assert contents(restore.folder / "folders") == {
+        "1-vinyl/a.flac": b"new vinyl",
+        "2-collection/a.flac": b"collection",
+    }
+
+
+@needs_restic
+def test_a_line_that_breaks_after_an_incomplete_backup(installation: Installation, tmp_path: Path) -> None:
+    folder = tmp_path / "collection"
+    folder.mkdir()
+    installation.settings.music_folders = str(folder)
+    with installation.app.state.sessionmaker() as db:
+        db.add(MusicFolder(name=str(folder), created_at=utcnow(), backup=True))
+        db.flush()
+        db.add(FolderFile(folder_id=1, path="a.flac", signature="1"))
+        db.commit()
+    backups: BackupManager = installation.app.state.node_backups
+    real = backups._restic
+
+    async def breaking(node_id: int, *arguments: str, **options: Any) -> tuple[int, str]:
+        if arguments[0] == "tag":
+            return 1, "The line is broken"
+        return await real(node_id, *arguments, **options)
+
+    backups._restic = breaking  # type: ignore[method-assign]
+    installation.start_node()
+    run = installation.finish(1)
+    assert (run["status"], run["unreadable"]) == ("done", True), run
+    snapshots = json.loads(installation.restic("snapshots", "--json"))
+    assert [snapshot["tags"] for snapshot in snapshots] == [["homejam", "incomplete"]]
+
+
+class Repository:
+    """Backups of the old server, made with restic itself."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.folder = tmp_path / "repository"
+        self.data, self.music = tmp_path / "old", [tmp_path / "vinyl", tmp_path / "tapes"]
+        (self.data / "backups").mkdir(parents=True)
+        self.places = {"data_dir": str(self.data), "media_dir": str(self.data), "library_dir": "/none"}
+        self.write_settings()
+        self.restic("init")
+        self.new = Restore(Settings(data_dir=tmp_path / "new", public_url="http://testserver"))
+
+    def write_settings(self) -> None:
+        (self.data / "backups" / "settings.json").write_text(json.dumps(self.places))
+
+    def restic(self, *arguments: str) -> None:
+        environment = {**os.environ, "RESTIC_PASSWORD": "key", "RESTIC_REPOSITORY": str(self.folder)}
+        subprocess.run(["restic", "--no-cache", *arguments], env=environment, capture_output=True, check=True)
+
+    def backup(self, files: dict[Path, bytes], *, complete: bool = False) -> None:
+        """One night with these files and no others."""
+        for folder in self.music:
+            shutil.rmtree(folder, ignore_errors=True)
+        for path, content in files.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        sources = [str(folder) for folder in (self.data, *self.music) if folder.exists()]
+        tags = ["--tag", "homejam"] + ([] if complete else ["--tag", "incomplete"])
+        self.restic("backup", "--host", "homejam", *tags, *sources)
+
+    def fetch(self) -> tuple[list[str], dict[str, bytes]]:
+        names = self.new.fetch(str(self.folder), "key")
+        folders = self.new.folder / "folders"
+        return names, contents(folders) if folders.exists() else {}
+
+
+@needs_restic
+def test_every_backup_is_incomplete(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    old = Repository(tmp_path)
+    vinyl, tapes = old.music
+    old.backup({tapes / "a.flac": b"old", tapes / "b.flac": b"b"})
+    old.backup({vinyl / "a.flac": b"vinyl"})
+    # The settings of one night could not be read.
+    (old.data / "backups" / "settings.json").unlink()
+    old.backup({tapes / "c.flac": b"c"})
+    old.write_settings()
+    old.backup({tapes / "a.flac": b"new"})
+    names, files = old.fetch()
+    assert names == ["tapes", "vinyl"]
+    assert files == {
+        "1-tapes/a.flac": b"new",
+        "1-tapes/b.flac": b"b",
+        "1-tapes/c.flac": b"c",
+        "2-vinyl/a.flac": b"vinyl",
+    }
+    assert "files were missing in every backup" in capsys.readouterr().err
+    # Nothing is left of the work.
+    assert contents(tmp_path / "new" / "tmp") == {}
+
+
+@needs_restic
+def test_only_what_is_needed_comes_from_older_backups(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = Repository(tmp_path)
+    vinyl, tapes = old.music
+    old.backup({vinyl / "older.flac": b"x"}, complete=True)
+    old.backup({vinyl / "a.flac": b"old"}, complete=True)
+    old.backup({tapes / "b.flac": b"b"})
+    old.backup({tapes / "b.flac": b"b"})
+    plan = old.new._plan(old.new._environment(str(old.folder), "key"))
+    assert (len(plan.steps), plan.complete, plan.folders) == (2, True, [tapes, vinyl])
+    assert old.fetch() == (["tapes", "vinyl"], {"1-tapes/b.flac": b"b", "2-vinyl/a.flac": b"old"})
+    assert "missing" not in capsys.readouterr().err
+
+
+@needs_restic
+def test_the_space_for_all_backups_that_are_needed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    old = Repository(tmp_path)
+    vinyl, tapes = old.music
+    old.backup({vinyl / "a.flac": os.urandom(3_000_000), tapes / "b.flac": b"b"}, complete=True)
+    old.backup({tapes / "b.flac": os.urandom(1_000_000)})
+    usage = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage._replace(free=2_000_000))
+    with pytest.raises(RestoreError, match="has 4 MB, only 2 MB are free"):
+        old.fetch()
+    assert contents(old.new.folder) == {}
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage._replace(free=4_100_000))
+    old.fetch()
 
 
 @needs_restic

@@ -18,11 +18,15 @@ curl -fsSLO https://raw.githubusercontent.com/mr-shortman/homejam/main/setup.sh
 bash setup.sh node
 ```
 
-The script asks for the address of the server, the login of an admin and the folder for the backups. For somebody who should not get your
-login: in the app open Settings → Admin → "Nodes and backups", choose "Add node" and send them the finished file.
+The script asks for the address of the server, the login of an admin, [the place](#loading-music) and the folder for the backups. For somebody
+who should not get your login: in the app open Settings → Admin → "Nodes and backups", choose "Add node" and send them the finished file.
 
 **Then store the key** that the admin area shows, in a password manager or on paper. The backups begin after that. When the server is lost,
 nothing else opens them, and nobody can make a new one.
+
+**With a Traefik of your own** raise its [read timeout](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/) to an hour,
+`--entryPoints.websecure.transport.respondingTimeouts.readTimeout=1h`. Its default of 60 seconds counts for the whole answer of a node, so it cuts off
+songs over a slow line and the weekly check of a backup. The Caddy and the Traefik that come with Homejam need nothing.
 
 The first backup sends the whole library: 30 GB need about two hours at 40 Mbit/s. After that only what is new.
 
@@ -43,9 +47,10 @@ everybody waits. Every node in another place adds a line of its own:
   the longest. An import with two nodes is about three times as fast.
 - **Searches and lists** on YouTube Music, YouTube, SoundCloud and Spotify are asked by the server, and shared when there is a lot to do.
 - **When YouTube blocks one line, the others go on.** A node that is gone or cannot load something costs some seconds: the server does it.
+  While YouTube blocks the server, such a song waits until the block is over.
 
-**Say where the node stands** (Settings → Admin → "Change node" → "Place"). Without a place it counts as standing next to the server. Then both keep
-one common pace, because YouTube sees one line.
+**Say where the node stands** (`setup.sh` asks for it, later: Settings → Admin → "Change node" → "Place"). Without a place it counts
+as standing next to the server. Then both keep one common pace, because YouTube sees one line.
 
 **What the owner of the node should know:** YouTube, SoundCloud and Spotify see the address of their line. The node sees which songs are loaded
 and what is searched for, but not by whom. It can only be sent to these services, never into the home network. No login or cookie of the server
@@ -74,8 +79,9 @@ folder, because a collection can be larger than all the rest; without them their
 
 Kept are the last 7 days, 5 weeks and 12 months. Once a week the server reads 200 MB back, chosen at random, and compares them.
 
-When the server cannot read a file, the backup is marked as incomplete: the admin area says so, it does not count as a copy, and nothing older is
-sorted out until there is a complete one again. Bringing it back takes the missing files from the last complete night.
+When the server cannot read a file, or a ticked music folder has no songs any more because its disk is not mounted, the backup is marked as
+incomplete: the admin area says so, it does not count as a copy, and nothing older is sorted out until there is a complete one again. Bringing it
+back takes the missing files from the nights before, and warns when none of them was complete.
 
 **When the server has lost the key** (`data/backup.key`), it makes no new one by itself but asks for the one you stored.
 

@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -122,6 +123,32 @@ class DownloadError(Exception):
         super().__init__(detail)
         self.code = code
         self.detail = detail
+
+
+BLOCKED = "YouTube blocks the server at the moment"
+# The detail of a song that nodes were asked for in vain. The worker finds such items by it.
+NEEDS_SERVER = "YouTube blocks the server, and no node could load the song"
+
+
+class ServerBlocked(DownloadError):
+    """YouTube blocks the server, so nobody can say for sure what is wrong with the song: it waits.
+
+    `until` is the end of the block, when it is known. `asked`: the server has just tried this song, so that
+    counts as an attempt. `node_code` is what a node says about the song."""
+
+    def __init__(
+        self,
+        code: str,
+        detail: str = BLOCKED,
+        *,
+        until: datetime | None = None,
+        asked: bool = False,
+        node_code: str | None = None,
+    ) -> None:
+        super().__init__(code, detail)
+        self.until = until
+        self.asked = asked
+        self.node_code = node_code
 
 
 @dataclass(frozen=True)

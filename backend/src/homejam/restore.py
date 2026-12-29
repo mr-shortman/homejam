@@ -16,8 +16,10 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -38,6 +40,19 @@ class RestoreError(Exception):
     """The message is meant for the person who runs the command."""
 
 
+@dataclass(frozen=True)
+class Plan:
+    """What `fetch` brings: from every backup that is needed, the newest first, the folders."""
+
+    steps: list[tuple[str, dict[Path, Path]]]
+    # The music folders.
+    folders: list[Path]
+    # Of all files together.
+    size: int
+    # Whether one of the backups had everything.
+    complete: bool
+
+
 class Restore:
     """`restic` is an attribute tests replace."""
 
@@ -51,27 +66,66 @@ class Restore:
     def fetch(self, source: str, key: str) -> list[str]:
         """The names of the music folders that were in the backup as well: they are not put anywhere."""
         environment = self._environment(source, key)
-        snapshots = self._snapshots(environment)
-        newest = snapshots[-1]
-        self._check_space(newest)
-        # A new attempt goes on with the files that are there: restic compares them.
-        (self.folder / MARK).unlink(missing_ok=True)
-        folders = self._bring(environment, newest)
-        if INCOMPLETE_TAG in newest.get("tags", ()):
-            # Some files could not be read that night. They come from the last night with all of them, and
-            # nothing else is replaced. What was deleted since then comes back as a file without a song.
-            for snapshot in reversed(snapshots):
-                if INCOMPLETE_TAG not in snapshot.get("tags", ()):
-                    self._bring(environment, snapshot, "--overwrite", "never")
-                    break
+        # Older backups have mostly the same folders, which are then asked for only once.
+        with tempfile.TemporaryDirectory(dir=environment["TMPDIR"]) as cache:
+            environment["RESTIC_CACHE_DIR"] = cache
+            plan = self._plan(environment)
+            self._check_space(plan.size)
+            # A new attempt goes on with the files that are there: restic compares them.
+            (self.folder / MARK).unlink(missing_ok=True)
+            for number, (snapshot, targets) in enumerate(plan.steps):
+                for path, target in targets.items():
+                    # Only the newest one replaces files.
+                    options = ("--overwrite", "never") if number else ()
+                    self._run(environment, snapshot, path, target, *options)
+        if not plan.complete:
+            print(
+                "Warning: files were missing in every backup that is here, so some may be missing now. What "
+                f"is here comes from {len(plan.steps)} of them.",
+                file=sys.stderr,
+            )
         (self.folder / MARK).write_text(json.dumps({"complete": True}))
-        return folders
+        return [path.name for path in plan.folders]
 
-    def _bring(self, environment: dict[str, str], snapshot: dict[str, Any], *options: str) -> list[str]:
-        about = self._about(environment, snapshot)
+    def _plan(self, environment: dict[str, str]) -> Plan:
+        """The newest backup. When some files could not be read that night, they come from the nights before,
+        back to the last one with all of them. What was deleted since then comes back as a file without a
+        song."""
+        snapshots = self._snapshots(environment)
+        newest = snapshots.pop()
+        about = self._about(environment, newest)
+        folders: list[Path] = []
+        targets = self._targets(newest, about, folders)
+        if self.folder / "data" not in targets.values():
+            raise RestoreError("The data folder is missing in this backup")
+        steps = [(newest["id"], targets)]
+        if INCOMPLETE_TAG not in newest.get("tags", ()):
+            size = newest.get("summary", {}).get("total_bytes_processed", 0)
+            return Plan(steps, folders, size, complete=True)
+        files = self._files(environment, newest["id"], targets)
+        complete = False
+        while snapshots and not complete:
+            snapshot = snapshots.pop()
+            complete = INCOMPLETE_TAG not in snapshot.get("tags", ())
+            # The settings may be what could not be read. Then everything was where it was later.
+            with contextlib.suppress(RestoreError):
+                about = self._about(environment, snapshot)
+            more = [*folders]
+            targets = self._targets(snapshot, about, more)
+            older = self._files(environment, snapshot["id"], targets)
+            if older.keys() - files.keys():
+                steps.append((snapshot["id"], targets))
+                folders = more
+                files = older | files
+        return Plan(steps, folders, sum(files.values()), complete)
+
+    def _targets(
+        self, snapshot: dict[str, Any], about: dict[str, str], folders: list[Path]
+    ) -> dict[Path, Path]:
+        """Where the folders of a backup go. `folders` are the music folders so far: a disk may have been
+        missing in the newest backup, so an older one can add some."""
         data, media, library = Path(about["data_dir"]), Path(about["media_dir"]), Path(about["library_dir"])
-        folders: list[str] = []
-        done = []
+        targets = {}
         for path in map(Path, snapshot["paths"]):
             if path == data:
                 target = self.folder / "data"
@@ -80,13 +134,23 @@ class Restore:
             elif path == library:
                 target = self.folder / "media" / "music"
             else:
-                folders.append(path.name)
-                target = self.folder / "folders" / f"{len(folders)}-{path.name}"
-            self._run(environment, snapshot["id"], path, target, *options)
-            done.append(path)
-        if data not in done:
-            raise RestoreError("The data folder is missing in this backup")
-        return folders
+                if path not in folders:
+                    folders.append(path)
+                target = self.folder / "folders" / f"{folders.index(path) + 1}-{path.name}"
+            targets[path] = target
+        return targets
+
+    def _files(self, environment: dict[str, str], snapshot: str, targets: dict[Path, Path]) -> dict[str, int]:
+        """The size of every file, by the place where it goes."""
+        files = {}
+        for line in self._call(environment, "ls", "--json", snapshot).splitlines():
+            entry = json.loads(line)
+            if entry.get("type") != "file":
+                continue
+            for path, target in targets.items():
+                if entry["path"].startswith(f"{path}/"):
+                    files[f"{target}{entry['path'][len(str(path)) :]}"] = entry.get("size", 0)
+        return files
 
     def _environment(self, source: str, key: str) -> dict[str, str]:
         if source.isdecimal():
@@ -111,7 +175,7 @@ class Restore:
     def _call(self, environment: dict[str, str], *arguments: str) -> str:
         # Without a lock: the folder may be read-only, and nothing is changed.
         result = subprocess.run(
-            [*self.restic, *arguments, "--no-lock", "--no-cache"],
+            [*self.restic, *arguments, "--no-lock"],
             env=environment,
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -144,8 +208,7 @@ class Restore:
                 return about
         raise RestoreError("This is no backup of Homejam")
 
-    def _check_space(self, snapshot: dict[str, Any]) -> None:
-        size = snapshot.get("summary", {}).get("total_bytes_processed", 0)
+    def _check_space(self, size: int) -> None:
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         present = sum(file.stat().st_size for file in self.folder.rglob("*") if file.is_file())
         free = shutil.disk_usage(self.folder).free
@@ -158,7 +221,7 @@ class Restore:
         target.mkdir(mode=0o700, parents=True, exist_ok=True)
         command = [*self.restic, "restore", f"{snapshot}:{path}", "--target", str(target), "--json", *options]
         with subprocess.Popen(
-            [*command, "--no-lock", "--no-cache"],
+            [*command, "--no-lock"],
             env=environment,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,

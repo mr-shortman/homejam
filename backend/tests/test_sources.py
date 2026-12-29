@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
+from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, cast
@@ -20,13 +21,21 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from homejam import node_loading, worker
 from homejam.config import Settings
-from homejam.downloader import DownloadError, DownloadResult, ProgressCallback, YtDlpDownloader
+from homejam.downloader import (
+    NEEDS_SERVER,
+    DownloadError,
+    DownloadResult,
+    ProgressCallback,
+    ServerBlocked,
+    YtDlpDownloader,
+)
 from homejam.main import create_app
 from homejam.models import Node, Track, utcnow
 from homejam.node_loading import NodeClient, NodeDownloader, NodeFailed
 from homejam.nodes import Answer, NodeHub, Report
-from homejam.sources import MAX_NODE_SLOTS, NODE_FAILURES, SharedDownloader, Source, Sources
+from homejam.sources import FAILING_REST_S, MAX_NODE_SLOTS, NODE_FAILURES, SharedDownloader, Source, Sources
 from homejam.ytmusic import OWN_LEAD, REQUEST_BURST, Route, WebYtMusicClient, YtMusicError
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import db_session
@@ -237,13 +246,117 @@ def test_a_blocked_server_goes_on_through_its_nodes(tmp_path: Path) -> None:
     assert setup.loaded() == [1, 3]
     own = setup.sources.info(None)
     assert own.state == "blocked" and own.until is not None and own.until > utcnow()
-    # The node alone cannot say for sure, but nobody else can say anything.
+    # This is the same for everybody.
     setup.fail(1, "video_private")
     assert code_of(setup.download) == "video_private"
     # Only now YouTube blocks everybody.
     setup.fail(1, "bot_detected")
     assert code_of(setup.download) == "youtube_rate_limited"
     assert setup.sources.extra_slots() == 0
+
+
+@pytest.mark.parametrize(
+    "problem,node_code",
+    [
+        ("too_large", "too_large"),
+        ("video_unavailable", "video_unavailable"),
+        ("geo_blocked", "geo_blocked"),
+        ("age_restricted", "age_restricted"),
+        ("unknown_error", "unknown_error"),
+        ("node", None),
+    ],
+)
+def test_a_song_waits_for_the_blocked_server(tmp_path: Path, problem: str, node_code: str | None) -> None:
+    """What a node says about it may only be true for the node."""
+    setup = Setup(tmp_path, "Mum")
+    setup.sources.own.line.brake.pull("bot_detected")
+    setup.fail(1, problem)
+    with pytest.raises(ServerBlocked) as caught:
+        setup.download()
+    waits = caught.value
+    assert (waits.code, waits.detail, waits.node_code) == ("bot_detected", NEEDS_SERVER, node_code)
+    # The server was not asked, so this is no attempt.
+    assert not waits.asked and waits.until == setup.sources.info(None).until
+    # Once the block is over the server loads it.
+    setup.sources.release()
+    setup.fail(1, problem)
+    setup.download()
+    assert setup.loaded()[0] == 1
+
+
+def test_only_what_the_server_tried_is_an_attempt(tmp_path: Path) -> None:
+    setup = Setup(tmp_path, "Mum")
+    setup.fail(0, "bot_detected")
+    setup.fail(1, "too_large")
+    with pytest.raises(ServerBlocked) as caught:
+        setup.download()
+    assert caught.value.asked and caught.value.until is not None
+    # Every line is blocked, and nobody said anything about the song.
+    setup.fail(1, "bot_detected")
+    with pytest.raises(ServerBlocked) as caught:
+        setup.download()
+    assert (caught.value.asked, caught.value.detail == NEEDS_SERVER) == (False, False)
+
+
+def test_a_blocked_node_beside_the_server_does_not_keep_it_from_loading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """They share a line, and the node has the songs sooner. But YouTube only blocks the node."""
+    setup = Setup(tmp_path, "")
+    passed = timedelta()
+    monkeypatch.setattr(worker, "utcnow", lambda: utcnow() + passed)
+    results: list[str] = []
+    for _ in range(12):
+        setup.fail(1, "bot_detected")
+        try:
+            setup.download()
+            results.append("loaded")
+        except ServerBlocked as blocked:
+            assert not blocked.asked and blocked.until is not None
+            results.append("blocked")
+            passed = blocked.until - utcnow() + timedelta(seconds=1)
+    # After every block the server is first. In the end the node is left alone, and nothing waits any more.
+    assert results == ["blocked", "loaded"] * NODE_FAILURES + ["loaded"] * 6
+    assert setup.loaded() == [NODE_FAILURES + 6, NODE_FAILURES]
+    assert setup.sources.info(1).state == "failing"
+    # Later it has another chance. When it works it was the line.
+    setup.clock.now += FAILING_REST_S + 1
+    setup.all[1].seconds = 0
+    setup.fail(1)
+    setup.download()
+    assert setup.all[1].failures == 0
+
+
+def test_after_a_block_of_the_line_the_node_beside_the_server_helps_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = Setup(tmp_path, "")
+    setup.fail(1, "bot_detected")
+    assert code_of(setup.download) == "bot_detected"
+    monkeypatch.setattr(worker, "utcnow", lambda: utcnow() + timedelta(minutes=16))
+    # The server is blocked as well: that is an attempt, and the next block lasts longer.
+    setup.fail(0, "bot_detected")
+    with pytest.raises(ServerBlocked) as caught:
+        setup.download()
+    assert caught.value.asked and setup.loaded() == [1, 1]
+    monkeypatch.setattr(worker, "utcnow", lambda: utcnow() + timedelta(minutes=47))
+    for _ in range(3):
+        setup.download()
+    assert setup.loaded() == [2, 3]
+
+
+def test_an_old_ytdlp_is_noticed_while_the_server_is_blocked(tmp_path: Path) -> None:
+    setup = Setup(tmp_path, "Mum")
+    setup.sources.own.line.brake.pull("bot_detected")
+    # Three songs that are really gone say nothing about the node.
+    for _ in range(NODE_FAILURES):
+        setup.fail(1, "video_unavailable")
+        assert code_of(setup.download) == "bot_detected"
+    assert setup.sources.info(1).state == "ready"
+    for _ in range(NODE_FAILURES):
+        setup.fail(1, "unknown_error")
+        assert code_of(setup.download) == "bot_detected"
+    assert setup.sources.info(1).state == "failing" and setup.sources.extra_slots() == 0
 
 
 def test_a_node_with_an_old_ytdlp_is_left_alone(tmp_path: Path) -> None:
@@ -603,6 +716,40 @@ def test_nonsense_of_a_node_is_no_song(tmp_path: Path, answer: bytes) -> None:
     with pytest.raises(NodeFailed):
         downloader.download(VIDEO, setup.work, lambda _value: None)
     assert setup.hub.closed == 1
+
+
+def test_a_node_that_hangs_is_not_waited_for(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """It says every second that it is still at it."""
+    setup = Setup(tmp_path, "Mum")
+    clock = Clock()
+    monkeypatch.setattr(node_loading, "time", type("Time", (), {"monotonic": clock}))
+
+    class Hanging(list[bytes]):
+        def __init__(self, first: bytes = b"", again: bytes = line({"progress": [0, 0]})) -> None:
+            super().__init__([first])
+            self.again = again
+
+        def __iter__(self) -> Iterator[bytes]:
+            yield self[0]
+            while True:
+                clock.now += 1
+                yield self.again
+
+    began = clock.now
+    with pytest.raises(NodeFailed):
+        remote(setup, Hanging()).video_info(VIDEO)
+    assert clock.now - began == pytest.approx(node_loading.QUESTION_S, abs=2)
+    began = clock.now
+    # The next one may work, so the node does not have to rest.
+    with pytest.raises(DownloadError) as caught:
+        remote(setup, Hanging()).download(VIDEO, setup.work, lambda _value: None)
+    assert caught.value.code == "network_error" and not isinstance(caught.value, NodeFailed)
+    assert clock.now - began == pytest.approx(node_loading.SONG_S, abs=2)
+    client = NodeClient(cast(NodeHub, setup.hub), 1)
+    setup.hub.answers = [Hanging(line({"status": 200, "encoding": ""}), b"x")]
+    with pytest.raises(ConnectionError, match="too long"):
+        client.fetch("GET", "https://music.youtube.com/", {}, None)
+    assert setup.hub.closed == 3
 
 
 @pytest.mark.parametrize("loudness", ["x", True, float("nan"), 1000, -1000, None])

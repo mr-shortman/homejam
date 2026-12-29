@@ -39,8 +39,10 @@ from homejam.backup import write_latest
 from homejam.config import Settings
 from homejam.db import begin_write
 from homejam.errors import AppError
+from homejam.folders import walk_music
 from homejam.models import (
     BackupRun,
+    FolderFile,
     MusicFolder,
     Node,
     ServerState,
@@ -355,6 +357,8 @@ class BackupManager:
 
     async def _back_up(self, current: Current) -> None:
         self._stop.clear()
+        # That of the last run. `_watch` would take it for a new one before restic is called.
+        self._hub.refusals.pop(current.node_id, None)
         current.moved_before = self._hub.moved[current.node_id]
         self.current = current
         self._hub.publish()
@@ -534,8 +538,9 @@ class BackupManager:
             done = select(BackupRun.id).where(BackupRun.node_id == node_id, BackupRun.status == "done")
             return db.scalar(done.limit(1)) is not None
 
-    def sources(self) -> list[Path]:
-        """The data folder, what of it is on another disk, and the music folders chosen for it."""
+    def sources(self) -> tuple[list[Path], list[str]]:
+        """The data folder, what of it is on another disk, and the music folders chosen for it. Then the names
+        of the music folders that should be there and are not."""
         settings = self._settings
         data, media = settings.data_dir.resolve(), settings.media_root.resolve()
         found = [data]
@@ -544,10 +549,18 @@ class BackupManager:
         library = settings.library_dir.resolve()
         if not any(library.is_relative_to(folder) for folder in found):
             found.append(library)
+        found = [folder for folder in found if folder.is_dir()]
+        missing = []
         with self._sessions() as db:
-            names = db.scalars(select(MusicFolder.name).where(MusicFolder.backup).order_by(MusicFolder.id))
-            found += [settings.folders[name].resolve() for name in names if name in settings.folders]
-        return [folder for folder in found if folder.is_dir()]
+            has_files = select(FolderFile.id).where(FolderFile.folder_id == MusicFolder.id).exists()
+            chosen = select(MusicFolder.name, has_files).where(MusicFolder.backup).order_by(MusicFolder.id)
+            for name, had_files in db.execute(chosen):
+                folder = settings.folders.get(name)
+                if folder is not None and _is_mounted(folder, had_files):
+                    found.append(folder.resolve())
+                else:
+                    missing.append(name)
+        return found, missing
 
     def excludes(self) -> list[str]:
         """Patterns of restic: `[` and the like have a meaning there, but not in the name of the folder."""
@@ -562,10 +575,14 @@ class BackupManager:
 
     async def _upload(self, current: Current, result: dict[str, Any]) -> bool:
         """Whether every file could be read."""
+        sources, missing = await asyncio.to_thread(self.sources)
         arguments = ["backup", "--json", "--host", "homejam", "--group-by", "host", "--tag", "homejam"]
+        if missing:
+            # At once: when the line breaks right after the backup, nobody could add it.
+            arguments += ["--tag", INCOMPLETE_TAG]
         arguments += ["--read-concurrency", "1"]
         arguments += [f"--exclude={pattern}" for pattern in self.excludes()]
-        arguments += ["--", *map(str, await asyncio.to_thread(self.sources))]
+        arguments += ["--", *map(str, sources)]
         snapshot = ""
 
         def show(line: str) -> None:
@@ -585,10 +602,13 @@ class BackupManager:
         code, text = await self._restic(current.node_id, *arguments, show=show)
         if code not in (0, INCOMPLETE):
             raise self._failure(current.node_id, text)
-        if code == INCOMPLETE:
-            result.update(unreadable=True, error_text=text[-2000:])
-            await self._must(current.node_id, "tag", "--add", INCOMPLETE_TAG, snapshot)
-        return code == 0
+        complete = code == 0 and not missing
+        if not complete:
+            absent = [f"The music folder {name} is not there. Is its disk mounted?" for name in missing]
+            result.update(unreadable=True, error_text="\n".join([*absent, text[-2000:]]).strip())
+            if not missing:
+                await self._must(current.node_id, "tag", "--add", INCOMPLETE_TAG, snapshot)
+        return complete
 
     def _refusal(self, node_id: int) -> str | None:
         """Why the node did not do it; None when the node is not the reason."""
@@ -651,6 +671,16 @@ class BackupManager:
             if process.returncode is None:
                 process.kill()
             await asyncio.gather(finished, reading, return_exceptions=True)
+
+
+def _is_mounted(folder: Path, had_files: bool) -> bool:
+    """Whether a music folder can be backed up. Docker shows an empty one for a disk that is not mounted, and
+    when the disk belongs further down, the folders above it are still there. So it needs a song."""
+    if not os.access(folder, os.R_OK | os.X_OK):
+        return False
+    return not had_files or any(
+        os.path.isfile(file) and not os.path.islink(file) for file in walk_music(folder)
+    )
 
 
 def _running(node_id: int) -> Any:

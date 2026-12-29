@@ -691,7 +691,9 @@ Decided on 2026-12-28: backups in several places that belong to other people as 
 - **What an admin wants is in the database** (`wanted`, `paused_at`, `skip_until`, `ending`), and `_claim` chooses the next backup in one transaction with
   it. In memory a pause could come a moment too late, and a restart forgot what was waiting.
 - **The event loop never waits for the database.** It sends the music, and SQLite has one writer: everything of the backups that writes runs in threads.
-- **An incomplete backup is no copy.** It has a tag in restic, and nothing older goes until there is a complete one.
+- **An incomplete backup is no copy.** It has a tag in restic, and nothing older goes until there is a complete one. A chosen music folder that is
+  not there, or has no song any more, makes a backup incomplete: Docker shows an empty folder for a disk that is not mounted. Then the backup gets
+  the tag from the beginning. Bringing it back puts the newest one together with older ones, back to the last complete one.
 - **The limit is ours and not the one of restic,** so it can change while a backup runs.
 - **An empty folder is no new beginning** when there was a backup before: more likely the disk is not mounted.
 - **The backups begin when the admin has confirmed the key,** and the database keeps its fingerprint: a key that is gone is asked for and never replaced
@@ -715,8 +717,13 @@ Decided on 2026-12-29: a family of twelve people should not wait for one interne
 - **The node loads and measures, the server decides.** The node runs yt-dlp and measures the loudness, the slowest step on a Raspberry Pi. What an
   error means, which client is asked and how a catalog page is read stays on the server, so a change of YouTube Music needs no new nodes.
   An old yt-dlp on a node does: after three songs that only the server could load it gets none for six hours, and admins are told.
-- **A node never costs a song.** What it cannot do the server does, and its word about a video counts only when the server is blocked itself.
-  The worker stops (`Brake` in `worker.py`) only when every line is blocked, and goes on as soon as one is free.
+- **A node never costs a song.** What it cannot do the server does. While the server is blocked, such a song waits for the end of the block
+  (`ServerBlocked`), and only what the server itself tried counts as an attempt: a line of a node may come and go every minute. The word of a node is
+  enough only for `CERTAIN_CODES`, and for a radio, which takes another song instead.
+  The worker stops (`Brake` in `worker.py`) only when every line is blocked, and goes on as soon as one is free, also that of the server.
+- **After a block of its line the server is asked first,** and not a node beside it. YouTube may block only the node, which would then block the line
+  again and again. After three times in which the server could load and the node could not, the node gets no songs for six hours.
+- **Everything a node does has an end** (`SONG_S`, `QUESTION_S`), because it also says that it is still at it when yt-dlp hangs.
 - **YouTube Music and Spotify are asked by the server first,** because its way is the shortest. With more than about 20 requests in some minutes all
   lines get the same. The next page of a list comes over the line of the first one: its visitor id was made there. Spotify stays
   with one line for longer, because its token was made there.

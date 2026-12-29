@@ -25,7 +25,7 @@ KEYS="ACCESS PUBLIC_URL SESSION_SECRET COMPOSE_FILE PROXY_NETWORK TRUSTED_PROXIE
 HOMEJAM_DATA HOMEJAM_MEDIA HOMEJAM_PORT HOMEJAM_VERSION HOMEJAM_ANDROID MAX_PARALLEL_DOWNLOADS MAX_PARALLEL_UPLOADS MIN_FREE_SPACE_MB SOUND_SEARCH
 MUSIC_FOLDER MUSIC_FOLDER_2 MUSIC_FOLDER_3 MUSIC_FOLDER_4 MUSIC_FOLDER_5 LIBRARY_FOLDER
 IMPORT_FOLDER IMPORT_USER IMPORT_USER_ID IMPORT_PRIVATE ADMIN_USER ADMIN_PASSWORD
-NODE_NAME NODE_TOKEN NODE_FOLDER NODE_SERVER_URL BACKUP_MAX_GB BACKUP_KEY RESTORE_NODE LOAD_MUSIC
+NODE_NAME NODE_PLACE NODE_TOKEN NODE_FOLDER NODE_SERVER_URL BACKUP_MAX_GB BACKUP_KEY RESTORE_NODE LOAD_MUSIC
 SERVER_URL ANALYZER_SERVER_URL BRIDGE_NAME BRIDGE_TOKEN LOCAL_OUTPUT LOCAL_NAME SNAPSERVER SNAPSERVER_BUFFER SNAPSERVER_FIFO SNAPSERVER_FIFO_HOST LAN_IP HTTP_PORT
 ANALYZER_NAME ANALYZER_TOKEN DEVICE THREADS DESCRIPTIONS BACKUP_FOLDER RESTIC_REPOSITORY $UNASKED"
 
@@ -1346,7 +1346,7 @@ ask_server_url() {
 
 # get_token KEY path default-name prefix: creates the bridge, analyzer or node in the account, or takes a token from the settings page
 get_token() {
-  local key=$1 path=$2 name=$3 prefix=$4 name_key=${1%_TOKEN}_NAME
+  local key=$1 path=$2 name=$3 prefix=$4 name_key=${1%_TOKEN}_NAME fields
   if given "$key"; then
     local given_name=PRE_$key
     env_set "$key" "${!given_name}"
@@ -1371,8 +1371,21 @@ get_token() {
   fi
   log_in "$(env_get SERVER_URL)" || die "Login failed." "Die Anmeldung hat nicht geklappt."
   ask "$name_key" "Name in Homejam" "Name in Homejam" "$name"
-  api POST "$path" "{\"name\":$(json_string "$REPLY_VALUE")}" || die "$(api_error)" "$(api_error)"
+  fields="\"name\":$(json_string "$REPLY_VALUE")"
+  if [[ $prefix == bd ]]; then
+    ask_place
+    fields="$fields,\"place\":$(json_string "$REPLY_VALUE")"
+  fi
+  api POST "$path" "{$fields}" || die "$(api_error)" "$(api_error)"
   env_set "$key" "$(json_get token)"
+}
+
+# Without a place a node counts as standing next to the server: then it shares its internet line.
+ask_place() {
+  if has_server && ! given NODE_PLACE; then REPLY_VALUE=""; return; fi
+  say "Where does this computer stand? With a place of its own the node loads music over an internet line of its own. Leave it empty only when it stands where the server does." "Wo steht dieser Rechner? Mit einem eigenen Ort lädt die Node Musik über eine eigene Internetleitung. Lass ihn nur leer, wenn sie dort steht, wo der Server steht."
+  ask NODE_PLACE "Place, for example Parents" "Ort, zum Beispiel Eltern" ""
+  if [[ -z $REPLY_VALUE ]]; then warn "Without a place the node counts as standing next to the server. You can change that in the app: Settings → Admin → Nodes and backups." "Ohne Ort zählt die Node als beim Server. Das lässt sich in der App ändern: Einstellungen → Verwaltung → Nodes und Backups."; fi
 }
 
 computer_name() { local name; name=$(uname -n); printf '%s' "${name%%.*}"; }
@@ -2026,10 +2039,19 @@ cmd_restore_apply() {
   finish_restore "$before" ""
 }
 
+# The folder belongs to the user of the node, and nobody else can look into it.
+is_node_folder() {
+  [[ -d $1 ]] || return 1
+  if [[ -x $1 ]]; then [[ -f $1/config && -d $1/keys ]]; return; fi
+  need_docker
+  in_folder "$1" 0:0 '[ -f config ] && [ -d keys ]' </dev/null
+}
+
 cmd_restore() {
   local file=${1:-} folder old now secret places
-  if [[ $file == node || ( -f $file/config && -d $file/keys ) ]]; then restore_node "$file"; return; fi
+  if [[ $file == node ]] || is_node_folder "$file"; then restore_node "$file"; return; fi
   [[ -n $file ]] || die "Usage: ./setup.sh restore FILE | node | FOLDER OF A NODE" "Aufruf: ./setup.sh restore DATEI | node | ORDNER EINER NODE"
+  if [[ -d $file ]]; then die "This folder has no backups of a node: $file" "In diesem Ordner sind keine Backups einer Node: $file"; fi
   need_docker
   tar -tf "$file" data/backups/latest.db .env >/dev/null 2>&1 || die "This is no backup of setup.sh: $file" "Das ist kein Backup von setup.sh: $file"
   title "Restore" "Zurückholen"

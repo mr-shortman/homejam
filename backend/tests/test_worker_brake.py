@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from homejam import worker as worker_module
-from homejam.downloader import DownloadError, DownloadResult, ProgressCallback
+from homejam.downloader import NEEDS_SERVER, DownloadError, DownloadResult, ProgressCallback, ServerBlocked
 from homejam.models import RADIO_JOB_URL, ImportJob, ImportJobItem, Track, utcnow
 from homejam.worker import MAX_BLOCKED_ATTEMPTS, Brake, Worker
 from tests.fakes import FakeDownloader, fake_video
@@ -219,3 +219,113 @@ def test_nodes_make_more_downloads_at_once(admin_client: TestClient) -> None:
     run(admin_client)
     assert fake.max_concurrent == 3
     assert {status for status, _ in states(admin_client).values()} == {"done"}
+
+
+def test_a_song_no_node_can_load_waits_for_the_server(
+    admin_client: TestClient, later: list[timedelta]
+) -> None:
+    """The nodes come and go, and the other songs go on. Only the end of the block of the server counts."""
+    fake = FakeDownloader()
+    app_for(admin_client).state.settings.max_parallel_downloads = 1
+    for youtube_id in (VIDEO_ID, OTHER_ID):
+        import_video(admin_client, fake, youtube_id)
+    until = utcnow() + timedelta(hours=1)
+
+    def waits() -> ServerBlocked:
+        return ServerBlocked("bot_detected", NEEDS_SERVER, until=until, node_code="too_large")
+
+    fake.download_errors[VIDEO_ID] = [waits() for _ in range(9)]
+    worker: Worker = app_for(admin_client).state.worker
+    worker._more_downloads = lambda: 2
+    run(admin_client)
+    assert states(admin_client) == {VIDEO_ID: ("queued", "bot_detected"), OTHER_ID: ("done", None)}
+    assert worker.brake.code() is None
+    for _ in range(2 * MAX_BLOCKED_ATTEMPTS):
+        # Every line is blocked, and then one is free again.
+        worker.brake.pull("bot_detected")
+        run(admin_client)
+    assert downloads_of(fake, VIDEO_ID) == 1
+    # Even when it is asked for again and again it does not fail.
+    for _ in range(MAX_BLOCKED_ATTEMPTS + 1):
+        later.append(timedelta(minutes=62))
+        run(admin_client)
+    assert states(admin_client)[VIDEO_ID][0] == "queued"
+    fake.download_errors[VIDEO_ID] = []
+    # New cookies end the wait for it as well.
+    worker.release_brake()
+    run(admin_client)
+    assert states(admin_client)[VIDEO_ID] == ("done", None)
+
+
+def test_lines_that_come_and_go_cost_no_attempts(admin_client: TestClient) -> None:
+    """A node is there for a moment and then blocked again, and nobody asked the server."""
+    fake = FakeDownloader()
+    import_video(admin_client, fake)
+    fake.download_errors[VIDEO_ID] = [ServerBlocked("bot_detected") for _ in range(3 * MAX_BLOCKED_ATTEMPTS)]
+    worker: Worker = app_for(admin_client).state.worker
+    for _ in range(3 * MAX_BLOCKED_ATTEMPTS):
+        worker._more_downloads = lambda: 0
+        worker.release_brake(only_nodes=True)
+        run(admin_client)
+        assert worker.brake.code() == "bot_detected"
+    assert downloads_of(fake, VIDEO_ID) == 3 * MAX_BLOCKED_ATTEMPTS
+    assert states(admin_client) == {VIDEO_ID: ("queued", "bot_detected")}
+
+
+def test_the_pause_is_as_long_as_the_block_of_the_server(
+    admin_client: TestClient, later: list[timedelta]
+) -> None:
+    """The last node was blocked when that of the server was almost over."""
+    fake = FakeDownloader()
+    for youtube_id in (VIDEO_ID, OTHER_ID):
+        import_video(admin_client, fake, youtube_id)
+    app_for(admin_client).state.settings.max_parallel_downloads = 1
+    until = utcnow() + timedelta(minutes=1)
+    fake.download_errors[VIDEO_ID] = [ServerBlocked("bot_detected", until=until)]
+    worker = run(admin_client)
+    assert worker.brake.until() == until
+    assert {status for status, _ in states(admin_client).values()} == {"queued"}
+    later.append(timedelta(seconds=61))
+    run(admin_client)
+    assert states(admin_client)[OTHER_ID] == ("done", None)
+    later.append(timedelta(seconds=61))
+    run(admin_client)
+    assert states(admin_client)[VIDEO_ID] == ("done", None)
+
+
+def test_a_block_that_is_over_stops_nothing(later: list[timedelta]) -> None:
+    brake = Brake((10, 20))
+    brake.pull("bot_detected", utcnow() - timedelta(seconds=1))
+    assert (brake.code(), brake.testing) == (None, False)
+    until = utcnow() + timedelta(seconds=5)
+    assert brake.pull("bot_detected", until) == until and brake.testing
+    assert brake.pull("bot_detected", until + timedelta(hours=1)) == until
+
+
+def test_a_restart_costs_no_attempt(admin_client: TestClient) -> None:
+    fake = FakeDownloader()
+    import_video(admin_client, fake)
+    worker: Worker = app_for(admin_client).state.worker
+    for _ in range(MAX_BLOCKED_ATTEMPTS + 1):
+        assert worker.claim_next() is not None
+        assert worker.recover() == 1
+    with db_session(admin_client) as db:
+        assert db.scalars(select(ImportJobItem.attempts)).all() == [0]
+
+
+@pytest.mark.parametrize("code", ["too_large", "unknown_error", "network_error"])
+def test_a_radio_takes_another_song_when_no_node_can_load_one(admin_client: TestClient, code: str) -> None:
+    fake = FakeDownloader()
+    job = import_video(admin_client, fake)
+    with db_session(admin_client) as db:
+        row = db.get(ImportJob, job["id"])
+        assert row is not None
+        row.url = RADIO_JOB_URL
+        db.commit()
+    fake.download_errors[VIDEO_ID] = [ServerBlocked("bot_detected", NEEDS_SERVER, node_code=code)]
+    worker: Worker = app_for(admin_client).state.worker
+    worker._more_downloads = lambda: 2
+    run(admin_client)
+    assert states(admin_client) == {VIDEO_ID: ("failed", code)}
+    assert downloads_of(fake, VIDEO_ID) == 1
+    assert worker.brake.code() is None
