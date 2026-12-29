@@ -39,6 +39,8 @@ data class Me(
     val showRadios: Boolean = true,
     /** The smart shuffle adds one song after this many of the list. */
     val smartShuffleEvery: Int = 3,
+    /** The server has the explore page and goes on with lists; older ones do not. */
+    val canExplore: Boolean = false,
 )
 
 @Serializable
@@ -298,6 +300,8 @@ data class HomeData(
     val unheard: List<Track> = emptyList(),
     /** Good songs to begin a radio with. */
     val radioSongs: List<Track> = emptyList(),
+    /** Pictures for the card that leads to the explore page; null: the server does not have that page yet. */
+    val exploreCovers: List<String>? = null,
 ) {
     val isEmpty: Boolean
         get() = recent.isEmpty() && recentlyAdded.isEmpty() && playlists.isEmpty() && rediscover.isEmpty()
@@ -481,6 +485,53 @@ data class YtMusicSearchResult(
     val isEmpty: Boolean get() = songs.isEmpty() && albums.isEmpty() && artists.isEmpty()
 }
 
+// --- explore -----------------------------------------------------------------------------------------------
+
+@Serializable
+data class Explore(
+    /** The songs and artists of today are still being looked for; the topic `radio` says when they are there. */
+    val loading: Boolean = false,
+    /** The error code of why there are none today. */
+    val problem: String? = null,
+    val songs: List<YtMusicTrack> = emptyList(),
+    val artists: List<NewArtist> = emptyList(),
+    val releases: List<NewRelease> = emptyList(),
+)
+
+@Serializable
+data class NewArtist(
+    val channelId: String,
+    val name: String,
+    val thumbnailUrl: String? = null,
+    /** The artist of the user it is similar to. */
+    val similarTo: String = "",
+    val songs: List<YtMusicTrack> = emptyList(),
+)
+
+@Serializable
+data class MoodGroup(val title: String, val moods: List<Mood> = emptyList())
+
+@Serializable
+data class Mood(val id: String, val title: String)
+
+@Serializable
+data class MoodPage(val title: String, val groups: List<MixGroup> = emptyList())
+
+@Serializable
+data class MixGroup(val title: String, val mixes: List<MixRef> = emptyList())
+
+@Serializable
+data class MixRef(val id: String, val title: String, val thumbnailUrl: String? = null)
+
+@Serializable
+data class Mix(
+    val id: String,
+    val title: String,
+    val description: String? = null,
+    val thumbnailUrl: String? = null,
+    val songs: List<YtMusicTrack> = emptyList(),
+)
+
 /** A regular YouTube video in the search. */
 @Serializable
 data class YoutubeVideo(
@@ -515,8 +566,37 @@ data class InstantSong(
     val durationS: Int? = null,
     /** This tap was asked about before, and the song was still loading. */
     val again: Boolean = false,
+    /** The songs after it in a list; the server adds them to the queue. null: it plays alone. */
+    val then: List<NextSong>? = null,
 ) {
     fun isSource(track: Track): Boolean = track.sourceUrl == url
+
+    companion object {
+        /** null when the song is not available. */
+        fun of(song: YtMusicTrack): InstantSong? =
+            song.youtubeId?.let { InstantSong(youtubeUrl(it), song.title, song.artists, song.album, durationS = song.durationS) }
+    }
+}
+
+@Serializable
+data class NextSong(
+    val youtubeId: String,
+    val title: String,
+    val artists: List<String>,
+    val album: String? = null,
+    val durationS: Int? = null,
+) {
+    companion object {
+        /** The server takes no more. */
+        private const val MOST = 200
+
+        /** What plays after the song at [index]: the rest of the list, or with the shuffle all others. */
+        fun after(index: Int, songs: List<YtMusicTrack>, shuffle: Boolean): List<NextSong> =
+            songs.filterIndexed { at, _ -> at > index || shuffle && at != index }.mapNotNull { song ->
+                val id = song.youtubeId ?: return@mapNotNull null
+                NextSong(id, song.title, song.artists.ifEmpty { return@mapNotNull null }, song.album, song.durationS)
+            }.take(MOST)
+    }
 }
 
 @Serializable
@@ -598,6 +678,9 @@ data class PlayerContext(val type: String? = null, val id: Long? = null) {
     companion object {
         /** The id is the one of the track it began with. */
         const val RADIO = "radio"
+
+        /** Songs from outside the library, which the server adds one after the other; the id is that of the first one. */
+        const val EXPLORE = "explore"
     }
 }
 

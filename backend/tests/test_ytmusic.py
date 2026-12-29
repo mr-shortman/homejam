@@ -6,7 +6,7 @@ import urllib.error
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -535,3 +535,115 @@ def test_similar_artists_are_the_artist_cards_of_the_page() -> None:
     assert similar.artists[0].thumbnail_url is not None
     client.similar_artists(ARTIST_ID)
     assert len(api.requests) == 1
+
+
+def test_the_best_songs_of_an_artist() -> None:
+    def song(title: str, video_id: str, kind: str = "MUSIC_VIDEO_TYPE_ATV") -> dict[str, Any]:
+        item = row(
+            runs(title), runs(("Radiohead", ARTIST_ID)), runs("2.4B plays"), runs(("Pablo Honey", ALBUM_ID)),
+            video_id=video_id,
+        )  # fmt: skip
+        item["musicResponsiveListItemRenderer"]["overlay"] = {"musicVideoType": kind}
+        return item
+
+    page = {
+        "contents": {
+            "musicShelfRenderer": {
+                "contents": [
+                    song("Creep", "zFYEYRcjK2g"),
+                    song("Creep (Video)", "XFkzRNyygfk", "MUSIC_VIDEO_TYPE_OMV"),
+                ]
+            }
+        }
+    }
+    client = client_for(FakeApi(lambda endpoint, body: page))
+    (creep,) = client.artist_songs(ARTIST_ID)
+    assert (creep.youtube_id, creep.title, creep.artists) == ("zFYEYRcjK2g", "Creep", ("Radiohead",))
+    assert (creep.album, creep.duration_s, creep.artist_ids) == ("Pablo Honey", None, (ARTIST_ID,))
+
+
+MIX_ID = "RDCLAK5uy_nRFKmL13urbE"
+
+
+def mix_card(title: str, browse_id: str) -> dict[str, Any]:
+    return {
+        "musicTwoRowItemRenderer": {
+            "title": runs(title),
+            "navigationEndpoint": {"browseEndpoint": {"browseId": browse_id}},
+            "thumbnailRenderer": thumbnail(226),
+        }
+    }
+
+
+def test_moods_are_read_in_the_language_of_the_user() -> None:
+    def button(title: str, params: str, page: str = "FEmusic_moods_and_genres_category") -> dict[str, Any]:
+        endpoint = {"browseEndpoint": {"browseId": page, "params": params}}
+        return {"musicNavigationButtonRenderer": {"buttonText": runs(title), "clickCommand": endpoint}}
+
+    def grid(title: str, *items: dict[str, Any]) -> dict[str, Any]:
+        header = {"gridHeaderRenderer": {"title": runs(title)}}
+        return {"gridRenderer": {"header": header, "items": list(items)}}
+
+    page = {
+        "contents": [
+            grid(
+                "Stimmungen", button("Traurig", "ggMPOg1uX3"), button("Neu", "abcdef", "FEmusic_new_releases")
+            ),
+            grid("Leer"),
+            grid("Genres", button("Rock", "ggMPOg1uX4")),
+        ]
+    }
+    api = FakeApi(lambda endpoint, body: page)
+    client = client_for(api)
+    groups = client.moods("de")
+    assert [(g.title, [(m.title, m.mood_id) for m in g.moods]) for g in groups] == [
+        ("Stimmungen", [("Traurig", "ggMPOg1uX3")]),
+        ("Genres", [("Rock", "ggMPOg1uX4")]),
+    ]
+    client.moods("de")
+    assert [body["context"]["client"]["hl"] for _, body, _ in api.requests] == ["de"]
+    client.moods("en")
+    assert len(api.requests) == 2
+
+
+def test_a_mood_has_only_the_mixes_of_youtube_music() -> None:
+    def shelf(title: str, *cards: dict[str, Any]) -> dict[str, Any]:
+        header = {"musicCarouselShelfBasicHeaderRenderer": {"title": runs(title)}}
+        return {"musicCarouselShelfRenderer": {"header": header, "contents": list(cards)}}
+
+    page = {
+        "header": {"musicHeaderRenderer": {"title": runs("Sad")}},
+        "contents": [
+            shelf("Breakup", mix_card("Burn the photos", f"VL{MIX_ID}"), mix_card("An album", ALBUM_ID)),
+            shelf("Community", mix_card("Of somebody", "VLPLabcdefghijk")),
+        ],
+    }
+    mood = client_for(FakeApi(lambda endpoint, body: page)).mood("ggMPOg1uX3", "en")
+    assert mood.title == "Sad"
+    assert [(g.title, [(m.title, m.mix_id) for m in g.mixes]) for g in mood.groups] == [
+        ("Breakup", [("Burn the photos", MIX_ID)])
+    ]
+    empty = client_for(FakeApi(lambda endpoint, body: {"contents": []}))
+    with pytest.raises(YtMusicError) as error:
+        empty.mood("ggMPOg1uX3", "en")
+    assert error.value.code == "ytmusic_not_found"
+
+
+def test_a_mix_has_the_songs_of_its_radio() -> None:
+    header = {
+        "title": runs("Burn the photos"),
+        "description": {"musicDescriptionShelfRenderer": {"description": runs("After a breakup.")}},
+        "thumbnail": thumbnail(226),
+    }
+    radio = json.loads((Path(__file__).parent / "data" / "ytmusic_radio.json").read_text())
+
+    def reply(endpoint: str, body: dict[str, Any]) -> Reply:
+        if endpoint == "browse":
+            assert body["browseId"] == f"VL{MIX_ID}"
+            return {"contents": {"musicResponsiveHeaderRenderer": header}}
+        assert body["playlistId"] == f"RDAMPL{MIX_ID}"
+        return cast(Reply, radio)
+
+    mix = client_for(FakeApi(reply)).mix(MIX_ID, "en")
+    assert (mix.title, mix.description) == ("Burn the photos", "After a breakup.")
+    assert mix.songs and all(song.youtube_id and song.artists for song in mix.songs)

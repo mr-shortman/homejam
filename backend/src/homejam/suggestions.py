@@ -14,8 +14,8 @@ from datetime import datetime, timedelta
 from hashlib import blake2b
 from typing import Protocol
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, func, select
+from sqlalchemy.orm import Session, selectinload
 
 from homejam.models import Like, PlayHistory, Track, User
 from homejam.visibility import in_library
@@ -182,6 +182,43 @@ def suggest(
         track.id for track in _limited(ordered, lambda track: track.artist_id, 1, RADIO_LIMIT)
     ]
     return result
+
+
+def seeds(db: Session, user: User, now: datetime, limit: int) -> list[Track]:
+    """Songs that YouTube Music knows and that tell what the user likes, one of each artist: heard lately or
+    liked, others today than yesterday. Without any they come from the whole library."""
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    plays: dict[int, int] = {
+        track_id: count
+        for track_id, count in db.execute(
+            select(PlayHistory.track_id, func.count())
+            .where(
+                PlayHistory.user_id == user.id, PlayHistory.played_at >= today - timedelta(days=TASTE_DAYS)
+            )
+            .group_by(PlayHistory.track_id)
+        )
+    }
+    likes = set(db.scalars(select(Like.track_id).where(Like.user_id == user.id)))
+    fits = and_(
+        Track.status == "ready",
+        in_library(user.id),
+        # About uploads and videos YouTube Music hardly knows anything.
+        Track.uploaded.is_(False),
+        Track.soundcloud_url.is_(None),
+        Track.album_id.is_not(None),
+    )
+    library = db.execute(select(Track.id, Track.artist_id).where(fits)).all()
+    ordered = _Picker(user.id, today).order(
+        "explore",
+        [row for row in library if row.id in plays or row.id in likes] or library,
+        lambda row: row.id,
+        lambda row: 1 + math.sqrt(plays.get(row.id, 0)) + 2 * (row.id in likes),
+    )
+    ids = [row.id for row in _limited(ordered, lambda row: row.artist_id, 1, limit)]
+    options = selectinload(Track.artist), selectinload(Track.guests)
+    # Asked again, because an id may belong to a song of somebody else by now.
+    tracks = {t.id: t for t in db.scalars(select(Track).where(Track.id.in_(ids), fits).options(*options))}
+    return [tracks[id_] for id_ in ids if id_ in tracks]
 
 
 def _similar(

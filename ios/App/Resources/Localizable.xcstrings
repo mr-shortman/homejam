@@ -4261,16 +4261,6 @@
         }
       }
     },
-    "YouTube Music does not know this album or artist.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "YouTube Music kennt dieses Album oder diesen Künstler nicht."
-          }
-        }
-      }
-    },
     "YouTube blocked the download (bot check).": {
       "localizations": {
         "de": {
@@ -4357,6 +4347,136 @@
           "stringUnit": {
             "state": "translated",
             "value": "„%@“ bleibt in deiner Bibliothek"
+          }
+        }
+      }
+    },
+    "YouTube Music does not have this any more.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das gibt es auf YouTube Music nicht mehr."
+          }
+        }
+      }
+    },
+    "Explore": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entdecken"
+          }
+        }
+      }
+    },
+    "New songs every day, artists like yours, moods and genres": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeden Tag neue Songs, Künstler wie deine, Stimmungen und Genres"
+          }
+        }
+      }
+    },
+    "Artists to get to know": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Künstler zum Kennenlernen"
+          }
+        }
+      }
+    },
+    "Looking for songs that go with yours …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suche Songs, die zu deinen passen …"
+          }
+        }
+      }
+    },
+    "Listen to some music first. Then you find songs here that go with it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hör erst ein wenig Musik. Dann findest du hier Songs, die dazu passen."
+          }
+        }
+      }
+    },
+    "New for you": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neu für dich"
+          }
+        }
+      }
+    },
+    "Not in your library, others every day": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht in deiner Bibliothek, jeden Tag andere"
+          }
+        }
+      }
+    },
+    "Show all %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle %lld anzeigen"
+          }
+        }
+      }
+    },
+    "Like %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie %@"
+          }
+        }
+      }
+    },
+    "Play %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ abspielen"
+          }
+        }
+      }
+    },
+    "Tap a song to listen. Nothing is added to your library until you choose the plus.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe auf einen Song, um ihn zu hören. In deine Bibliothek kommt nur, was du mit dem Plus auswählst."
+          }
+        }
+      }
+    },
+    "Mix": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mix"
           }
         }
       }

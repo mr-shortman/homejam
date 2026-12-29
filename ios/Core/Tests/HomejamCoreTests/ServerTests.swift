@@ -162,6 +162,27 @@ struct ServerTests {
         await #expect { let _: Me = try await wrong.get("/api/auth/me") } throws: { ($0 as? APIError)?.status == 401 }
     }
 
+    @Test func exploresAndPlaysAList() async throws {
+        let api = API(server: server!, token: try await login("demo"), clientId: "explore")
+        let home: HomeData = try await api.get("/api/home")
+        #expect(home.exploreCovers != nil)
+        var today: Explore = try await api.get("/api/explore")
+        for _ in 0..<50 where today.loading {
+            try await Task.sleep(for: .milliseconds(200))
+            today = try await api.get("/api/explore")
+        }
+        #expect(!today.songs.isEmpty && !today.artists.isEmpty && today.problem == nil)
+        let moods: [MoodGroup] = try await api.get("/api/explore/moods?language=de")
+        #expect(moods[0].title == "Stimmungen")
+        let mood: MoodPage = try await api.get("/api/explore/moods/\(moods[0].moods[0].id)?language=en")
+        let mix: Mix = try await api.get("/api/explore/mixes/\(mood.groups[0].mixes[0].id)?language=en")
+        let song = try #require(InstantSong(mix.songs, from: 1))
+        #expect(song.then?.count == mix.songs.count - 2)
+        var borrowed: Track = try await api.post("/api/instant", song)
+        while !borrowed.isReady { borrowed = try await api.post("/api/instant", song) }
+        #expect(mix.songs[1].isSource(of: borrowed))
+    }
+
     @Test func importsAnArtistOnlyForTheUser() async throws {
         let mine = API(server: server!, token: try await login("private"), clientId: "x")
         let theirs = API(server: server!, token: try await login("offline"), clientId: "y")

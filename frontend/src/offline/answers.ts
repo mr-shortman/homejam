@@ -213,6 +213,7 @@ export class DownloadedLibrary {
       albums: last?.albums?.filter((album) => albums.has(album.id)) ?? [],
       unheard: only(last?.unheard),
       radio_songs: [],
+      explore_covers: [],
     };
   }
 }

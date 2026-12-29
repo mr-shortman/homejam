@@ -30,13 +30,28 @@ from homejam import catalog, media, mood, paths
 from homejam.config import Settings
 from homejam.cover_color import set_cover_color
 from homejam.main import create_app
-from homejam.models import Like, PlayHistory, Playlist, PlaylistTrack, Track, utcnow
+from homejam.models import (
+    Like,
+    PlayHistory,
+    Playlist,
+    PlaylistTrack,
+    Track,
+    YtMusicArtist,
+    YtMusicArtistRelease,
+    utcnow,
+)
 from homejam.ratelimit import RateLimiter
 from homejam.visibility import in_library
 from homejam.ytmusic import (
     YtmAlbum,
     YtmArtist,
     YtmArtistRef,
+    YtmMix,
+    YtmMixGroup,
+    YtmMixRef,
+    YtmMood,
+    YtmMoodGroup,
+    YtmMoodPage,
     YtmRadioPage,
     YtmRadioSong,
     YtmRelease,
@@ -238,6 +253,23 @@ def seed(app: FastAPI) -> None:
                     context_id=context_id,
                 )
             )
+        # What came out lately by an artist the user likes.
+        singer = tracks[1].artist.name_normalized
+        db.add(YtMusicArtist(name=singer, channel_id=DemoMusic.channel_id, checked_at=now))
+        db.flush()
+        for days, album in enumerate(DemoMusic.albums[:2], start=2):
+            release = album.release
+            db.add(
+                YtMusicArtistRelease(
+                    name=singer,
+                    browse_id=release.browse_id,
+                    title=release.title,
+                    artists=list(release.artists),
+                    kind=release.kind,
+                    year=release.year,
+                    released_at=now - timedelta(days=days),
+                )
+            )
         catalog.reindex_tracks(db, [track.id for track in tracks])
         db.commit()
 
@@ -317,7 +349,9 @@ class DemoMusic:
     )
 
     def radio(self, video_id: str) -> YtmRadioPage:
-        return self._page(self.fitting, 0)
+        # The song itself comes first and tells where its artist is.
+        own = YtmTrack(video_id, "The song itself", ("Mira Falk",), None, 200, None, (self.channel_id,))
+        return self._page((own, *self.fitting), 0)
 
     def radio_page(self, position: tuple[str, str | None]) -> YtmRadioPage:
         start = int(position[0])
@@ -339,8 +373,37 @@ class DemoMusic:
 
     def similar_artists(self, channel_id: str) -> YtmSimilarArtists:
         names = ("Ines Varga", "Paper Atlas", "Velvet Comet")
-        refs = (YtmArtistRef(f"UCdemo{number:018d}", name, None) for number, name in enumerate(names, start=1))
+        refs = (
+            YtmArtistRef(f"UCdemo{number:018d}", name, None) for number, name in enumerate(names, start=1)
+        )
         return YtmSimilarArtists("Mira Falk", tuple(refs))
+
+    def artist_songs(self, channel_id: str) -> tuple[YtmTrack, ...]:
+        start = 3 * int(channel_id[-2:])
+        return self.fitting[start - 3 : start]
+
+    def moods(self, language: str) -> tuple[YtmMoodGroup, ...]:
+        names = {"en": ("Moods", "Genres"), "de": ("Stimmungen", "Genres")}[language]
+        titles = (
+            ("Chill", "Focus", "Party", "Sad", "Workout"),
+            ("Electronic", "Folk", "Hip-hop", "Jazz", "Rock"),
+        )
+        return tuple(
+            YtmMoodGroup(
+                name, tuple(YtmMood(f"demo{group}{number}", title) for number, title in enumerate(row))
+            )
+            for group, (name, row) in enumerate(zip(names, titles, strict=True))
+        )
+
+    def mood(self, mood_id: str, language: str) -> YtmMoodPage:
+        mixes = [
+            YtmMixRef(f"RDCLAK5uy_demo{number}", title, None)
+            for number, title in enumerate(("Soft Lights", "Slow Morning", "Night Bus", "Open Windows"))
+        ]
+        return YtmMoodPage("Chill", (YtmMixGroup("For now", tuple(mixes)), YtmMixGroup("Again", (mixes[2],))))
+
+    def mix(self, mix_id: str, language: str) -> YtmMix:
+        return YtmMix("Soft Lights", "Quiet songs for late hours.", None, (*self.fitting, *self.more[:20]))
 
     def published_at(self, video_id: str) -> datetime | None:
         return None
@@ -421,7 +484,12 @@ def main() -> None:
     async def lifespan(target: FastAPI) -> AsyncIterator[None]:
         async with original(target):
             await asyncio.to_thread(seed, target)
-            runs = (app.state.worker.run(), app.state.player.run(), app.state.radio.run())
+            runs = (
+                app.state.worker.run(),
+                app.state.player.run(),
+                app.state.radio.run(),
+                app.state.follow.run(),
+            )
             tasks = [asyncio.create_task(run) for run in runs]
             print("ready", flush=True)
             yield

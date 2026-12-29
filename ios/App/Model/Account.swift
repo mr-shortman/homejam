@@ -515,37 +515,74 @@ final class Account {
         instant = nil
     }
 
-    /// The link of the search result that plays as soon as it is loaded.
+    /// The link of the song, or the key of the list, that plays as soon as it is loaded.
     private(set) var instant: String?
     private var instantTask: Task<Void, Never>?
 
     /// The server borrows the song like one of a radio and answers when it can be played. Only the last choice counts, and
     /// what another device started meanwhile goes on.
     func playNow(_ result: YtMusicTrack) {
-        guard let song = InstantSong(result), instant != song.url, player.role != .party else { return }
+        guard let song = InstantSong(result) else { return }
+        choose(song.url) { isWanted in
+            try await self.play(song, isWanted) { _ in PlayerContext(type: "search") }
+        }
+    }
+
+    /// Plays a song of a list of YouTube Music, and then the others, which the server adds to the queue. Without `index` the
+    /// list from its beginning.
+    func playList(_ songs: [YtMusicTrack], from index: Int? = nil) {
+        guard let song = InstantSong(songs, from: index, shuffle: player.shuffle) else { return }
+        choose(song.url) { isWanted in try await self.playFirst(song, isWanted) }
+    }
+
+    /// Plays an album whose songs have to be looked up first; `key` stands in `instant` meanwhile.
+    func playAlbum(_ id: String, key: String) {
+        choose(key) { isWanted in
+            let album: YtMusicAlbum = try await self.api.get("/api/ytmusic/albums/\(escaped(id))")
+            guard let song = InstantSong(album.tracks, shuffle: self.player.shuffle) else { return }
+            try await self.playFirst(song, isWanted)
+        }
+    }
+
+    private func playFirst(_ song: InstantSong, _ isWanted: IsWanted) async throws {
+        if me.canExplore == true {
+            return try await play(song, isWanted) { PlayerContext(type: PlayerContext.explore, id: $0.id) }
+        }
+        var alone = song
+        alone.then = nil
+        try await play(alone, isWanted) { _ in PlayerContext(type: "search") }
+    }
+
+    private typealias IsWanted = @MainActor () -> Bool
+
+    private func choose(_ key: String, _ run: @escaping @MainActor (@escaping IsWanted) async throws -> Void) {
+        guard instant != key, player.role != .party else { return }
         forgetInstant()
-        instant = song.url
+        instant = key
         let before = player.context
-        let isWanted = { @MainActor in !Task.isCancelled && self.player.context == before && self.player.role != .party }
+        let isWanted: IsWanted = { !Task.isCancelled && self.player.context == before && self.player.role != .party }
         instantTask = Task {
             do {
-                // One request waits up to eight seconds for the song.
-                var asked = song
-                for _ in 0..<12 where isWanted() {
-                    let track: Track = try await api.post("/api/instant", asked)
-                    guard track.isReady else {
-                        asked.again = true
-                        continue
-                    }
-                    if isWanted() { sync.playContext([track], context: PlayerContext(type: "search")) }
-                    instant = nil
-                    return
-                }
-                if isWanted() { toast = Toast(text: String(localized: "Could not be downloaded")) }
+                try await run(isWanted)
             } catch is CancellationError {
             } catch { if isWanted() { toast = Toast(text: errorText(error)) } }
             if !Task.isCancelled { instant = nil }
         }
+    }
+
+    private func play(_ song: InstantSong, _ isWanted: IsWanted, _ context: (Track) -> PlayerContext) async throws {
+        // One request waits up to eight seconds for the song.
+        var asked = song
+        for _ in 0..<12 where isWanted() {
+            let track: Track = try await api.post("/api/instant", asked)
+            guard track.isReady else {
+                asked.again = true
+                continue
+            }
+            if isWanted() { sync.playContext([track], context: context(track)) }
+            return
+        }
+        if isWanted() { toast = Toast(text: String(localized: "Could not be downloaded")) }
     }
 
     // MARK: Queue

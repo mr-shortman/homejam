@@ -145,6 +145,11 @@ class Listener:
             self.http.post("/api/history", json={"track_id": track_id, "played_ms": 60000}).status_code == 204
         )
 
+    def clean_up(self) -> int:
+        """The song with the highest id stays, so there is a newer one."""
+        self.song("newer000001", "Newer", "X")
+        return self.hub.clean_up()
+
     def feedback(self) -> dict[str, tuple[str, int]]:
         with db_session(self.client) as db:
             rows = db.scalars(select(RadioFeedback).where(RadioFeedback.user_id == self.id))
@@ -579,7 +584,7 @@ def test_the_first_song_of_a_radio_is_not_deleted(bob: Listener) -> None:
     bob.start(first)
     bob.page.play([bob.seed])
     bob.hub.now = lambda: utcnow() + KEEP_FOR + timedelta(minutes=1)
-    assert bob.hub.clean_up() == 24
+    assert bob.clean_up() == 24
     assert [track.id for track in bob.temporary()] == [first]
     assert listed(bob) == ["Tune 1", "Seed"]
     # The id of a deleted song belongs to another one some day.
@@ -760,7 +765,7 @@ def test_keeping_a_song(bob: Listener, how: str, private: bool) -> None:
     assert "Tune 1" in bob.queue()
     bob.page.play([bob.seed])
     bob.hub.now = lambda: utcnow() + 2 * KEEP_FOR
-    assert bob.hub.clean_up() == 24
+    assert bob.clean_up() == 24
     assert bob.http.get(f"/api/tracks/{track_id}").status_code == 200
 
 
@@ -805,7 +810,7 @@ def test_songs_nobody_kept_are_deleted(bob: Listener, settings: Settings) -> Non
 
     bob.page.play([bob.seed])
     drain(bob.page.events)
-    assert bob.hub.clean_up() == 3
+    assert bob.clean_up() == 3
     assert {event.topic for event in drain(bob.page.events)} == {"history", "radio"}
     assert not any(file.exists() for file in files)
     assert bob.temporary() == []
@@ -814,8 +819,21 @@ def test_songs_nobody_kept_are_deleted(bob: Listener, settings: Settings) -> Non
     assert bob.feedback() == {vid(1): ("heard", 60000)}
 
 
+def test_the_id_of_a_deleted_song_is_not_given_to_another(bob: Listener) -> None:
+    old = [
+        bob.song(f"old{number:08d}", "Old", "X", private_to=bob.id, temporary_until=utcnow())
+        for number in range(3)
+    ]
+    bob.hub.now = lambda: utcnow() + timedelta(minutes=1)
+    assert bob.hub.clean_up() == 2
+    # An app that was closed meanwhile still knows the old songs by these ids.
+    assert bob.song("newer000001", "Newer", "X") > max(old)
+    assert bob.hub.clean_up() == 1
+
+
 def test_the_scheduler_cleans_up(bob: Listener) -> None:
     bob.song("temporary01", "Old", "X", private_to=bob.id, temporary_until=utcnow() - timedelta(hours=1))
+    bob.song("newer000001", "Newer", "X")
     scheduler = bob.app.state.scheduler
     scheduler.upgrader = lambda: (_ for _ in ()).throw(RuntimeError("not in tests"))
     asyncio.run(scheduler.tick(utcnow()))
@@ -1031,7 +1049,7 @@ def test_songs_that_are_gone_are_not_loaded_again(bob: Listener) -> None:
         bob.next()
     bob.page.play([bob.seed])
     bob.hub.now = lambda: utcnow() + 2 * KEEP_FOR
-    assert bob.hub.clean_up() == 25
+    assert bob.clean_up() == 25
     assert len(titles(bob)) == 22
     # As long as nobody listens they would only be deleted again.
     bob.hub.tick()
@@ -1047,7 +1065,7 @@ def test_deleted_songs_come_back_when_somebody_listens(bob: Listener) -> None:
     bob.loaded()
     bob.page.play([bob.seed])
     bob.hub.now = lambda: utcnow() + 2 * KEEP_FOR
-    assert bob.hub.clean_up() == 25
+    assert bob.clean_up() == 25
     assert bob.page.patch(context={"type": "radio", "id": bob.seed}).status_code == 200
     bob.hub.tick()
     assert len(bob.states("loading")) == 22

@@ -1,12 +1,13 @@
 /**
- * Plays a search result that is not in the library: the server borrows and loads it, like a song of a radio, and
- * answers as soon as it can be played. Then it is a track like any other, on every device and speaker.
+ * Plays a song that is not in the library: the server borrows and loads it, like a song of a radio, and answers as soon
+ * as it can be played. Then it is a track like any other, on every device and speaker. After a song of a list the server
+ * adds the next ones to the queue, as long as its context is `explore`.
  */
 import { create } from "zustand";
 import { useLocale } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import type { Track } from "../lib/types";
+import type { Track, YtMusicTrack } from "../lib/types";
 import { useToast } from "../ui/Toast";
 import { primeSound } from "./engine";
 import { currentTrack, onChoice, usePlayer } from "./store";
@@ -21,13 +22,22 @@ export interface InstantSong {
   duration_s: number | null;
 }
 
+export function musicUrl(youtubeId: string): string {
+  return `https://music.youtube.com/watch?v=${youtubeId}`;
+}
+
 /** One request takes up to eight seconds. */
 const MAX_TRIES = 12;
+/** The server takes no more. */
+const MAX_NEXT = 200;
 
 interface InstantState {
   /** The link of the song that will play as soon as it is loaded. */
   loading: string | null;
-  play: (song: InstantSong) => Promise<void>;
+  /** `then` are the songs after it in a list. */
+  play: (song: InstantSong, then?: YtMusicTrack[]) => Promise<void>;
+  /** Plays a list whose songs have to be looked up first; `key` stands in `loading` meanwhile. */
+  playWhenKnown: (key: string, songs: () => Promise<YtMusicTrack[]>) => Promise<void>;
   /** The song that loads is not wanted any more. */
   forget: () => void;
 }
@@ -47,30 +57,47 @@ export const useInstant = create<InstantState>()((set, get) => {
   };
   onChoice(forget);
 
+  /** Everything before the music plays happens in `run`, which asks `isWanted` before it goes on. */
+  async function choose(key: string, run: (isWanted: () => boolean) => Promise<void>): Promise<void> {
+    if (get().loading === key) return;
+    // A browser only starts the sound inside the tap.
+    primeSound();
+    const choice = ++choices;
+    const before = place();
+    const isWanted = () => choice === choices && place() === before;
+    set({ loading: key });
+    try {
+      await run(isWanted);
+    } catch (error) {
+      if (isWanted()) useToast.getState().show(errorMessage(error, useLocale.getState().locale));
+    } finally {
+      if (choice === choices) set({ loading: null });
+    }
+  }
+
   return {
     loading: null,
     forget,
-    play: async (song) => {
-      if (get().loading === song.url) return;
-      primeSound();
-      const choice = ++choices;
-      const before = place();
-      const isWanted = () => choice === choices && place() === before;
-      set({ loading: song.url });
-      try {
+    playWhenKnown: (key, songs) =>
+      choose(key, async (isWanted) => {
+        const found = await songs();
+        if (isWanted()) playList(found);
+      }),
+    play: (song, then) =>
+      choose(song.url, async (isWanted) => {
+        const following = then
+          ?.filter((next) => next.artists.length > 0)
+          .slice(0, MAX_NEXT)
+          .map(({ youtube_id, title, artists, album, duration_s }) => ({ youtube_id, title, artists, album, duration_s }));
         for (let tries = 0; tries < MAX_TRIES && isWanted(); tries += 1) {
-          const track = await api.post<Track>("/api/instant", { ...song, again: tries > 0 });
+          const track = await api.post<Track>("/api/instant", { ...song, again: tries > 0, then: following });
           if (track.status !== "ready") continue;
-          if (isWanted()) usePlayer.getState().playContext([track], 0, { type: "search", id: null });
+          const context = then ? ({ type: "explore", id: track.id } as const) : ({ type: "search", id: null } as const);
+          if (isWanted()) usePlayer.getState().playContext([track], 0, context);
           return;
         }
         if (isWanted()) throw new Error("The song takes too long");
-      } catch (error) {
-        if (isWanted()) useToast.getState().show(errorMessage(error, useLocale.getState().locale));
-      } finally {
-        if (choice === choices) set({ loading: null });
-      }
-    },
+      }),
   };
 });
 
@@ -82,4 +109,20 @@ export function useIsCurrent(song: { url: string; youtube_id?: string | null }):
     // A cut has an id of its own.
     return track.soundcloud_url ? track.soundcloud_url === song.url : (track.cut?.source_id ?? track.youtube_id) === song.youtube_id;
   });
+}
+
+/**
+ * Plays a song of a list of YouTube Music, and then the others; without `index` the list from its beginning. While the
+ * shuffle is on, the others are all that are left, and "Play" begins with any of them.
+ */
+export function playList(songs: YtMusicTrack[], index?: number): void {
+  const { shuffle } = usePlayer.getState();
+  const available = songs.filter((song) => song.youtube_id !== null);
+  const wanted = index === undefined ? undefined : songs[index];
+  const first = wanted ? available.indexOf(wanted) : shuffle ? Math.floor(Math.random() * available.length) : 0;
+  const song = available[first];
+  if (!song?.youtube_id) return;
+  const { title, artists, album, duration_s } = song;
+  const then = [...(shuffle ? available.slice(0, first) : []), ...available.slice(first + 1)];
+  void useInstant.getState().play({ url: musicUrl(song.youtube_id), title, artists, album, duration_s }, then);
 }

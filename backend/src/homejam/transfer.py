@@ -939,7 +939,7 @@ class _Merge:
         return artists, albums
 
     def _add_plays(self) -> None:
-        # Radios stay behind, so a play of one has no context here.
+        # Radios stay behind, so a play of one has no context here, and neither has one of the explore page.
         contexts: dict[str, dict[int, int]] = {
             "playlist": self.playlists,
             "album": self.album_ids,
@@ -962,7 +962,7 @@ class _Merge:
             kind, context_id = play.context_type, None
             if kind in contexts and play.context_id is not None:
                 context_id = contexts[kind].get(play.context_id)
-            if kind == "radio" or (kind in contexts and context_id is None):
+            if kind in ("radio", "explore") or (kind in contexts and context_id is None):
                 kind = None
             rows.append(
                 {

@@ -55,6 +55,16 @@
     <string name="new_releases">New releases</string>
     <string name="recently_played">Recently played</string>
     <string name="recent_artists">Recently heard artists</string>
+    <string name="explore">Explore</string>
+    <string name="explore_note">New songs every day, artists like yours, moods and genres</string>
+    <string name="explore_searching">Looking for songs that go with yours …</string>
+    <string name="explore_nothing">Listen to some music first. Then you find songs here that go with it.</string>
+    <string name="explore_songs">New for you</string>
+    <string name="explore_songs_note">Not in your library, others every day</string>
+    <string name="explore_all">Show all %d</string>
+    <string name="explore_artists">Artists to get to know</string>
+    <string name="explore_like">Like %s</string>
+    <string name="explore_mix_note">Tap a song to listen. Nothing is added to your library until you choose the plus.</string>
     <string name="for_you">For you</string>
     <string name="for_you_note">From your library, new every day</string>
     <string name="because_you_heard">Because you heard “%1$s”</string>
@@ -553,7 +563,7 @@
     <string name="error_sound_search_failed">The search by sound does not work right now. Try again later.</string>
     <string name="error_ytmusic_unavailable">YouTube Music could not be reached. Try again later.</string>
     <string name="error_ytmusic_rate_limited">YouTube Music is limiting requests right now. Try again in a few minutes.</string>
-    <string name="error_ytmusic_not_found">YouTube Music does not know this album or artist.</string>
+    <string name="error_ytmusic_not_found">YouTube Music does not have this any more.</string>
     <string name="error_soundcloud_unavailable">SoundCloud could not be reached. Try again later.</string>
     <string name="error_too_many_borrowed">There are too many borrowed songs in your queue. Clear the queue and try again.</string>
     <string name="error_party_not_found">This party does not exist any more.</string>

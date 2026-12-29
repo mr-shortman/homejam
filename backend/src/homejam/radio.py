@@ -776,7 +776,7 @@ class RadioHub:
             )
             .limit(1)
         )
-        return _track_entry(track) if track is not None else None
+        return track_entry(track) if track is not None else None
 
     def _suggestions(
         self,
@@ -817,16 +817,16 @@ class RadioHub:
         }
         for radio in spotify:
             weights[radio.source] = radio.weight * opinions.of_source(radio.source)
-        self._add_spotify(state.seed, songs, ranks, weights, spotify, used)
-        entries = self._entries(db, user_id, [songs[video_id] for video_id in fuse(ranks, weights)])
+        self.add_spotify(state.seed.entry, songs, ranks, weights, spotify, used)
+        entries = self.look_up(db, user_id, [songs[video_id] for video_id in fuse(ranks, weights)])
         for entry in entries:
             entry.sources = [source for source, videos in ranks.items() if entry.youtube_id in videos]
         unfit = fitting.unfit if fitting is not None else frozenset()
         return [entry for entry in entries if entry.track_id not in unfit]
 
-    def _add_spotify(
+    def add_spotify(
         self,
-        seed: RadioSeed,
+        seed: RadioEntry,
         songs: dict[str, YtmRadioSong],
         ranks: dict[str, dict[str, int]],
         weights: dict[str, float],
@@ -848,7 +848,7 @@ class RadioHub:
                     theirs.setdefault(video_id, song)
                 videos.setdefault(video_id, rank)
         order = [theirs[id_] for id_ in fuse(ranks, weights) if id_ in theirs]
-        wanted = select_songs(seed.entry, order, used, size=MAX_FROM_SPOTIFY, mostly_new=False)
+        wanted = select_songs(seed, order, used, size=MAX_FROM_SPOTIFY, mostly_new=False)
         found = self._spotify.videos(wanted)
         for track in found.values():
             songs.setdefault(track.youtube_id or "", YtmRadioSong(track, is_video=False))
@@ -890,7 +890,7 @@ class RadioHub:
         score, video = max(rated, key=lambda pair: pair[0], default=(0, None))
         return video.youtube_id if video is not None and score >= GOOD_SCORE else None
 
-    def _entries(self, db: Session, user_id: int, songs: Iterable[YtmRadioSong]) -> list[RadioEntry]:
+    def look_up(self, db: Session, user_id: int, songs: Iterable[YtmRadioSong]) -> list[RadioEntry]:
         """The suggestions, with the tracks for those that are there already."""
         entries = [_suggested(song) for song in songs]
         there = usable_tracks(db, user_id, [entry.youtube_id for entry in entries], private=True, keep=False)
@@ -939,7 +939,7 @@ class RadioHub:
             .options(selectinload(Track.artist), selectinload(Track.guests))
         )
         tracks = {track.id: track for track in rows}
-        return [_track_entry(track) for track_id in ids if (track := tracks.get(track_id)) is not None]
+        return [track_entry(track) for track_id in ids if (track := tracks.get(track_id)) is not None]
 
     # --- loading and playing ------------------------------------------------------------------------------
 
@@ -1269,6 +1269,9 @@ class RadioHub:
         with self._lock, self._session_factory() as db:
             self._delete_done_jobs(db)
             db.commit()
+            # SQLite gives the ids above the highest one again. An app that was closed for some days still has
+            # these songs in its queue, and would show the new ones with their names.
+            newest = db.scalar(select(func.max(Track.id)))
             old = [
                 track
                 for user_id in db.scalars(
@@ -1276,6 +1279,7 @@ class RadioHub:
                 ).all()
                 if user_id is not None
                 for track in self._unused(db, user_id, before=self.now())
+                if track.id != newest
             ]
             if not old:
                 return 0
@@ -1409,7 +1413,7 @@ def _suggested(song: YtmRadioSong) -> RadioEntry:
     )
 
 
-def _track_entry(track: Track) -> RadioEntry:
+def track_entry(track: Track) -> RadioEntry:
     """A song of the library."""
     return RadioEntry(
         youtube_id=track.youtube_id,

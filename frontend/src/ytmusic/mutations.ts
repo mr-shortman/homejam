@@ -12,6 +12,7 @@ function useImport<T>(request: (input: T, isPrivate: boolean | undefined) => Pro
     mutationFn: (input: T) => request(input, isPrivate),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["ytmusic"] });
+      void queryClient.invalidateQueries({ queryKey: ["explore"] });
       void queryClient.invalidateQueries({ queryKey: ["youtube"] });
       void queryClient.invalidateQueries({ queryKey: ["soundcloud"] });
       void queryClient.invalidateQueries({ queryKey: ["jobs"] });

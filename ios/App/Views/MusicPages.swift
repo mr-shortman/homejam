@@ -41,11 +41,12 @@ struct MusicAlbumView: View {
                             if let year = album.year { Text(verbatim: String(year)).style(.second) }
                         }
                     }
+                    PlayListButton(songs: album.tracks)
                     Button("Import album") {
                         requested = true
                         Task { requested = await account.importAlbum(id) }
                     }
-                    .buttonStyle(MainButtonStyle())
+                    .buttonStyle(QuietButtonStyle())
                     .disabled(requested || album.tracks.allSatisfy { $0.existingTrackId != nil || $0.youtubeId == nil })
                     PrivateSwitch(hint: true)
                 }
@@ -53,7 +54,7 @@ struct MusicAlbumView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(palette.hero, in: .rect(cornerRadius: 24))
                 .plainRow()
-                ForEach(Array(album.tracks.enumerated()), id: \.offset) { _, song in MusicTrackRow(song: song).plainRow() }
+                MusicList(songs: album.tracks)
             }
             .listStyle(.plain)
         }

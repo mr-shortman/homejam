@@ -15,6 +15,9 @@ import { ImportPage } from "./import/ImportPage";
 import { SpotifyReviewPage } from "./import/SpotifyReviewPage";
 import { QualityPage } from "./import/QualityPage";
 import { UploadPage } from "./import/UploadPage";
+import { ExplorePage } from "./explore/ExplorePage";
+import { MixPage } from "./explore/MixPage";
+import { MoodPage } from "./explore/MoodPage";
 import { LibraryPage } from "./library/LibraryPage";
 import { HomePage } from "./home/HomePage";
 import { ComingSoon } from "./pages/ComingSoon";
@@ -48,6 +51,9 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <HomePage /> },
           { path: "search", element: <SearchPage /> },
+          { path: "explore", element: <ExplorePage /> },
+          { path: "explore/moods/:id", element: <MoodPage /> },
+          { path: "explore/mixes/:id", element: <MixPage /> },
           { path: "library/:tab?", element: <LibraryPage /> },
           { path: "playlists/:id", element: <PlaylistPage /> },
           { path: "artists/:id", element: <ArtistPage /> },

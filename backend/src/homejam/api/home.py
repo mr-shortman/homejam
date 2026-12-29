@@ -5,12 +5,15 @@ from sqlalchemy.orm import Session
 
 from homejam.api.radio import get_radio_hub
 from homejam.db import get_db
+from homejam.explore import ExploreHub
 from homejam.home import HomeOut, home_rows
 from homejam.models import User, utcnow
 from homejam.radio import RadioHub
 from homejam.security import current_user
 
 router = APIRouter(prefix="/api/home", tags=["home"])
+
+EXPLORE_COVERS = 4
 
 
 @router.get("", response_model=HomeOut)
@@ -22,4 +25,7 @@ def get_home(
 ) -> HomeOut:
     """What the user heard last, what is new, and suggestions."""
     radios = hub.list_radios(db, user) if user.show_radios else []
-    return home_rows(db, user, utcnow(), radios=radios, sound=request.app.state.sound)
+    explore: ExploreHub = request.app.state.explore
+    home = home_rows(db, user, utcnow(), radios=radios, sound=request.app.state.sound)
+    home.explore_covers = explore.pictures(db, user, EXPLORE_COVERS)
+    return home
