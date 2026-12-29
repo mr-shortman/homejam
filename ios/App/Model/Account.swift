@@ -47,12 +47,12 @@ final class Account {
         self.login = login
         self.onLoggedOut = onLoggedOut
         me = login.user
-        api.gate.directSongs = login.user.directSongs == true
         server = login.server
         let offlineMode = UserDefaults.standard.bool(forKey: Account.offlineModeKey)
         let api = API(
             server: login.server, token: login.token, clientId: randomId(), gate: NetworkGate(closed: offlineMode))
         self.api = api
+        api.gate.directSongs = login.user.directSongs == true
         let connectivity = Connectivity(api: api, offlineMode: offlineMode)
         self.connectivity = connectivity
         answers = AnswerCache()
