@@ -608,6 +608,14 @@ struct ServerTests {
             two.model.shuffle && one.model.repeatMode == .all && one.party.party?.crossfadeS == 5
                 && (two.timeline?.overlapMs ?? 0) > 0 && one.timeline?.overlapMs == two.timeline?.overlapMs
         }
+        // A song the server does not have is in the queue at once, and it can play when it is loaded.
+        let music: YtMusicSearchResult = try await two.api.get("/api/ytmusic/search?q=tide")
+        let found = try #require(music.songs.last { $0.link != nil })
+        try await two.party.addSong(try #require(InstantSong(found)))
+        await one.waitUntil("a song from outside") { one.model.upcoming.first?.title == found.title }
+        await one.waitUntil("it is loaded") { one.model.upcoming.first?.isReady == true }
+        one.party.playNow(try #require(one.model.upcoming.first))
+        await two.waitUntil("everybody hears it") { two.model.current?.title == found.title && two.model.isPlaying }
         one.sync.pause()
         await two.waitUntil("paused") { !two.model.isPlaying && two.timeline?.playing == false }
 

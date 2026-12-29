@@ -13,6 +13,7 @@ import {
   Lock,
   MoreHorizontal,
   Pencil,
+  Play,
   Radio,
   SkipForward,
   Trash2,
@@ -24,6 +25,7 @@ import { TrackArtists } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { queueTrack } from "../player/queueToast";
+import { usePlayer } from "../player/store";
 import { youtubeWatchUrl } from "../lib/spotify";
 import { useConnection } from "../lib/connection";
 import type { Track } from "../lib/types";
@@ -31,6 +33,7 @@ import { offlineSupported, trackSource } from "../offline/files";
 import { usePlayable } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import { disableSource, enableSource } from "../offline/sync";
+import { partySync } from "../party/sync";
 import { useCanStartRadio, useKeepTrack, useStartRadio } from "../radio/actions";
 import { IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
@@ -45,6 +48,7 @@ import { useDeleteTrack, useLikeTrack, useSetPrivate } from "./mutations";
 const messages = defineMessages({
   en: {
     options: "Track options",
+    playNow: "Play now for everybody",
     playNext: "Play next",
     addToQueue: "Add to queue",
     addToPlaylist: "Add to playlist",
@@ -77,6 +81,7 @@ const messages = defineMessages({
   },
   de: {
     options: "Titel-Optionen",
+    playNow: "Jetzt für alle spielen",
     playNext: "Als Nächstes spielen",
     addToQueue: "An Warteschlange anhängen",
     addToPlaylist: "Zu Playlist hinzufügen",
@@ -137,6 +142,8 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
   const playable = usePlayable(track);
   // Loaded by the radio: it may be gone in two days, so there is nothing to share or to download yet.
   const temporary = track.temporary === true;
+  // A tap on a song only adds it there.
+  const inParty = usePlayer((state) => state.role === "party");
   const canStartRadio = useCanStartRadio(track);
   const startRadio = useStartRadio();
   const keep = useKeepTrack();
@@ -176,6 +183,16 @@ export function TrackMenu({ track, extraItems, contextPoint = null, onContextClo
             icon: <BookmarkPlus size={16} aria-hidden="true" />,
             onSelect: () => keep.mutate(track),
             disabled: !online,
+          },
+        ]
+      : []),
+    ...(inParty
+      ? [
+          {
+            label: t("playNow"),
+            icon: <Play size={16} aria-hidden="true" />,
+            onSelect: () => void partySync.playNow(track),
+            disabled: !playable,
           },
         ]
       : []),

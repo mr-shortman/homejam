@@ -76,6 +76,7 @@ private fun errorId(code: String): Int = when (code) {
     "not_in_party" -> R.string.error_not_in_party
     "already_in_party" -> R.string.error_already_in_party
     "party_full" -> R.string.error_party_full
+    "party_queue_full" -> R.string.error_party_queue_full
     "no_party_speaker" -> R.string.error_no_party_speaker
     "device_not_supported" -> R.string.error_device_not_supported
     "invalid_image" -> R.string.error_invalid_image

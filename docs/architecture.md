@@ -65,13 +65,13 @@ why. Names, fields and limits are in the code; when this document and the code d
   or "Keep" makes them normal songs, private or shared like an import. Nothing comes into the shared library by itself.
 - **A search result plays at once** (`api/instant.py`, decided 2026-12-28). It is borrowed like a song of a radio, so trying something out
   leaves no trace in the library; "+" keeps it. Of a search only the song itself plays, nothing follows it, because more would be downloads
-  nobody asked for. A party has no such songs, since it plays only shared ones.
+  nobody asked for. In a party the song joins the queue instead (§5).
 - **The explore page is the place for what is not in the library** (`explore.py`, decided 2026-12-29). It has a page of its own, to which a card
   on the home page leads: about 30 songs and eight artists for today, new releases, and the moods and genres of YouTube Music. The
   home page itself still suggests only what is there. What somebody explores is only for them: friends do not see it.
 - **After a song of a list the others play** (`follow.py`): of the explore page, a mix, and an album of YouTube Music. Two are loaded in
   advance, not the whole list as for a radio, because most lists are left after some songs. With only one, whoever skips quickly would
-  run out of them, and "next" at the end of the queue begins it anew.
+  run out of them, and "next" at the end of the queue begins it anew. In a party a tap adds only the one song: the queue belongs to everybody.
 - **What somebody skips in a radio is only for them,** also hidden from admins, and can be deleted in the settings.
 - **Not wanted:** video, splitting mixes by chapters, Subsonic API.
 - **Ideas for later:** crossfade on Chromecast, Sonos and DLNA, forking, merging and following playlists without a connection, desktop app for
@@ -500,8 +500,23 @@ shows it.
 - **Everybody may do everything with the queue and the playback.** Only the host removes people, opens the party for guests and ends it.
   When the host leaves, whoever has been there longest takes over. After 12 hours without music the party ends.
 - **Internal or public.** Only invited users see a party; everybody in it may invite. The host can add a link with a QR code. Whoever has it
-  gets a small page without an account, also without a name, to add songs: at most 5 waiting ones, only the own ones can be removed.
-- **Private songs cannot be in a party,** not even for the user they belong to.
+  gets a small page without an account, also without a name, to search and add songs: at most 5 waiting ones, only the own ones can be removed.
+- **A party plays every song that can be found** (`party_songs.py`, decided 2026-12-29), not only those of the library. The song is in the queue
+  at once and loads while others play. As long as it loads it is never the next one: the next that is ready plays before it, and it stays the first
+  in line. So there is no silence, and nobody waits while music plays. One that cannot be loaded leaves the queue, and who added it reads why.
+- **"Play now" is an action of its own,** because a tap only adds the song. The current song goes on until the new one is there. Whoever
+  skips meanwhile takes the wish back.
+- **These songs are borrowed like those of a radio, but by everybody:** a shared track with `temporary_until`, which all can play and which is
+  in no library. It goes 48 hours after it was added, but never while a party or a queue has it. A like, a playlist or an import makes it a normal
+  shared song, also for users who import in private, because everybody in the party has it already. Only a private import gets an own copy.
+- **The best result of a search is loaded in advance while nothing plays,** the only time somebody would wait: 4 to 5 seconds on a Raspberry Pi.
+  All parties together do that 30 times an hour at most, because YouTube counts these requests as well.
+- **Private songs from YouTube or SoundCloud get a copy for the party** when their owner adds them, with the same files and without loading. The
+  private one stays private. Files the user uploaded cannot be in a party. When a party starts, the borrowed songs of the host's queue come along,
+  and what the host imported in private does not: nobody chose it for the others.
+- **Guests only name what the server found for them** (`FoundSongs`). With links or titles of their own anybody with the address could load and
+  show anything. Their songs last 15 minutes at most, their searches and downloads have a limit per guest and per party, and the host can
+  switch the search online off.
 - **A play counts for all users in the party,** also when their own device is silent; the server counts.
 - **A party survives a restart of the server.** Pages play on meanwhile and stay speakers when they come back within 45 s.
 - **The iOS app follows with its own port** (`PartySync.swift`, `PartySound.swift`, see [ios-app.md](ios-app.md)). It does not tick when speakers are

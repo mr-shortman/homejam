@@ -1173,6 +1173,14 @@ export interface PartySpeaker {
   volume: number | null;
 }
 
+/** A song that could not be loaded and left the queue. */
+export interface PartyFailure {
+  id: number;
+  title: string;
+  code: string;
+  added_by: PartyAddedBy | null;
+}
+
 export interface Party {
   id: string;
   host: UserRef;
@@ -1181,6 +1189,10 @@ export interface Party {
   members: UserRef[];
   invited: UserRef[];
   guests: { id: number; name: string | null }[];
+  /** Whether guests may also add songs the server has to load first. */
+  guests_online: boolean;
+  /** The last one. */
+  failure: PartyFailure | null;
   queue_revision: number;
   entry_id: number | null;
   track_id: number | null;
@@ -1222,7 +1234,7 @@ export interface PartyQueue {
 }
 
 export type PartyCommand =
-  | { type: "add"; track_ids: number[]; at_front?: boolean }
+  | { type: "add"; track_ids: number[]; at_front?: boolean; now?: boolean }
   | { type: "next" | "previous" | "jump" | "remove"; entry_id: number }
   | { type: "move"; entry_id: number; to_entry_id: number }
   | { type: "seek"; entry_id: number; position_ms: number }
@@ -1241,8 +1253,19 @@ export interface GuestTrack {
   duration_s: number | null;
 }
 
+/** A result of the online search of guests. */
+export interface GuestSong {
+  youtube_id: string;
+  title: string;
+  artist: string;
+  thumbnail_url: string | null;
+  duration_s: number | null;
+}
+
 export interface GuestEntry {
   id: number;
+  /** It is still being loaded, and others play before it. */
+  loading: boolean;
   track: GuestTrack;
   added_by: PartyAddedBy | null;
   mine: boolean;
@@ -1257,6 +1280,10 @@ export interface GuestView {
   position_ms: number;
   duration_ms: number;
   songs_left: number;
+  /** Whether the online search is allowed. */
+  online: boolean;
+  /** The last own song that could not be loaded. */
+  failure: PartyFailure | null;
   current: GuestEntry | null;
   upcoming: GuestEntry[];
 }

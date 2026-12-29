@@ -80,7 +80,13 @@ final class Account {
         changes.onWaiting = { [weak self] in self?.sendChanges() }
         changes.onSent = { [weak self] in self?.changesSent(refused: $0) }
         party.onTimeline = { [weak self] in self?.speaker.set($0) }
-        party.onMessage = { [weak self] in self?.toast = Toast(text: partyText($0)) }
+        party.onMessage = { [weak self] message in
+            guard let self else { return }
+            // Only who added the song hears of it.
+            if case .notLoaded(let failure) = message,
+                failure.addedBy?.kind != "user" || failure.addedBy?.id != self.me.id { return }
+            self.toast = Toast(text: partyText(message))
+        }
         stream = ServerStream(
             api: api, path: { [weak self] in self?.streamPath ?? "" },
             handlers: .init(
@@ -547,17 +553,31 @@ final class Account {
     private var instantTask: Task<Void, Never>?
 
     /// The server borrows the song like one of a radio and answers when it can be played. Only the last choice counts, and
-    /// what another device started meanwhile goes on.
-    func playNow(_ result: YtMusicTrack) {
+    /// what another device started meanwhile goes on. In a party the song joins the queue instead, or plays `now`.
+    func playNow(_ result: YtMusicTrack, now: Bool = false) {
         guard let song = InstantSong(result) else { return }
+        if player.role == .party { return addToParty(song, now: now) }
         choose(song.url) { isWanted in
             try await self.play(song, isWanted) { _ in PlayerContext(type: "search") }
         }
     }
 
+    private func addToParty(_ song: InstantSong, now: Bool) {
+        guard instant != song.url else { return }
+        instant = song.url
+        attempt {
+            defer { if self.instant == song.url { self.instant = nil } }
+            try await self.party.addSong(song, now: now)
+        }
+    }
+
     /// Plays a song of a list of YouTube Music, and then the others, which the server adds to the queue. Without `index` the
-    /// list from its beginning.
+    /// list from its beginning. A party gets only the song that was tapped.
     func playList(_ songs: [YtMusicTrack], from index: Int? = nil) {
+        if player.role == .party {
+            if let index { playNow(songs[index]) }
+            return
+        }
         guard let song = InstantSong(songs, from: index, shuffle: player.shuffle) else { return }
         choose(song.url) { isWanted in try await self.playFirst(song, isWanted) }
     }

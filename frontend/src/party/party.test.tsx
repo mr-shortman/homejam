@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
 import { clientId } from "../lib/clientId";
-import type { GuestEntry, GuestView, Party, PartyAddedBy, PartyCommand, PartyView } from "../lib/types";
+import type { GuestEntry, GuestView, Party, PartyAddedBy, PartyCommand, PartyView, Track } from "../lib/types";
 import { TransportControls } from "../player/Controls";
 import { PlayActions } from "../player/PlayActions";
 import { QueuePanel } from "../player/QueuePanel";
@@ -12,6 +12,8 @@ import { currentTrack, makesSound, resetPlayer, setActionRecorder, usePlayer } f
 import { FakePlayerServer, fakeTrack } from "../test/fakePlayerServer";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { useToast } from "../ui/Toast";
+import { SongList } from "../ytmusic/SongList";
+import { YtMusicResults } from "../ytmusic/YtMusicResults";
 import { CalibrationDialog } from "./CalibrationDialog";
 import { GuestPage } from "./GuestPage";
 import { PartyInvitations } from "./PartyInvitations";
@@ -25,7 +27,7 @@ const byBob: PartyAddedBy = { kind: "user", id: 2, name: "bob" };
 
 let seq = 0;
 let party: Party | null;
-let entries: { id: number; track: number; by: PartyAddedBy | null }[];
+let entries: { id: number; track: number; by: PartyAddedBy | null; status?: Track["status"] }[];
 let requests: { path: string; body: unknown }[];
 
 function view(overrides: Partial<PartyView> = {}): PartyView {
@@ -52,7 +54,11 @@ function install(extra: Record<string, (init?: RequestInit) => unknown> = {}) {
     "GET /api/party": () => view(),
     "GET /api/party/queue": () => ({
       queue_revision: party?.queue_revision,
-      entries: entries.map(({ id, track, by }) => ({ id, track: fakeTrack(track), added_by: by })),
+      entries: entries.map(({ id, track, by, status = "ready" }) => ({
+        id,
+        track: { ...fakeTrack(track), status },
+        added_by: by,
+      })),
     }),
     "GET /api/party/users": () => [bob, { id: 3, username: "cleo" }],
     "POST /api/party": answer("start"),
@@ -109,6 +115,8 @@ beforeEach(() => {
     members: [ada, bob],
     invited: [],
     guests: [],
+    guests_online: true,
+    failure: null,
     queue_revision: 1,
     entry_id: 10,
     track_id: 1,
@@ -219,7 +227,7 @@ describe("party in the player", () => {
     install({ "POST /api/party/command": () => ({ ...view(), added: 0 }) });
     await join();
     usePlayer.getState().addToQueue([fakeTrack(5, { private: true })]);
-    await waitFor(() => expect(toasts()).toEqual(["Private songs cannot be played in a party"]));
+    await waitFor(() => expect(toasts()).toEqual(["Private files cannot be played in a party"]));
   });
 
   it("play makes this device a speaker when there is none", async () => {
@@ -376,6 +384,92 @@ describe("party panels", () => {
   });
 });
 
+describe("songs that the server has to load", () => {
+  const song = {
+    youtube_id: "new",
+    title: "Brand new",
+    artists: ["Band"],
+    artist_ids: [null],
+    album: null,
+    duration_s: 200,
+    thumbnail_url: null,
+    existing_track_id: null,
+  };
+  const posted = (path: string) => requests.filter((request) => request.path === path).map(({ body }) => body);
+
+  function openSearch(loading = true) {
+    install({
+      "GET /api/ytmusic/search": () => ({ songs: [song], albums: [], artists: [] }),
+      "POST /api/party/songs": (init) => ({ ...answer("songs")(init), loading }),
+      "POST /api/party/songs/prepare": (init) => {
+        requests.push({ path: "prepare", body: JSON.parse(String(init?.body)) });
+        return new Response(null, { status: 204 });
+      },
+    });
+    renderWithProviders(<YtMusicResults query="new" />);
+  }
+
+  it("a tap adds the song to the party, and a button plays it for everybody", async () => {
+    openSearch();
+    await join();
+    fireEvent.click(await screen.findByRole("button", { name: "Add Brand new to the party" }));
+    await waitFor(() => expect(toasts()).toEqual(["“Brand new” is in the party queue"]));
+    fireEvent.click(screen.getByRole("button", { name: "Play Brand new now, for everybody in the party" }));
+    await waitFor(() => expect(toasts()).toContain("“Brand new” plays as soon as it is loaded"));
+    expect(posted("songs")).toMatchObject([
+      { url: "https://music.youtube.com/watch?v=new", title: "Brand new", now: false },
+      { now: true },
+    ]);
+    expect(posted("prepare")).toEqual([]);
+  });
+
+  it("a tap on a song of a list adds only that one", async () => {
+    install({ "POST /api/party/songs": answer("songs") });
+    await join();
+    renderWithProviders(<SongList songs={[song, { ...song, youtube_id: "next", title: "The next one" }]} continuous />);
+    fireEvent.click(screen.getByRole("button", { name: "Add Brand new to the party" }));
+    await waitFor(() => expect(posted("songs")).toHaveLength(1));
+    expect(posted("songs")).toMatchObject([{ title: "Brand new", now: false }]);
+    expect(posted("songs")[0]).not.toHaveProperty("then");
+  });
+
+  it("loads the best result in advance while nothing plays", async () => {
+    party = { ...party!, entry_id: null, track_id: null, is_playing: false, start_at_ms: null };
+    openSearch();
+    await join();
+    await waitFor(() => expect(posted("prepare")).toMatchObject([{ title: "Brand new" }]), { timeout: 3000 });
+  });
+
+  it("shows in the queue that a song loads", async () => {
+    entries[1] = { ...entries[1]!, status: "downloading" };
+    await join();
+    renderWithProviders(<QueuePanel />);
+    expect(screen.getAllByRole("img", { name: "Is being loaded, others play first" })).toHaveLength(1);
+  });
+
+  it("only tells who added a song that it could not be loaded", async () => {
+    partySync.start(1);
+    await join();
+    const failure = { id: 20, title: "Gone", code: "video_private", added_by: byBob };
+    party = { ...party!, failure };
+    act(() => partySync.receive(view()));
+    expect(toasts()).toEqual([]);
+    party = { ...party, failure: { ...failure, id: 21, added_by: { kind: "user", id: 1, name: "ada" } } };
+    act(() => partySync.receive(view()));
+    act(() => partySync.receive(view()));
+    expect(toasts()).toHaveLength(1);
+    expect(toasts()[0]).toMatch(/^“Gone” could not be loaded/);
+  });
+
+  it("lets the host limit guests to the library", async () => {
+    party = { ...party!, link: "secret" };
+    await join();
+    renderWithProviders(<PartyPanel />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Guests can add any song" }));
+    await waitFor(() => expect(posted("privacy")).toEqual([{ public: true, guests_online: false }]));
+  });
+});
+
 describe("guest page", () => {
   const track = (id: number, title: string) => ({
     id,
@@ -387,6 +481,7 @@ describe("guest page", () => {
   });
   const entry = (id: number, title: string, mine: boolean): GuestEntry => ({
     id,
+    loading: false,
     track: track(id, title),
     added_by: mine ? { kind: "guest", id: 9, name: null } : byBob,
     mine,
@@ -400,6 +495,7 @@ describe("guest page", () => {
       "GET /api/party-guest": () => guest ?? unauthorized(),
       "GET /api/party-guest/link": () => ({ party_id: "p1", host_name: "ada" }),
       "GET /api/party-guest/search": () => [track(1, "Playing"), track(7, "Wish")],
+      "GET /api/party-guest/search/online": () => [],
       "POST /api/party-guest/join": (init) => {
         requests.push({ path: "join", body: JSON.parse(String(init?.body)) });
         guest = { ...joined };
@@ -426,6 +522,8 @@ describe("guest page", () => {
     position_ms: 0,
     duration_ms: 100_000,
     songs_left: 1,
+    online: true,
+    failure: null,
     current: entry(1, "Playing", false),
     upcoming: [entry(2, "Later", false)],
   };
@@ -449,6 +547,52 @@ describe("guest page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     fireEvent.click(await screen.findByRole("button", { name: "Remove Wish" }));
     await waitFor(() => expect(screen.queryByText("Wish")).toBeNull());
+  });
+
+  it("finds songs the party does not have, and shows them while they load", async () => {
+    const online = (id: string, title: string) => ({
+      youtube_id: id,
+      title,
+      artist: "Band",
+      thumbnail_url: null,
+      duration_s: 200,
+    });
+    open({
+      "GET /api/party-guest/search/online": () => [online("v7", "Wish"), online("new", "Brand new")],
+      "POST /api/party-guest/songs": (init) => {
+        requests.push({ path: "songs", body: JSON.parse(String(init?.body)) });
+        guest = { ...guest!, upcoming: [{ ...entry(8, "Brand new", true), loading: true }] };
+        return guest;
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Join anonymously" }));
+    await screen.findByText("Later");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "new" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Add Brand new" }));
+    await waitFor(() => expect(requests.at(-1)).toEqual({ path: "songs", body: { youtube_id: "new" } }));
+    // The library has it already.
+    expect(screen.getAllByText("Wish")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(await screen.findByText(/is loading/)).toBeTruthy();
+    // Music plays, so nothing is loaded in advance.
+    expect(requests.map(({ path }) => path)).toEqual(["join", "songs"]);
+  });
+
+  it("only searches the library when the host wants that", async () => {
+    guest = { ...joined, online: false };
+    open();
+    fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "wi" } });
+    await screen.findByRole("button", { name: "Add Wish" });
+    expect(screen.queryByRole("group", { name: "Search on" })).toBeNull();
+  });
+
+  it("says when an own song could not be loaded", async () => {
+    guest = joined;
+    const { queryClient } = open();
+    await screen.findByText("Later");
+    guest = { ...joined, failure: { id: 8, title: "Gone", code: "video_private", added_by: null } };
+    await act(() => queryClient.refetchQueries({ queryKey: ["party-guest"], exact: true }));
+    expect(await screen.findByText(/“Gone” could not be loaded/)).toBeTruthy();
   });
 
   it("joins with a name", async () => {

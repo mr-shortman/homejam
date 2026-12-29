@@ -807,6 +807,10 @@ data class PartySpeaker(
 @Serializable
 data class PartyGuest(val id: Long, val name: String? = null)
 
+/** A song that could not be loaded and left the queue. */
+@Serializable
+data class PartyFailure(val id: Long, val title: String, val code: String, val addedBy: PartyAddedBy? = null)
+
 @Serializable
 data class Party(
     val id: String,
@@ -816,6 +820,10 @@ data class Party(
     val members: List<UserRef> = emptyList(),
     val invited: List<UserRef> = emptyList(),
     val guests: List<PartyGuest> = emptyList(),
+    /** Whether guests may also add songs the server has to load first. Older servers do not say it. */
+    val guestsOnline: Boolean? = null,
+    /** The last one. */
+    val failure: PartyFailure? = null,
     val queueRevision: Long,
     val entryId: Long? = null,
     val nextEntryId: Long? = null,
@@ -834,7 +842,10 @@ data class Party(
     /** The speakers tick for matching them by ear, the music waits meanwhile. */
     val calibrationAtMs: Double? = null,
     val speakers: List<PartySpeaker> = emptyList(),
-)
+) {
+    /** Nothing is left to play, so the next song that is there starts. */
+    val isIdle: Boolean get() = !isPlaying && (entryId == null || positionMs >= (durationMs ?: Long.MAX_VALUE))
+}
 
 @Serializable
 data class PartyInvitation(val partyId: String, val host: UserRef)
@@ -847,6 +858,8 @@ data class PartyView(
     val invitations: List<PartyInvitation> = emptyList(),
     /** Only in the answer to a command. */
     val added: Int? = null,
+    /** Only after adding a song that a search found: whether the server has to load it first. */
+    val loading: Boolean = false,
 )
 
 @Serializable

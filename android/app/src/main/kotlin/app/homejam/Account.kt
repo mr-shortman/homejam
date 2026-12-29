@@ -755,16 +755,34 @@ class Account(private val app: App, me: Me) {
 
     /**
      * Plays a song that is not in the library. The server borrows it like a song of a radio and answers when it can be
-     * played. Only the last choice counts, and what another device started meanwhile goes on.
+     * played. Only the last choice counts, and what another device started meanwhile goes on. In a party the song joins the
+     * queue instead, or plays [now].
      */
-    fun playNow(song: InstantSong) = choose(song.url) { isWanted -> play(song, isWanted) { PlayerContext("search") } }
+    fun playNow(song: InstantSong, now: Boolean = false) {
+        if (player.role == PlayerRole.PARTY) return addToParty(song, now)
+        choose(song.url) { isWanted -> play(song, isWanted) { PlayerContext("search") } }
+    }
+
+    private fun addToParty(song: InstantSong, now: Boolean) {
+        if (instant == song.url) return
+        instant = song.url
+        attempt {
+            try {
+                party.addSong(song, now)
+            } finally {
+                if (instant == song.url) instant = null
+            }
+        }
+    }
 
     /**
      * Plays a song of a list of YouTube Music, and then the others, which the server adds to the queue. Without [index] the
-     * list from its beginning, or with the shuffle from any of its songs.
+     * list from its beginning, or with the shuffle from any of its songs. A party gets only the song that was tapped.
      */
     fun playList(songs: List<YtMusicTrack>, index: Int? = null) {
+        if (player.role == PlayerRole.PARTY && index == null) return
         val (song, following) = startOf(songs, index) ?: return
+        if (player.role == PlayerRole.PARTY) return addToParty(song, now = false)
         choose(song.url) { isWanted -> playFirst(song, following, isWanted) }
     }
 
@@ -837,6 +855,11 @@ class Account(private val app: App, me: Me) {
         is PartyMessage.Added -> say(R.string.party_added, message.title)
         is PartyMessage.AddedMany ->
             toast = Toast(app.resources.getQuantityString(R.plurals.party_added_many, message.count, message.count))
+        is PartyMessage.Loading -> say(if (message.now) R.string.party_loading_now else R.string.party_loading, message.title)
+        // Only who added the song hears of it.
+        is PartyMessage.NotLoaded -> message.failure.run {
+            if (addedBy?.kind == "user" && addedBy.id == me.id) say(R.string.party_not_loaded, title, app.errorText(code)) else Unit
+        }
         PartyMessage.NotAdded -> say(R.string.party_not_added)
         PartyMessage.Ended -> say(R.string.party_ended)
         is PartyMessage.Failed -> fail(message.error)

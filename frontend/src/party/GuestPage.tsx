@@ -1,8 +1,8 @@
 /**
  * The page behind the link of a public party. People without an account join, with or without a name, see what plays
- * and add songs of the shared library. Users of this server join with their account instead.
+ * and add songs of the shared library and, unless the host is against it, of the services online. Users of this server join with their account instead.
  */
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Music, Plus, Search, X } from "lucide-react";
 import { useNavigate, useParams } from "react-router";
@@ -13,13 +13,17 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api, ApiError } from "../lib/api";
 import { formatDuration } from "../lib/format";
-import type { GuestEntry, GuestTrack, GuestView } from "../lib/types";
+import type { GuestEntry, GuestSong, GuestTrack, GuestView } from "../lib/types";
 import { useDebounced } from "../lib/useDebounced";
+import { SEARCH_SOURCES, type SearchSource } from "../search/searchSource";
 import { Button, IconButton } from "../ui/Button";
+import { Chips } from "../ui/Chips";
 import { Logo } from "../ui/Logo";
 import { Spinner } from "../ui/Spinner";
 import { StatusBarInset } from "../ui/StatusBarInset";
 import { ToastViewport, useToast } from "../ui/Toast";
+import { Thumbnail } from "../ytmusic/Thumbnail";
+import { PREPARE_AFTER_MS } from "./usePrepare";
 
 const messages = defineMessages({
   en: {
@@ -36,7 +40,15 @@ const messages = defineMessages({
     nothing: "Nothing is playing yet. Add the first song!",
     search: "Search for songs",
     clear: "Clear search",
+    library: "In the library of the party",
     noResults: "Nothing found in the library of this party.",
+    source: "Search on",
+    ytmusic: "YouTube Music",
+    youtube: "YouTube",
+    soundcloud: "SoundCloud",
+    noOnlineResults: "Nothing found here.",
+    loading: "is loading",
+    failed: "“{title}” could not be loaded. {reason}",
     upcoming: "Next up",
     empty: "The queue is empty.",
     add: "Add {title}",
@@ -65,7 +77,15 @@ const messages = defineMessages({
     nothing: "Es läuft noch nichts. Füge den ersten Song hinzu!",
     search: "Songs suchen",
     clear: "Suche leeren",
+    library: "In der Bibliothek der Party",
     noResults: "In der Bibliothek dieser Party wurde nichts gefunden.",
+    source: "Suchen auf",
+    ytmusic: "YouTube Music",
+    youtube: "YouTube",
+    soundcloud: "SoundCloud",
+    noOnlineResults: "Hier wurde nichts gefunden.",
+    loading: "wird geladen",
+    failed: "„{title}“ ließ sich nicht laden. {reason}",
     upcoming: "Als Nächstes",
     empty: "Die Warteschlange ist leer.",
     add: "{title} hinzufügen",
@@ -84,7 +104,12 @@ const messages = defineMessages({
 
 /** Guests have no event stream: many of them come and go, and nothing here has to be exact. */
 const REFRESH_MS = 4000;
+/** While an own song loads its row shows it. */
+const REFRESH_LOADING_MS = 1500;
 const VIEW_KEY = ["party-guest"];
+/** The services are asked later than the library, because every search leaves the server. */
+const ONLINE_DELAY_MS = 500;
+const ONLINE_STALE_MS = 5 * 60_000;
 
 export function GuestPage() {
   useNoOfflineMode();
@@ -105,7 +130,10 @@ export function GuestPage() {
         throw error;
       }
     },
-    refetchInterval: (query) => (query.state.data ? REFRESH_MS : false),
+    refetchInterval: ({ state: { data } }) => {
+      if (!data) return false;
+      return data.upcoming.some((entry) => entry.mine && entry.loading) ? REFRESH_LOADING_MS : REFRESH_MS;
+    },
   });
   const locale = useLocale((state) => state.locale);
   const t = useT(messages);
@@ -262,6 +290,14 @@ function GuestParty({ view }: { view: GuestView }) {
       showToast(t("added", { title: track.title }));
     },
   });
+  const addSong = useMutation({
+    mutationFn: (song: GuestSong) => api.post<GuestView>("/api/party-guest/songs", { youtube_id: song.youtube_id }),
+    ...update,
+    onSuccess: (next, song) => {
+      update.onSuccess(next);
+      showToast(t("added", { title: song.title }));
+    },
+  });
   const remove = useMutation({
     mutationFn: (id: number) => api.delete<GuestView>(`/api/party-guest/queue/${id}`),
     ...update,
@@ -270,8 +306,17 @@ function GuestParty({ view }: { view: GuestView }) {
     mutationFn: () => api.post("/api/party-guest/leave"),
     onSettled: () => queryClient.setQueryData(VIEW_KEY, null),
   });
-  const waiting = new Set(view.upcoming.map((entry) => entry.track.id));
-  const { current, songs_left: left } = view;
+  const waiting = new Set(view.upcoming.map((entry) => entry.track.youtube_id));
+  const { current, songs_left: left, failure } = view;
+  const isIdle = !view.is_playing && (current === null || view.position_ms >= view.duration_ms);
+
+  // Not one from before the page was opened.
+  const said = useRef(failure?.id);
+  useEffect(() => {
+    if (failure === null || failure.id === said.current) return;
+    said.current = failure.id;
+    showToast(t("failed", { title: failure.title, reason: errorMessage(failure.code, locale) }));
+  }, [failure, locale, showToast, t]);
 
   useEffect(() => {
     document.title = t("title", { name: view.host_name });
@@ -333,35 +378,40 @@ function GuestParty({ view }: { view: GuestView }) {
         </form>
 
         {query !== "" ? (
+          <>
+          {view.online && <h2 className="mt-6">{t("library")}</h2>}
           <ul className="mt-3" aria-busy={search.isFetching}>
             {search.isError && <li className="px-2 text-sm text-danger">{errorMessage(search.error, locale)}</li>}
             {search.data?.length === 0 && <li className="px-2 text-text-muted">{t("noResults")}</li>}
             {search.data?.map((track) => (
               <GuestRow key={track.id} track={track} note={null}>
-                {waiting.has(track.id) ? (
-                  <span role="img" aria-label={t("isAdded")} className="flex size-11 items-center justify-center text-accent">
-                    <Check size={20} aria-hidden="true" />
-                  </span>
-                ) : (
-                  <IconButton
-                    label={t("add", { title: track.title })}
-                    variant="tonal"
-                    disabled={left === 0 || add.isPending}
-                    onClick={() => add.mutate(track)}
-                  >
-                    <Plus size={20} aria-hidden="true" />
-                  </IconButton>
-                )}
+                <AddButton
+                  title={track.title}
+                  added={waiting.has(track.youtube_id)}
+                  disabled={left === 0 || add.isPending}
+                  onAdd={() => add.mutate(track)}
+                />
               </GuestRow>
             ))}
           </ul>
+          {view.online && (
+            <OnlineResults
+              query={query}
+              hidden={new Set(search.data?.map((track) => track.youtube_id))}
+              waiting={waiting}
+              disabled={left === 0 || addSong.isPending}
+              prepares={isIdle}
+              onAdd={(song) => addSong.mutate(song)}
+            />
+          )}
+          </>
         ) : (
           <section className="mt-6">
             <h2>{t("upcoming")}</h2>
             {view.upcoming.length === 0 && <p className="mt-2 text-text-muted">{t("empty")}</p>}
             <ul className="mt-2">
               {view.upcoming.map((entry) => (
-                <GuestRow key={entry.id} track={entry.track} note={addedBy(entry)}>
+                <GuestRow key={entry.id} track={entry.track} note={addedBy(entry)} loading={entry.loading}>
                   {entry.mine && (
                     <IconButton
                       label={t("remove", { title: entry.track.title })}
@@ -382,18 +432,136 @@ function GuestParty({ view }: { view: GuestView }) {
   );
 }
 
-function GuestRow({ track, note, children }: { track: GuestTrack; note: string | null; children: React.ReactNode }) {
+function AddButton({ title, added, disabled, onAdd }: { title: string; added: boolean; disabled: boolean; onAdd: () => void }) {
+  const t = useT(messages);
+  if (added) {
+    return (
+      <span role="img" aria-label={t("isAdded")} className="flex size-11 items-center justify-center text-accent">
+        <Check size={20} aria-hidden="true" />
+      </span>
+    );
+  }
+  return (
+    <IconButton label={t("add", { title })} variant="tonal" disabled={disabled} onClick={onAdd}>
+      <Plus size={20} aria-hidden="true" />
+    </IconButton>
+  );
+}
+
+interface OnlineResultsProps {
+  query: string;
+  /** Already among the results of the library, by the id of the video. */
+  hidden: ReadonlySet<string>;
+  waiting: ReadonlySet<string>;
+  disabled: boolean;
+  /** Nothing plays, so the best result may be loaded in advance. */
+  prepares: boolean;
+  onAdd: (song: GuestSong) => void;
+}
+
+function OnlineResults({ query, hidden, waiting, disabled, prepares, onAdd }: OnlineResultsProps) {
+  const t = useT(messages);
+  const locale = useLocale((state) => state.locale);
+  const [source, setSource] = useState<SearchSource>("ytmusic");
+  const asked = useDebounced(query, ONLINE_DELAY_MS);
+  const search = useQuery({
+    queryKey: ["party-guest", "online", source, asked],
+    queryFn: () =>
+      api.get<GuestSong[]>(`/api/party-guest/search/online?source=${source}&q=${encodeURIComponent(asked)}`),
+    staleTime: ONLINE_STALE_MS,
+    retry: false,
+  });
+  const songs = search.data?.filter((song) => !hidden.has(song.youtube_id));
+  const best = songs?.[0]?.youtube_id;
+
+  useEffect(() => {
+    if (!prepares || best === undefined) return;
+    const timer = window.setTimeout(() => {
+      void api.post("/api/party-guest/songs/prepare", { youtube_id: best }).catch(() => {});
+    }, PREPARE_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [prepares, best]);
+
+  return (
+    <section className="mt-6">
+      <Chips
+        label={t("source")}
+        value={source}
+        onChange={setSource}
+        options={SEARCH_SOURCES.map((value) => ({ value, label: t(value) }))}
+      />
+      <ul className="mt-3" aria-busy={search.isFetching}>
+        {search.isPending && <Spinner />}
+        {search.isError && <li className="px-2 text-sm text-danger">{errorMessage(search.error, locale)}</li>}
+        {songs?.length === 0 && <li className="px-2 text-text-muted">{t("noOnlineResults")}</li>}
+        {songs?.map((song) => (
+          <SongRow
+            key={song.youtube_id}
+            title={song.title}
+            detail={song.artist}
+            durationS={song.duration_s}
+            cover={<Thumbnail url={song.thumbnail_url} className="size-12 rounded-xl" />}
+          >
+            <AddButton
+              title={song.title}
+              added={waiting.has(song.youtube_id)}
+              disabled={disabled}
+              onAdd={() => onAdd(song)}
+            />
+          </SongRow>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+interface GuestRowProps {
+  track: GuestTrack;
+  note: string | null;
+  loading?: boolean;
+  children: ReactNode;
+}
+
+function GuestRow({ track, note, loading = false, children }: GuestRowProps) {
+  const t = useT(messages);
+  return (
+    <SongRow
+      title={track.title}
+      detail={[track.artist, note, loading ? t("loading") : null].filter((part) => part !== null).join(" · ")}
+      durationS={track.duration_s}
+      cover={
+        <span className="relative block shrink-0">
+          <GuestCover track={track} className="size-12" />
+          {loading && (
+            <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-surface/70">
+              <Spinner />
+            </span>
+          )}
+        </span>
+      }
+    >
+      {children}
+    </SongRow>
+  );
+}
+
+interface SongRowProps {
+  title: string;
+  detail: string;
+  durationS: number | null;
+  cover: ReactNode;
+  children: ReactNode;
+}
+
+function SongRow({ title, detail, durationS, cover, children }: SongRowProps) {
   return (
     <li className="flex items-center gap-3 py-1.5">
-      <GuestCover track={track} className="size-12 shrink-0" />
+      {cover}
       <div className="min-w-0 flex-1">
-        <div className="truncate font-semibold">{track.title}</div>
-        <div className="truncate text-sm text-text-muted">
-          {track.artist}
-          {note !== null && ` · ${note}`}
-        </div>
+        <div className="truncate font-semibold">{title}</div>
+        <div className="truncate text-sm text-text-muted">{detail}</div>
       </div>
-      <span className="text-sm text-text-muted tabular-nums">{formatDuration(track.duration_s)}</span>
+      <span className="text-sm text-text-muted tabular-nums">{formatDuration(durationS)}</span>
       {children}
     </li>
   );

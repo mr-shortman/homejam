@@ -6,34 +6,42 @@ in charge, so a phone may go to sleep or leave at any time.
 
 `PartyHub` is a part of `player.PlayerHub` and shares its lock. The sessions of the users stay as they are:
 joining pauses the own one, and it is there again after leaving. A user is in one party at most.
+
+A song can be in the queue while it still loads (`party_songs.py`). It is never the next one then: others play
+first, and it stays the first in line until it is there.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import logging
 import random
 import secrets
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, object_session
 
 from homejam import media, originals, paths
 from homejam.config import Settings
+from homejam.db import begin_write
 from homejam.errors import AppError
 from homejam.events import Event, changed
 from homejam.models import Party as PartyRow
 from homejam.models import PlayHistory, Track, User, UserOutput, utcnow
 from homejam.outputs import crossfade_ms
 from homejam.party_speakers import PartySpeakers
+from homejam.radio_rules import RadioEntry
 from homejam.shuffle import spread
 
 if TYPE_CHECKING:
+    from homejam.party_songs import PartySongs
     from homejam.player import PlayerHub, PlayerSession
 
 logger = logging.getLogger(__name__)
@@ -57,6 +65,8 @@ MIN_FADE_MS = 300
 MAX_GUESTS = 100
 MAX_GUEST_ENTRIES = 5
 MAX_GUEST_NAME = 30
+# So long a song stays that was only loaded because somebody will probably choose it.
+PREPARED_FOR = timedelta(hours=1)
 # "Previous" goes back to the beginning of the track first.
 RESTART_AFTER_MS = 3000
 MIN_PLAY_MS = 30_000
@@ -96,6 +106,16 @@ class Entry:
 
 
 @dataclass
+class Failure:
+    """A song that could not be loaded; who added it gets a message."""
+
+    id: int
+    title: str
+    code: str
+    added_by: dict[str, Any] | None
+
+
+@dataclass
 class Guest:
     id: int
     name: str | None
@@ -123,8 +143,14 @@ class Party:
     guests: dict[str, Guest] = field(default_factory=dict)
     # Part of the address for guests; None: the party is internal.
     link: str | None = None
+    # Guests may also add songs that the server has to load first.
+    guests_online: bool = True
     queue: list[Entry] = field(default_factory=list)
     index: int = -1
+    # The tracks of the queue that are not there yet, and the entry that plays as soon as it is.
+    loading: set[int] = field(default_factory=set)
+    wanted_id: int | None = None
+    failure: Failure | None = None
     is_playing: bool = False
     # Everything has played; the next song that is added starts at once.
     waiting: bool = False
@@ -180,6 +206,11 @@ class Party:
         return next((i for i, entry in enumerate(self.queue) if entry.id == entry_id), None)
 
     @property
+    def is_idle(self) -> bool:
+        """Nothing is left to play, so the next song that is there starts."""
+        return self.current is None or self.waiting
+
+    @property
     def added_end(self) -> int:
         """The position after the songs of the participants that come next."""
         end = self.index + 1
@@ -197,6 +228,8 @@ class PartyHub:
         self.hub = hub
         self.parties: dict[str, Party] = {}
         self.speakers = PartySpeakers(self)
+        # Set by the app.
+        self.songs: PartySongs
         # Exact length of the audio; replaced by the app, tests do without files.
         self.measure: Callable[[Track], int | None] = lambda _track: None
         self._durations: dict[str, int] = {}
@@ -231,6 +264,7 @@ class PartyHub:
                 party.is_playing = 0 <= away_s <= RESUME_WITHIN_S
                 party.start_at = now - party.position_ms / 1000 - max(0.0, away_s)
             self._remove_tracks(db, party, self._gone(db, party))
+            party.loading = self._not_ready(db, party)
             for speaker in list(party.speakers):
                 speaker.missing_since = now
                 if speaker.kind == "output":
@@ -244,6 +278,10 @@ class PartyHub:
         wanted = {entry.track_id for entry in party.queue}
         shared = select(Track.id).where(Track.id.in_(wanted), Track.private_to.is_(None))
         return wanted - set(db.scalars(shared))
+
+    def _not_ready(self, db: Session, party: Party) -> set[int]:
+        coming = {entry.track_id for entry in party.queue[party.index + 1 :]}
+        return set(db.scalars(select(Track.id).where(Track.id.in_(coming), Track.status != "ready")))
 
     async def run(self) -> None:
         while True:
@@ -267,6 +305,7 @@ class PartyHub:
             for party in list(self.parties.values()):
                 changed_now = self._check_speakers(party, now)
                 self._count(db, party, now)
+                changed_now |= self._take_loaded(db, party)
                 while party.is_playing and now >= party.ends_at:
                     # Exactly one after the other, no matter when this runs.
                     self._advance(db, party, party.ends_at)
@@ -387,6 +426,23 @@ class PartyHub:
         outputs = [items.get(int(speaker.id)) for speaker in party.speakers if speaker.kind == "output"]
         return _has_page(party) or any(item is not None and item.fades for item in outputs)
 
+    def _go_to(self, party: Party, index: int) -> int:
+        """Before the song at `index` plays; returns its new index. Songs that still load are not skipped:
+        they come after it."""
+        target = party.queue[index]
+        passed = party.queue[party.index + 1 : index if index > party.index else None]
+        passed = [entry for entry in passed if entry.track_id in party.loading]
+        if not passed or index == party.index:
+            return self._go_round(party, index)
+        ids = {entry.id for entry in passed}
+        before = len([entry for entry in party.queue[:index] if entry.id not in ids])
+        party.queue = [entry for entry in party.queue if entry.id not in ids]
+        party.queue_revision += 1
+        self._go_round(party, before)
+        at = next(i for i, entry in enumerate(party.queue) if entry is target)
+        party.queue[at + 1 : at + 1] = passed
+        return at
+
     def _go_round(self, party: Party, index: int) -> int:
         """The queue begins again at `index`; returns the new index. What was added has played and is dropped,
         unless there is nothing else. The same as `beginAgain` in `player/queue.ts`."""
@@ -420,7 +476,7 @@ class PartyHub:
         if index is not None:
             if index == party.index:
                 party.line += 1  # The same entry again is no other one for a speaker of a bridge.
-            self._enter(db, party, self._go_round(party, index), start_at)
+            self._enter(db, party, self._go_to(party, index), start_at)
             return
         party.is_playing = False
         party.waiting = True
@@ -458,6 +514,7 @@ class PartyHub:
             self._start(party, party.position_ms)
 
     def _jump(self, db: Session, party: Party, index: int) -> None:
+        party.wanted_id = None
         self._enter(db, party, index, 0)
         party.line += 1
         if party.speakers:
@@ -500,6 +557,8 @@ class PartyHub:
             "members": [{"id": user_id, "username": name} for user_id, name in party.members.items()],
             "invited": [{"id": user_id, "username": name} for user_id, name in party.invited.items()],
             "guests": [{"id": guest.id, "name": guest.name} for guest in party.guests.values()],
+            "guests_online": party.guests_online,
+            "failure": _failure_out(party.failure),
             "queue_revision": party.queue_revision,
             "entry_id": current.id if current is not None else None,
             "track_id": current.track_id if current is not None else None,
@@ -562,8 +621,10 @@ class PartyHub:
             self._stop(party)
         self._plan(db, party)
         self.speakers.drive(db, party)
+        self._forget_removed(db, party)
         self._save(db, party)
         db.commit()
+        self._hurry(party)
         self._publish([*party.members, *party.invited, *others])
 
     def _end(self, db: Session, party: Party) -> None:
@@ -573,6 +634,7 @@ class PartyHub:
         row = db.get(PartyRow, party.id)
         if row is not None:
             db.delete(row)
+        self.songs.forget(db, party.loading)
         db.commit()
         self._publish([*party.members, *party.invited])
 
@@ -603,12 +665,13 @@ class PartyHub:
             party = Party(id=secrets.token_hex(8), host_id=user.id, members={user.id: user.username})
             party.link = secrets.token_urlsafe(16) if public else None
             party.last_action_at = party.ticked_at = now
-            at = self._take_queue(db, party, session, _user_ref(user))
+            shared = self._shared_ids(db, user.id, session.queue)
+            at = self._take_queue(party, session, _user_ref(user), shared)
             party.shuffle = session.shuffle
             party.repeat = cast(RepeatMode, session.repeat)
             party.crossfade_s = user.crossfade_s
             position_ms = session.position(now)
-            same_track = bool(party.queue) and party.queue[at].track_id == session.track_id
+            same_track = bool(party.queue) and party.queue[at].track_id == shared.get(session.track_id or -1)
             playing = session.is_playing and same_track
             target, outputs = session.active, session.outputs
             self.hub.drop_active(db, session, None)
@@ -622,12 +685,34 @@ class PartyHub:
             self._commit(db, party)
             return self.view(user.id)
 
-    def _take_queue(self, db: Session, party: Party, session: PlayerSession, host: dict[str, Any]) -> int:
+    def _shared_ids(self, db: Session, user_id: int, track_ids: list[int]) -> dict[int, int]:
+        """The track for everybody per track of the host. Borrowed songs, like those of a radio, get one. What
+        the host imported in private stays private."""
+        tracks = db.scalars(
+            select(Track).where(
+                Track.id.in_(set(track_ids)),
+                or_(
+                    Track.private_to.is_(None),
+                    and_(
+                        Track.private_to == user_id,
+                        Track.temporary_until.is_not(None),
+                        Track.status == "ready",
+                    ),
+                ),
+            )
+        ).all()
+        shared: dict[int, int] = {}
+        for track in tracks:
+            # Without room for more borrowed songs the party begins with those of the library.
+            with contextlib.suppress(AppError):
+                shared[track.id] = (track if track.private_to is None else self.songs.copy(db, track)).id
+        return shared
+
+    def _take_queue(
+        self, party: Party, session: PlayerSession, host: dict[str, Any], shared: dict[int, int]
+    ) -> int:
         """The queue of the host without private songs. What has played is there for "previous" and repeat.
         Returns the position of the current track."""
-        shared = set(
-            db.scalars(select(Track.id).where(Track.id.in_(set(session.queue)), Track.private_to.is_(None)))
-        )
         queued = set(session.queued)
         places: defaultdict[int, list[int]] = defaultdict(list)
         for place, track_id in enumerate(session.original_queue or []):
@@ -637,7 +722,7 @@ class PartyHub:
             played = position < session.index
             if track_id not in shared or (played and position in queued):
                 continue
-            entry = Entry(party.new_id(), track_id, host if position in queued else None)
+            entry = Entry(party.new_id(), shared[track_id], host if position in queued else None)
             if entry.added_by is None and places[track_id]:
                 entry.place = places[track_id].pop(0)
             if not played and at is None:
@@ -726,8 +811,11 @@ class PartyHub:
             self._commit(db, party)
             return self.view(user_id)
 
-    def set_public(self, user_id: int, public: bool, renew: bool) -> dict[str, Any]:
-        """`renew` replaces the link; the guests who are there stay. An internal party has no guests."""
+    def set_public(
+        self, user_id: int, public: bool, renew: bool, guests_online: bool | None = None
+    ) -> dict[str, Any]:
+        """`renew` replaces the link; the guests who are there stay. An internal party has no guests.
+        `guests_online`: they may add songs the server has to load; None leaves it as it is."""
         with self.hub.lock, self.hub.session_factory() as db:
             party = self._hosted(user_id)
             if not public:
@@ -735,6 +823,8 @@ class PartyHub:
                 party.guests = {}
             elif party.link is None or renew:
                 party.link = secrets.token_urlsafe(16)
+            if guests_online is not None:
+                party.guests_online = guests_online
             self._commit(db, party)
             return self.view(user_id)
 
@@ -855,27 +945,157 @@ class PartyHub:
             return party.queue_revision, list(party.queue)
 
     def _insert(
-        self, db: Session, party: Party, track_ids: list[int], added_by: dict[str, Any], at_front: bool
+        self,
+        db: Session,
+        party: Party,
+        track_ids: list[int],
+        added_by: dict[str, Any],
+        *,
+        at_front: bool = False,
+        now: bool = False,
     ) -> int:
-        """Behind the songs others added, before the queue the host started with. Returns how many."""
-        usable = set(
-            db.scalars(
-                select(Track.id).where(
-                    Track.id.in_(set(track_ids)), Track.status == "ready", Track.private_to.is_(None)
-                )
-            )
-        )
+        """Behind the songs others added, before the queue the host started with. `now`: the first one plays
+        as soon as it is there. The tracks are shared ones that are ready or load for the party. Returns how
+        many were added."""
         room = MAX_UPCOMING - (len(party.queue) - party.index - 1)
-        entries = [Entry(party.new_id(), track_id, added_by) for track_id in track_ids if track_id in usable]
-        entries = entries[: max(0, room)]
+        entries = [Entry(party.new_id(), track_id, added_by) for track_id in track_ids[: max(0, room)]]
         if not entries:
             return 0
-        at = party.index + 1 if at_front else party.added_end
+        at = party.index + 1 if at_front or now else party.added_end
         party.queue[at:at] = entries
         party.queue_revision += 1
-        if party.current is None or party.waiting:
-            self._jump(db, party, at)
+        party.loading |= self._not_ready(db, party)
+        if now:
+            party.wanted_id = entries[0].id
+        self._start_waiting(db, party)
         return len(entries)
+
+    def _start_waiting(self, db: Session, party: Party) -> None:
+        """What somebody wants to hear now plays once it is there; in an idle party the first song that is."""
+        wanted = party.find(party.wanted_id) if party.wanted_id is not None else None
+        if wanted is not None and party.queue[wanted].track_id not in party.loading:
+            self._jump(db, party, self._go_to(party, wanted))
+        elif party.is_idle:
+            coming = range(party.index + 1, len(party.queue))
+            ready = next((i for i in coming if party.queue[i].track_id not in party.loading), None)
+            if ready is not None:
+                self._jump(db, party, self._go_to(party, ready))
+
+    def _usable(self, db: Session, user_id: int, track_ids: list[int]) -> list[int]:
+        """The tracks everybody can play instead of these: the user's own private ones get a borrowed one next
+        to them, but not private files, which came from nowhere else."""
+        tracks = db.scalars(
+            select(Track).where(
+                Track.id.in_(set(track_ids)),
+                Track.status == "ready",
+                or_(
+                    Track.private_to.is_(None),
+                    and_(Track.private_to == user_id, Track.uploaded.is_(False)),
+                ),
+            )
+        ).all()
+        shared = {
+            track.id: track.id if track.private_to is None else self.songs.copy(db, track).id
+            for track in tracks
+        }
+        return [shared[track_id] for track_id in track_ids if track_id in shared]
+
+    # --- songs that load --------------------------------------------------------------------------------
+
+    def track_loaded(self, track_id: int) -> None:
+        """The worker is done with a track."""
+        if not any(track_id in party.loading for party in list(self.parties.values())):
+            return
+        with self.hub.lock, self.hub.session_factory() as db:
+            for party in list(self.parties.values()):
+                if track_id in party.loading and self._take_loaded(db, party):
+                    self._commit(db, party)
+
+    def _take_loaded(self, db: Session, party: Party) -> bool:
+        """What became of the songs that were loading. Those that failed leave the queue."""
+        if not party.loading:
+            return False
+        tracks = {track.id: track for track in db.scalars(select(Track).where(Track.id.in_(party.loading)))}
+        done = {i for i in party.loading if i not in tracks or tracks[i].status in ("ready", "failed")}
+        if not done:
+            return False
+        failed = {i for i in done if i not in tracks or tracks[i].status == "failed"}
+        for entry in party.queue:
+            track = tracks.get(entry.track_id)
+            if entry.track_id in failed and track is not None:
+                code = track.error_code or "unknown_error"
+                party.failure = Failure(entry.id, track.title, code, entry.added_by)
+        party.loading -= done
+        party.queue_revision += 1
+        self._remove_tracks(db, party, failed)
+        others = {i for other in self.parties.values() if other is not party for i in other.loading}
+        self.songs.finished(db, done - others)
+        self._start_waiting(db, party)
+        return True
+
+    def _forget_removed(self, db: Session, party: Party) -> None:
+        """Songs that were taken out of the queue before they were loaded."""
+        removed = party.loading - {entry.track_id for entry in party.queue}
+        if removed:
+            party.loading -= removed
+            self.songs.forget(db, removed)
+
+    def _hurry(self, party: Party) -> None:
+        """The song everybody would have to wait for goes before all other downloads."""
+        if not party.loading:
+            return
+        index = party.find(party.wanted_id) if party.wanted_id is not None else None
+        if index is None:
+            index = party.index + 1
+        if index < len(party.queue) and party.queue[index].track_id in party.loading:
+            self.songs.hurry(party.queue[index].track_id)
+
+    def _require_room(self, party: Party) -> None:
+        if len(party.queue) - party.index - 1 >= MAX_UPCOMING:
+            raise AppError(409, "party_queue_full", "The queue of the party is full")
+
+    def add_song(
+        self, user: User, song: RadioEntry, soundcloud_url: str | None, *, at_front: bool, now: bool
+    ) -> tuple[dict[str, Any], bool]:
+        """A song that a search found. It is in the queue at once, and the server loads it if it has to: the
+        second value says so."""
+        with self.hub.lock, self.hub.session_factory() as db:
+            party = self._mine(user.id)
+            self._require_room(party)
+            # An import of the same song at this moment must not create a second shared track.
+            begin_write(db)
+            track = self.songs.get(db, user.id, song, soundcloud_url, own=True)
+            party.last_action_at = self.hub.clock()
+            self._insert(db, party, [track.id], _user_ref(user), at_front=at_front, now=now)
+            self._commit(db, party)
+            return self.view(user.id), track.status != "ready"
+
+    def can_prepare(self, party: Party) -> bool:
+        return party.id in self.parties and party.is_idle and not party.loading
+
+    def prepare(
+        self, party: Party, song: RadioEntry, soundcloud_url: str | None, user_id: int | None = None
+    ) -> None:
+        """Loads what somebody will probably choose, when it would play at once: while music plays nobody
+        waits for a song anyway. The caller limits how often."""
+        with self.hub.lock, self.hub.session_factory() as db:
+            if not self.can_prepare(party):
+                return
+            begin_write(db)
+            try:
+                track = self.songs.get(
+                    db,
+                    user_id or party.host_id,
+                    song,
+                    soundcloud_url,
+                    own=user_id is not None,
+                    keep_for=PREPARED_FOR,
+                )
+            except AppError:
+                return  # YouTube blocks the server, or there is no room.
+            db.commit()
+            if track.status != "ready":
+                self.songs.hurry(track.id)
 
     def command(self, user: User, name: str, values: dict[str, Any]) -> tuple[dict[str, Any], int]:
         """One action of a participant; the second value is how many songs were added. Actions name the entry
@@ -886,7 +1106,10 @@ class PartyHub:
             before = party.queue_revision
             party.last_action_at = self.hub.clock()
             if name == "add":
-                added = self._insert(db, party, values["track_ids"], _user_ref(user), values["at_front"])
+                track_ids = self._usable(db, user.id, values["track_ids"])
+                added = self._insert(
+                    db, party, track_ids, _user_ref(user), at_front=values["at_front"], now=values["now"]
+                )
             else:
                 self._command(db, party, name, values)
             if party.queue_revision != before or name != "add":
@@ -905,8 +1128,8 @@ class PartyHub:
                     raise AppError(409, "no_party_speaker", "Switch on a speaker first")
                 following = self._next_index(db, party) if party.waiting or current is None else None
                 if following is not None:
-                    self._jump(db, party, self._go_round(party, following))
-                elif current is not None:
+                    self._jump(db, party, self._go_to(party, following))
+                elif current is not None and not (party.waiting and party.loading):
                     self._start(party, 0 if party.waiting else party.position_ms)
             case "calibrate":
                 if values["on"]:
@@ -926,7 +1149,7 @@ class PartyHub:
             case "next" if is_current:
                 following = self._next_index(db, party)
                 if following is not None:
-                    self._jump(db, party, self._go_round(party, following))
+                    self._jump(db, party, self._go_to(party, following))
                 else:
                     party.is_playing = False
                     party.waiting = True
@@ -935,7 +1158,10 @@ class PartyHub:
                 back = party.index > 0 and party.position(now) <= RESTART_AFTER_MS
                 self._jump(db, party, party.index - 1 if back else party.index)
             case "jump" if index is not None:
-                self._jump_to(db, party, index)
+                if party.queue[index].track_id in party.loading:
+                    party.wanted_id = entry_id
+                else:
+                    self._jump_to(db, party, index)
             case "remove" if index is not None and index > party.index:
                 del party.queue[index]
                 party.queue_revision += 1
@@ -989,7 +1215,9 @@ class PartyHub:
     def _jump_to(self, db: Session, party: Party, index: int) -> None:
         """A song further down plays now; what participants added before it still comes next."""
         end = party.added_end
-        if index >= end:
+        if party.index < index < end:
+            index = self._go_to(party, index)
+        elif index >= end:
             added = party.queue[party.index + 1 : end]
             before = [*party.queue[: party.index + 1], *party.queue[end:index]]
             party.queue = [*before, party.queue[index], *added, *party.queue[index + 1 :]]
@@ -1039,7 +1267,7 @@ class PartyHub:
             following = self._next_index(db, party)
             playing = party.is_playing
             if following is not None:
-                self._jump(db, party, self._go_round(party, following))
+                self._jump(db, party, self._go_to(party, following))
                 party.is_playing = playing and party.is_playing
             else:
                 party.is_playing = False
@@ -1119,20 +1347,50 @@ class PartyHub:
                 "position_ms": party.position(self.hub.clock()),
                 "duration_ms": party.duration_ms,
                 "songs_left": max(0, MAX_GUEST_ENTRIES - waiting),
+                "online": party.guests_online,
+                "failure": _failure_out(party.failure)
+                if party.failure is not None and _is_guest(party.failure.added_by, guest)
+                else None,
                 "entries": entries,
                 "guest_id": guest.id,
+                "loading": set(party.loading),
             }
+
+    def guest_party(self, token: str, *, online: bool = False) -> Party:
+        """The party of a guest; `online`: they want songs the server does not have."""
+        with self.hub.lock:
+            party, _guest = self._of_guest(token)
+            if online and not party.guests_online:
+                raise AppError(403, "party_library_only", "The host only allows songs of the library")
+            return party
 
     def guest_add(self, token: str, track_id: int) -> None:
         with self.hub.lock, self.hub.session_factory() as db:
-            party, guest = self._of_guest(token)
-            if _waiting_of(party, guest) >= MAX_GUEST_ENTRIES:
-                raise AppError(409, "guest_limit", "Wait until one of your songs has played")
-            added_by = {"kind": "guest", "id": guest.id, "name": guest.name}
-            if self._insert(db, party, [track_id], added_by, at_front=False) == 0:
+            party, guest = self._guest_who_may_add(token)
+            track = db.get(Track, track_id)
+            if track is None or track.private_to is not None or track.status != "ready":
                 raise AppError(404, "track_not_found", "Track not found")
-            party.last_action_at = self.hub.clock()
-            self._commit(db, party)
+            self._add_of_guest(db, party, guest, track)
+
+    def guest_add_song(self, token: str, song: RadioEntry, soundcloud_url: str | None) -> None:
+        with self.hub.lock, self.hub.session_factory() as db:
+            self.guest_party(token, online=True)
+            party, guest = self._guest_who_may_add(token)
+            begin_write(db)
+            track = self.songs.get(db, party.host_id, song, soundcloud_url, own=False)
+            self._add_of_guest(db, party, guest, track)
+
+    def _guest_who_may_add(self, token: str) -> tuple[Party, Guest]:
+        party, guest = self._of_guest(token)
+        if _waiting_of(party, guest) >= MAX_GUEST_ENTRIES:
+            raise AppError(409, "guest_limit", "Wait until one of your songs has played")
+        self._require_room(party)
+        return party, guest
+
+    def _add_of_guest(self, db: Session, party: Party, guest: Guest, track: Track) -> None:
+        self._insert(db, party, [track.id], {"kind": "guest", "id": guest.id, "name": guest.name})
+        party.last_action_at = self.hub.clock()
+        self._commit(db, party)
 
     def guest_remove(self, token: str, entry_id: int) -> None:
         with self.hub.lock, self.hub.session_factory() as db:
@@ -1152,8 +1410,15 @@ def _has_page(party: Party) -> bool:
     return any(speaker.kind == "client" for speaker in party.speakers)
 
 
+def _failure_out(failure: Failure | None) -> dict[str, Any] | None:
+    return asdict(failure) if failure is not None else None
+
+
 def _is_by(entry: Entry, guest: Guest) -> bool:
-    by = entry.added_by
+    return _is_guest(entry.added_by, guest)
+
+
+def _is_guest(by: dict[str, Any] | None, guest: Guest) -> bool:
     return by is not None and by["kind"] == "guest" and by["id"] == guest.id
 
 
@@ -1178,6 +1443,7 @@ def _stored(party: Party, now: float) -> dict[str, Any]:
         "invited": list(party.invited),
         "guests": [[key, guest.id, guest.name] for key, guest in party.guests.items()],
         "link": party.link,
+        "guests_online": party.guests_online,
         "queue": [[entry.id, entry.track_id, entry.added_by, entry.place] for entry in party.queue],
         "index": party.index,
         "is_playing": party.is_playing or party.resume,
@@ -1205,6 +1471,7 @@ def _restored(party_id: str, state: dict[str, Any]) -> Party:
         link=state["link"],
         # Parties from before the shuffle know neither places nor the modes.
         queue=[Entry(*values) for values in state["queue"]],
+        guests_online=state.get("guests_online", True),
         shuffle=state.get("shuffle", False),
         repeat=state.get("repeat", "off"),
         crossfade_s=state.get("crossfade_s", 0),

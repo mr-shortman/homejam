@@ -43,7 +43,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Queue rules: `player/store.ts`, `queue_rules.py`, `QueueRules.kt`, `QueueRules.swift` | `shared/queue-cases.json` |
 | Typo rules: `fuzzy.py`, `frontend/src/lib/fuzzy.ts` | `shared/search-cases.json` |
 | `player/session.ts` | `PlayerSync.swift` and `PlayerSync.kt`, and the other way round |
-| Playing what is not in the library: `player/instant.ts` | `playNow`, `playList` and `playAlbum` in both `Account`, `InstantSong` and `NextSong` in `Models.swift` and `Models.kt` |
+| Playing what is not in the library: `player/instant.ts`, in a party `party/usePrepare.ts` | `playNow`, `playList` and `playAlbum` in both `Account`, `InstantSong` and `NextSong` in `Models.swift` and `Models.kt`, `prepare` in both `PartySync` |
 | Party: `party/sync.ts` | `PartySync.swift` and `PartySync.kt` |
 | Event stream: `events/stream.ts`, `events/topics.ts` | `ServerStream.swift`, `ServerStream.kt` |
 | Offline: `offline/answers.ts`, `player/playOutbox.ts` | `OfflineLibrary` and `PlayOutbox` in Swift and Kotlin |

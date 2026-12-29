@@ -27,6 +27,14 @@ public struct PartyGuest: Codable, Hashable, Identifiable, Sendable {
     public var name: String?
 }
 
+/// A song that could not be loaded and left the queue.
+public struct PartyFailure: Codable, Hashable, Sendable {
+    public var id: Int
+    public var title: String
+    public var code: String
+    public var addedBy: PartyAddedBy?
+}
+
 public struct Party: Codable, Hashable, Sendable {
     public var id: String
     public var host: UserRef
@@ -35,6 +43,10 @@ public struct Party: Codable, Hashable, Sendable {
     public var members: [UserRef]
     public var invited: [UserRef]
     public var guests: [PartyGuest]
+    /// Whether guests may also add songs the server has to load first. Older servers do not say it.
+    public var guestsOnline: Bool?
+    /// The last one.
+    public var failure: PartyFailure?
     public var queueRevision: Int
     public var entryId: Int?
     public var trackId: Int?
@@ -53,6 +65,9 @@ public struct Party: Codable, Hashable, Sendable {
     public var `repeat`: RepeatMode?
     public var crossfadeS: Int?
     public var speakers: [PartySpeaker]
+
+    /// Nothing is left to play, so the next song that is there starts.
+    public var isIdle: Bool { !isPlaying && (entryId == nil || positionMs >= durationMs ?? .max) }
 }
 
 public struct PartyInvitation: Codable, Hashable, Identifiable, Sendable {
@@ -69,6 +84,8 @@ public struct PartyView: Codable, Hashable, Sendable {
     public var invitations: [PartyInvitation]
     /// Only in the answer to a command.
     public var added: Int?
+    /// Only after adding a song that a search found: whether the server has to load it first.
+    public var loading: Bool?
 }
 
 public struct PartyEntry: Codable, Hashable, Identifiable, Sendable {
@@ -202,6 +219,9 @@ public final class ServerClock {
 public final class PartySync {
     public enum Message: Equatable, Sendable {
         case added(title: String), addedMany(Int), notAdded, ended
+        /// It loads: `now` it plays as soon as it is there, else nothing else is left to play.
+        case loading(title: String, now: Bool)
+        case notLoaded(PartyFailure)
         case failed(APIError)
     }
 
@@ -272,7 +292,11 @@ public final class PartySync {
             if !leaving { onMessage(.ended) }
             return
         }
-        if before?.id != party.id { enter() }
+        if before?.id != party.id {
+            enter()
+        } else if let failure = party.failure, failure.id != before?.failure?.id {
+            onMessage(.notLoaded(failure))
+        }
         anchor = (party.startAtMs.map { party.nowMs - $0 } ?? Double(party.positionMs), ServerClock.local)
         if party.queueRevision != queueRevision { loadQueue() }
         show(party)
@@ -457,12 +481,48 @@ public final class PartySync {
         command(type, fields.merging(["entry_id": id]) { first, _ in first })
     }
 
-    func add(_ tracks: [Track], atFront: Bool = false) {
+    private struct SongBody: Encodable {
+        var song: InstantSong
+        var now: Bool
+
+        private enum Keys: String, CodingKey { case now }
+
+        func encode(to encoder: Encoder) throws {
+            try song.encode(to: encoder)
+            var container = encoder.container(keyedBy: Keys.self)
+            try container.encode(now, forKey: .now)
+        }
+    }
+
+    /// A song that a search found. The server loads it while others play. `now` interrupts what plays, for everybody.
+    public func addSong(_ song: InstantSong, now: Bool = false) async throws {
+        let body = try Json.encode(SongBody(song: song, now: now))
+        let answer = try Json.decode(
+            PartyView.self, from: try await transport.send("POST", "/api/party/songs", body: body))
+        receive(answer)
+        let loads = answer.loading ?? false
+        // It already plays, and everybody hears that it worked.
+        if now && !loads { return }
+        let waits = now || (loads && answer.party?.isPlaying != true)
+        onMessage(waits ? .loading(title: song.title, now: now) : .added(title: song.title))
+    }
+
+    /// The server may load what the user will probably choose, so that an empty party starts at once.
+    public func prepare(_ song: InstantSong) async {
+        guard let body = try? Json.encode(song) else { return }
+        _ = try? await transport.send("POST", "/api/party/songs/prepare", body: body)
+    }
+
+    public func playNow(_ track: Track) { add([track], atFront: true, now: true) }
+
+    func add(_ tracks: [Track], atFront: Bool = false, now: Bool = false) {
         let ready = tracks.filter(\.isReady)
         guard let first = ready.first else { return }
         Task {
             let ids = ready.prefix(QueueRules.maxQueue).map(\.id)
-            guard let added = await send(["type": "add", "track_ids": ids, "at_front": atFront]) else { return }
+            var command: [String: Any] = ["type": "add", "track_ids": ids, "at_front": atFront]
+            if now { command["now"] = true }
+            guard let added = await send(command) else { return }
             onMessage(added == 0 ? .notAdded : added == 1 ? .added(title: first.title) : .addedMany(added))
         }
     }

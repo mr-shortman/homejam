@@ -97,7 +97,8 @@ class PartyPlayer(
     fun update(view: PartyView, entries: List<PartyEntry>, receivedAt: Long, volume: Float, normalize: Boolean) {
         val party = view.party ?: return stop()
         this.party = party
-        this.entries = entries
+        // Those that still load are never the next one, and the player would ask for them ahead of time.
+        this.entries = entries.filter { it.track.isReady || it.id == party.entryId }
         this.volume = volume
         this.normalize = normalize
         roughOffsetMs = party.nowMs - receivedAt
