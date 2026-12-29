@@ -104,6 +104,20 @@ fun ColumnScope.PartyPanel(party: Party) {
             { on -> if (on || party.guests.isEmpty()) setOpen(on) else asksGuests = true },
             Modifier.padding(horizontal = 8.dp), text(R.string.party_link_note),
         )
+        if (party.link != null && party.guestsOnline != null) {
+            SwitchRow(
+                text(R.string.party_guests_online), party.guestsOnline,
+                { on ->
+                    account.attempt {
+                        sync.change("PUT", "/privacy", buildJsonObject {
+                            put("public", true)
+                            put("guests_online", on)
+                        })
+                    }
+                },
+                Modifier.padding(horizontal = 8.dp), text(R.string.party_guests_online_note),
+            )
+        }
     }
     Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
         if (people > 1 || !host) QuietButton(text(R.string.party_leave), { account.attempt { sync.leave() } })

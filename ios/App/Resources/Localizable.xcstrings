@@ -2711,16 +2711,6 @@
         }
       }
     },
-    "Private songs cannot be played in a party": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Private Songs lassen sich in einer Party nicht abspielen"
-          }
-        }
-      }
-    },
     "QR code of the link": {
       "localizations": {
         "de": {
@@ -4121,16 +4111,6 @@
         }
       }
     },
-    "Whoever has this link can add songs of the shared library until the party ends. No account needed.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wer diesen Link hat, kann bis zum Ende der Party Songs der gemeinsamen Bibliothek hinzufügen. Ein Konto ist nicht nötig."
-          }
-        }
-      }
-    },
     "Will be downloaded over Wi-Fi": {
       "localizations": {
         "de": {
@@ -4357,6 +4337,96 @@
           "stringUnit": {
             "state": "translated",
             "value": "„%@“ bleibt in deiner Bibliothek"
+          }
+        }
+      }
+    },
+    "Private files cannot be played in a party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Dateien lassen sich in einer Party nicht abspielen"
+          }
+        }
+      }
+    },
+    "Whoever has this link can add songs until the party ends. No account needed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wer diesen Link hat, kann bis zum Ende der Party Songs hinzufügen. Ein Konto ist nicht nötig."
+          }
+        }
+      }
+    },
+    "“%@” plays as soon as it is loaded": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ läuft, sobald der Song geladen ist"
+          }
+        }
+      }
+    },
+    "“%@” is loading and then plays in the party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ wird geladen und läuft dann in der Party"
+          }
+        }
+      }
+    },
+    "“%@” could not be loaded.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ ließ sich nicht laden."
+          }
+        }
+      }
+    },
+    "Guests can add any song": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gäste dürfen jeden Song hinzufügen"
+          }
+        }
+      }
+    },
+    "Also from YouTube Music, YouTube and SoundCloud, up to 15 minutes long. Otherwise only the shared library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch von YouTube Music, YouTube und SoundCloud, bis 15 Minuten Länge. Sonst nur die gemeinsame Bibliothek."
+          }
+        }
+      }
+    },
+    "Play now for everybody": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt für alle spielen"
+          }
+        }
+      }
+    },
+    "Adds the song to the party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fügt den Song zur Party hinzu"
           }
         }
       }

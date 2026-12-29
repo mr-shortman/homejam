@@ -4,8 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.homejam.net.AliveAnswer
+import app.homejam.net.ApiJson
+import app.homejam.net.InstantSong
 import app.homejam.net.Party
 import app.homejam.net.PartyEntry
+import app.homejam.net.PartyFailure
 import app.homejam.net.PartyInvitation
 import app.homejam.net.PartyQueue
 import app.homejam.net.PartySpeaker
@@ -31,11 +34,17 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 sealed interface PartyMessage {
     data class Added(val title: String) : PartyMessage
     data class AddedMany(val count: Int) : PartyMessage
+
+    /** It loads: [now] it plays as soon as it is there, else nothing else is left to play. */
+    data class Loading(val title: String, val now: Boolean) : PartyMessage
+    data class NotLoaded(val failure: PartyFailure) : PartyMessage
     data object NotAdded : PartyMessage
     data object Ended : PartyMessage
     data class Failed(val error: IOException) : PartyMessage
@@ -120,7 +129,11 @@ class PartySync(
             if (!leaving) onMessage(PartyMessage.Ended)
             return
         }
-        if (before?.id != party.id) enter()
+        if (before?.id != party.id) {
+            enter()
+        } else if (party.failure != null && party.failure.id != before.failure?.id) {
+            onMessage(PartyMessage.NotLoaded(party.failure))
+        }
         receivedAt = clock()
         anchorMs = party.startAtMs?.let { party.nowMs - it } ?: party.positionMs.toDouble()
         anchorAt = receivedAt
@@ -313,13 +326,37 @@ class PartySync(
         }
     }
 
-    fun add(tracks: List<Track>, atFront: Boolean = false) {
+    /** A song that a search found. The server loads it while others play. [now] interrupts what plays, for everybody. */
+    suspend fun addSong(song: InstantSong, now: Boolean = false) {
+        val body = ApiJson.encodeToJsonElement(song).jsonObject
+        val answer = change("POST", "/songs", JsonObject(body + ("now" to JsonPrimitive(now))))
+        when {
+            // It already plays, and everybody hears that it worked.
+            now && !answer.loading -> Unit
+            now || (answer.loading && answer.party?.isPlaying != true) -> onMessage(PartyMessage.Loading(song.title, now))
+            else -> onMessage(PartyMessage.Added(song.title))
+        }
+    }
+
+    /** The server may load what the user will probably choose, so that an empty party starts at once. */
+    suspend fun prepare(song: InstantSong) {
+        try {
+            transport.send("POST", "/api/party/songs/prepare", ApiJson.encodeToJsonElement(song).jsonObject)
+        } catch (_: IOException) {
+            // Then it takes a few seconds more.
+        }
+    }
+
+    fun playNow(track: Track) = add(listOf(track), atFront = true, now = true)
+
+    fun add(tracks: List<Track>, atFront: Boolean = false, now: Boolean = false) {
         val ready = tracks.filter(Track::isReady).take(QueueRules.MAX_QUEUE)
         val first = ready.firstOrNull() ?: return
         scope.launch {
             val added = send(command("add") {
                 put("track_ids", JsonArray(ready.map { JsonPrimitive(it.id) }))
                 put("at_front", atFront)
+                if (now) put("now", true)
             }) ?: return@launch
             onMessage(
                 when (added) {

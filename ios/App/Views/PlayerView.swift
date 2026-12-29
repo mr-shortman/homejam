@@ -461,7 +461,10 @@ struct QueueView: View {
     private func row(_ track: Track, at index: Int) -> some View {
         HStack(spacing: 0) {
             Button { account.sync.jump(to: index) } label: {
-                ResultRow(title: track.title, second: second(track, at: index)) { Cover(track) }
+                ResultRow(title: track.title, second: second(track, at: index)) {
+                    // Only in a party: others play until it is there.
+                    Cover(track).opacity(track.isReady ? 1 : 0.4).overlay { if !track.isReady { ProgressView() } }
+                }
             }
             .accessibilityIdentifier("queue-\(track.title)")
             if player.isSuggestion(at: index) { KeepSuggestionButton(track: track, list: list) }

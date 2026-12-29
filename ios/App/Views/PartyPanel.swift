@@ -6,7 +6,12 @@ func partyText(_ message: PartySync.Message) -> String {
     switch message {
     case .added(let title): String(localized: "“\(title)” is in the party queue")
     case .addedMany(let count): String(localized: "\(count) songs are in the party queue")
-    case .notAdded: String(localized: "Private songs cannot be played in a party")
+    case .loading(let title, let now):
+        now
+            ? String(localized: "“\(title)” plays as soon as it is loaded")
+            : String(localized: "“\(title)” is loading and then plays in the party")
+    case .notLoaded(let failure): String(localized: "“\(failure.title)” could not be loaded.")
+    case .notAdded: String(localized: "Private files cannot be played in a party")
     case .ended: String(localized: "The party is over")
     case .failed(let error): errorText(error)
     }
@@ -173,6 +178,18 @@ struct PartyPanel: View {
                 }
             }
             .plainRow()
+            if party.link != nil, let online = party.guestsOnline {
+                Toggle(isOn: Binding { online } set: { on in
+                    run { try await account.party.change("PUT", "/privacy", ["public": true, "guests_online": on]) }
+                }) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Guests can add any song").style(.title)
+                        Text("Also from YouTube Music, YouTube and SoundCloud, up to 15 minutes long. Otherwise only the shared library.")
+                            .style(.second).foregroundStyle(palette(.muted))
+                    }
+                }
+                .plainRow()
+            }
         }
     }
 
@@ -340,7 +357,7 @@ private struct ShareParty: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    Text("Whoever has this link can add songs of the shared library until the party ends. No account needed.")
+                    Text("Whoever has this link can add songs until the party ends. No account needed.")
                         .style(.second).foregroundStyle(palette(.muted))
                     if let link = party.link {
                         let url = account.api.url("/party/\(escaped(link))")

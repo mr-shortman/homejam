@@ -8,6 +8,7 @@ import app.homejam.net.ArtistDetail
 import app.homejam.net.Connectivity
 import app.homejam.net.Device
 import app.homejam.net.HomeData
+import app.homejam.net.InstantSong
 import app.homejam.net.Job
 import app.homejam.net.JobDetail
 import app.homejam.net.Login
@@ -37,6 +38,7 @@ import app.homejam.net.YtMusicArtistRef
 import app.homejam.net.YtMusicSearchResult
 import app.homejam.net.get
 import app.homejam.net.request
+import app.homejam.net.youtubeUrl
 import app.homejam.party.PartyMessage
 import app.homejam.party.PartySync
 import app.homejam.player.LocalSession
@@ -546,6 +548,13 @@ class ServerTest {
             two.model.shuffle && one.model.repeat == Repeat.ALL && one.party.party?.crossfadeS == 5 &&
                 (two.party.party?.overlapMs ?: 0.0) > 0
         }
+        // A song the server does not have is in the queue at once, and it can play when it is loaded.
+        val found = two.api.get<YtMusicSearchResult>("/api/ytmusic/search?q=tide").songs.last { it.youtubeId != null }
+        two.party.addSong(InstantSong(youtubeUrl(found.youtubeId!!), found.title, found.artists))
+        one.waitUntil("a song from outside") { one.model.queue.getOrNull(one.model.index + 1)?.title == found.title }
+        one.waitUntil("it is loaded") { one.model.queue[one.model.index + 1].isReady }
+        one.party.jump(one.model.index + 1)
+        two.waitUntil("everybody hears it") { two.model.current?.title == found.title && two.model.isPlaying }
         one.sync.pause()
         two.waitUntil("paused") { !two.model.isPlaying }
 

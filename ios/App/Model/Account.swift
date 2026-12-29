@@ -78,7 +78,13 @@ final class Account {
         changes.onWaiting = { [weak self] in self?.sendChanges() }
         changes.onSent = { [weak self] in self?.changesSent(refused: $0) }
         party.onTimeline = { [weak self] in self?.speaker.set($0) }
-        party.onMessage = { [weak self] in self?.toast = Toast(text: partyText($0)) }
+        party.onMessage = { [weak self] message in
+            guard let self else { return }
+            // Only who added the song hears of it.
+            if case .notLoaded(let failure) = message,
+                failure.addedBy?.kind != "user" || failure.addedBy?.id != self.me.id { return }
+            self.toast = Toast(text: partyText(message))
+        }
         stream = ServerStream(
             api: api, path: { [weak self] in self?.streamPath ?? "" },
             handlers: .init(
@@ -520,9 +526,17 @@ final class Account {
     private var instantTask: Task<Void, Never>?
 
     /// The server borrows the song like one of a radio and answers when it can be played. Only the last choice counts, and
-    /// what another device started meanwhile goes on.
-    func playNow(_ result: YtMusicTrack) {
-        guard let song = InstantSong(result), instant != song.url, player.role != .party else { return }
+    /// what another device started meanwhile goes on. In a party the song joins the queue instead, or plays `now`.
+    func playNow(_ result: YtMusicTrack, now: Bool = false) {
+        guard let song = InstantSong(result), instant != song.url else { return }
+        if player.role == .party {
+            instant = song.url
+            attempt {
+                defer { if self.instant == song.url { self.instant = nil } }
+                try await self.party.addSong(song, now: now)
+            }
+            return
+        }
         forgetInstant()
         instant = song.url
         let before = player.context

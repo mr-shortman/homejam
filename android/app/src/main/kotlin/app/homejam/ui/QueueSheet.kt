@@ -1,6 +1,7 @@
 package app.homejam.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.homejam.Account
@@ -146,6 +148,12 @@ private fun QueueRow(place: Place, reorder: Reorder, playing: Playlist?, modifie
                     Spacer(Modifier.padding(8.dp))
                 }
             },
-        ) { Cover(track, it) }
+        ) {
+            Box(it, Alignment.Center) {
+                Cover(track, Modifier.fillMaxSize().alpha(if (track.isReady) 1f else 0.4f))
+                // Only in a party: others play until it is there.
+                if (!track.isReady) Spinner()
+            }
+        }
     }
 }

@@ -261,6 +261,7 @@ private struct SongResults: View {
         }
         .plainRow()
         .task(id: query) { await load() }
+        .preparesForParty(loadedFor == query ? songs?.first : nil)
         if let songs, error == nil {
             ForEach(songs, id: \.link) { song in
                 MusicTrackRow(song: song, page: song.link.flatMap { URL(string: $0) }).plainRow()
@@ -286,6 +287,29 @@ private struct SongResults: View {
         } catch is CancellationError {
         } catch { self.error = errorText(error) }
     }
+}
+
+/// Loads the best result in advance while nothing plays in the party, because somebody would wait for it.
+private struct PreparesForParty: ViewModifier {
+    let best: YtMusicTrack?
+    @Environment(Account.self) private var account
+
+    private var link: String? {
+        account.party.party?.isIdle == true && best?.existingTrackId == nil ? best?.link : nil
+    }
+
+    func body(content: Content) -> some View {
+        content.task(id: link) {
+            guard link != nil, let best, let song = InstantSong(best),
+                (try? await Task.sleep(for: .milliseconds(800))) != nil
+            else { return }
+            await account.party.prepare(song)
+        }
+    }
+}
+
+extension View {
+    fileprivate func preparesForParty(_ best: YtMusicTrack?) -> some View { modifier(PreparesForParty(best: best)) }
 }
 
 private struct MusicResults: View {
@@ -315,6 +339,7 @@ private struct MusicResults: View {
             }
             .plainRow()
             .task(id: query) { await load() }
+            .preparesForParty(loadedFor == query ? result?.songs.first : nil)
             if let result, error == nil {
                 if !result.artists.isEmpty { MusicArtists(artists: result.artists).plainRow() }
                 ForEach(Array(result.songs.prefix(8).enumerated()), id: \.offset) { _, song in
@@ -425,6 +450,12 @@ struct MusicTrackRow: View {
 
     private var isKnown: Bool { song.existingTrackId != nil || requested }
     private var isCurrent: Bool { account.player.current.map(song.isSource(of:)) ?? false }
+    /// There a tap adds the song to the queue of everybody.
+    private var inParty: Bool { account.player.role == .party }
+    private var isLoading: Bool {
+        (song.link != nil && account.instant == song.link)
+            || (inParty && account.player.queue.contains { !$0.isReady && song.isSource(of: $0) })
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -433,13 +464,20 @@ struct MusicTrackRow: View {
             } label: {
                 ResultRow(title: song.title, second: song.artists.joined(separator: ", "), isCurrent: isCurrent) { picture }
             }
-            .disabled(song.link == nil || account.player.role == .party)
+            .disabled(song.link == nil)
+            .accessibilityHint(inParty ? "Adds the song to the party" : "")
             .accessibilityIdentifier("play-\(song.title)")
             .accessibilityActions {
                 if let page { Button(song.url == nil ? "Open on YouTube" : "Open on SoundCloud") { openURL(page) } }
             }
             if let seconds = song.durationS {
                 Text(verbatim: duration(ms: seconds * 1000)).style(.second).monospacedDigit().foregroundStyle(palette(.muted))
+            }
+            if inParty && song.link != nil {
+                Button { account.playNow(song, now: true) } label: {
+                    Image(systemName: "play.fill").frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .accessibilityLabel("Play now for everybody")
             }
             if isKnown {
                 Image(systemName: "checkmark").foregroundStyle(palette(.accent)).frame(width: 44, height: 44)
@@ -462,7 +500,7 @@ struct MusicTrackRow: View {
     }
 
     @ViewBuilder private var picture: some View {
-        if let link = song.link, account.instant == link {
+        if isLoading {
             ProgressView()
         } else if let page {
             ForeignCover(url: song.thumbnailUrl)
@@ -479,6 +517,7 @@ struct MusicTrackRow: View {
     }
 
     private func queue() {
+        if inParty { return account.playNow(song) }
         let before = requested
         requested = true
         account.addToQueue(song) { requested = before }

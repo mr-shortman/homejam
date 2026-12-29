@@ -440,7 +440,7 @@
     <string name="party_crossfade_note">For everybody in the party. Speakers such as Chromecast or Sonos cannot fade.</string>
     <string name="party_link">Link for guests</string>
     <string name="party_link_note">Without an account; they can add songs.</string>
-    <string name="party_link_text">Whoever has this link can add songs of the shared library until the party ends. No account needed.</string>
+    <string name="party_link_text">Whoever has this link can add songs until the party ends. No account needed.</string>
     <string name="party_show_link">Show link and QR code</string>
     <string name="party_new_link">New link</string>
     <string name="party_new_link_note">The old link stops working. Guests who are already here stay.</string>
@@ -460,7 +460,13 @@
     <string name="party_start_open">Also guests with the link</string>
     <string name="party_add">Add to the party</string>
     <string name="party_added">“%1$s” is in the party queue</string>
-    <string name="party_not_added">Private songs cannot be played in a party</string>
+    <string name="party_not_added">Private files cannot be played in a party</string>
+    <string name="party_loading">“%1$s” is loading and then plays in the party</string>
+    <string name="party_loading_now">“%1$s” plays as soon as it is loaded</string>
+    <string name="party_not_loaded">“%1$s” could not be loaded. %2$s</string>
+    <string name="party_play_now">Play now for everybody</string>
+    <string name="party_guests_online">Guests can add any song</string>
+    <string name="party_guests_online_note">Also from YouTube Music, YouTube and SoundCloud, up to 15 minutes long. Otherwise only the shared library.</string>
     <string name="party_ended">The party is over</string>
 
     <plurals name="party_people">
@@ -559,6 +565,7 @@
     <string name="error_party_not_found">This party does not exist any more.</string>
     <string name="error_not_in_party">You are not in a party.</string>
     <string name="error_already_in_party">You are already in a party.</string>
+    <string name="error_party_queue_full">The queue of the party is full.</string>
     <string name="error_party_full">The party has too many guests.</string>
     <string name="error_no_party_speaker">Switch on a speaker first.</string>
     <string name="error_device_not_supported">This device cannot play along in a party.</string>

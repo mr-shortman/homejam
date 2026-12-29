@@ -171,6 +171,10 @@ struct TrackMenu: View {
             Button("Keep", systemImage: "bookmark") { account.keep(track) }.disabled(!account.connectivity.online)
         }
         Group {
+            // A tap on a song only adds it there.
+            if account.player.role == .party {
+                Button("Play now for everybody", systemImage: "play") { account.party.playNow(track) }
+            }
             Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
                 account.sync.playNext([track])
                 if account.player.role == .party { return }
