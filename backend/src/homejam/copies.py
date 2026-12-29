@@ -299,8 +299,10 @@ class Copies:
     def make_room(self, limit: float) -> int:
         """Delete songs that nodes keep, those that nobody played for the longest time first, until all music
         fits in `limit` bytes. A file of a user has to be in two other places, anything else in one: it can
-        be loaded again. Returns how many bytes were freed."""
+        be loaded again. Music folders are not a part of this: nothing in them is counted or deleted, however
+        seldom it is played. Returns how many bytes were freed."""
         settings = self.settings
+        folders = [root.resolve() for root in settings.folders.values()]
         size = start = folder_bytes(settings.audio_dir) + folder_bytes(settings.library_dir)
         if size <= limit:
             return 0
@@ -330,6 +332,8 @@ class Copies:
                 files.append(settings.library_dir / filed[audio_id])
             infos = []
             for file in files:
+                if any(file.resolve().is_relative_to(folder) for folder in folders):
+                    continue
                 with contextlib.suppress(FileNotFoundError):
                     infos.append((file, file.stat()))
             if infos:

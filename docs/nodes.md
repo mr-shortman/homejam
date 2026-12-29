@@ -92,8 +92,10 @@ Homejam server can use the same folder.
 - **Space:** untick "Songs also in the encrypted backup" at a node, and its backups leave out what some node keeps anyway. After a restore the
   server gets those songs from the nodes.
 
-**A small disk in the server:** "Music that stays on the server" in the admin area. Songs that nobody has played for long then only lie on nodes: files of users when
-they are in two other places, everything else in one. Playing one takes a moment longer, because it comes back first.
+**A small disk in the server:** switch on "Move rarely played songs to nodes" in the admin area and say how much music stays. It is off at first. Songs that nobody
+has played for long are then deleted on the server and only lie on nodes: files of users when they are in two other places, everything else in one.
+Playing one takes a moment longer, because it comes back first. [Music folders](server.md#music-folders) are never changed by this: what lies in them is
+neither counted nor deleted.
 
 **Another Homejam server as a node,** for example the one you had before: run a node next to it and give it the data folder of that server
 (`EXISTING_MUSIC`). It is only read. The main server then finds songs there that it does not have, also when somebody imports them: that is faster

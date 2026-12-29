@@ -381,6 +381,38 @@ def test_music_moves_to_the_nodes_when_the_server_is_full(
     assert c.get(f"/api/tracks/{own['id']}/stream").status_code == 200
 
 
+def test_music_folders_stay_as_they_are(
+    app: FastAPI,
+    admin_client: TestClient,
+    settings: Settings,
+    nodes: FakeNodes,
+    music: NodeMusic,
+    tmp_path: Path,
+) -> None:
+    c = admin_client
+    folder = tmp_path / "collection"
+    folder.mkdir()
+    settings.music_folders = f"{folder}=/data/music"
+    file = make_file(folder / "Rare.flac", seconds=2, title="Rare")
+    os.utime(file, (1000, 1000))
+    c.post("/api/admin/music-folders", json={"name": "/data/music", "private_to": None})
+    app.state.folders.scan()
+    run_worker(c)
+    song = c.get("/api/tracks").json()["items"][0]
+    before = file.read_bytes()
+    for place in ("Mum", "Anna"):
+        nodes.add(add_node(c, place))
+    music.step()
+    # It is in two other places, nobody plays it, and there is hardly any room.
+    with db_session(c) as db:
+        assert copies_by_place(db)[song["youtube_id"], "flac"] == 2
+        set_music_limit(db, 0.0000001)
+        db.commit()
+    app.state.copies.tidy()
+    assert file.read_bytes() == before and file.stat().st_mtime == 1000
+    assert c.get(f"/api/tracks/{song['id']}/stream.flac").status_code == 200
+
+
 def test_a_node_is_emptied_before_it_goes(
     admin_client: TestClient, settings: Settings, nodes: FakeNodes, music: NodeMusic
 ) -> None:

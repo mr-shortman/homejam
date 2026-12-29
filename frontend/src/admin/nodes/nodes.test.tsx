@@ -439,6 +439,36 @@ describe("NodesSection", () => {
     await waitFor(() => expect(field.value).toBe("13"));
   });
 
+  it("moves rarely played songs to nodes only when an admin wants it", async () => {
+    const bodies: unknown[] = [];
+    let limit: number | null = null;
+    const network = () => ({ uplink_mbit: null, listeners: 0, reserved_mbit: 0, music_limit_gb: limit });
+    mockFetch({
+      ...admin,
+      "GET /api/nodes": () => state([node()]),
+      "GET /api/admin/network": network,
+      "PATCH /api/admin/network": (init) => {
+        const body = JSON.parse(String(init?.body)) as { music_limit_gb: number | null };
+        bodies.push(body);
+        limit = body.music_limit_gb;
+        return network();
+      },
+    });
+    renderWithProviders(<NodesSection />);
+    const choice = (await screen.findByRole("checkbox", { name: "Move rarely played songs to nodes" })) as HTMLInputElement;
+    const save = within(choice.closest("form")!).getByRole("button", { name: "Save" });
+    expect(choice.checked).toBe(false);
+    expect(screen.queryByLabelText("Music that stays on the server (GB)")).toBeNull();
+    fireEvent.click(choice);
+    fireEvent.change(screen.getByLabelText("Music that stays on the server (GB)"), { target: { value: "80" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(bodies).toEqual([{ music_limit_gb: 80 }]));
+    await waitFor(() => expect(choice.checked).toBe(true));
+    fireEvent.click(choice);
+    fireEvent.click(save);
+    await waitFor(() => expect(bodies).toEqual([{ music_limit_gb: 80 }, { music_limit_gb: null }]));
+  });
+
   it("shows speed and history", async () => {
     mockFetch({
       ...admin,

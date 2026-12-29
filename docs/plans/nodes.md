@@ -15,4 +15,4 @@ because its files are named by their id. A collection as `Artist/Album/01 - Titl
 ## Smaller things
 
 - Downloads of the iOS app directly from a node: they need an address for every song that still works when iOS begins hours later.
-- Taking over another server without copying what a node has (`transfer.py`). Until then "Music that stays on the server" clears the space afterwards.
+- Taking over another server without copying what a node has (`transfer.py`). Until then "Move rarely played songs to nodes" clears the space afterwards.

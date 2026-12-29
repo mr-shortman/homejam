@@ -805,6 +805,8 @@ listeners. Moving the server to a faster line was no option.
 - **Byte by byte what the server sends,** without tags. A player may get one part of a song from a node and the next one from the server.
 - **Copies count by place,** and only of nodes that were there in the last seven days. A copy only makes room for a more important one
   (`node_music.plan`), so files do not wander with every play. A list of songs that is empty deletes nothing: that is a server set up anew.
+- **Moving songs away from the server is a choice of the admin,** off at first (`Copies.make_room`). It only deletes what the server keeps itself: a music
+  folder belongs to the operator and stays as it is, also when nobody plays anything in it.
 - **`Copies.path` is the only way to an AAC file,** and it knows all ways to one: here, made of the original, from a node, from YouTube again.
 - **The way to a node is a redirect with a signed address** (`direct=1`), and the players come back to the server when it breaks. The address is the
   same for six hours, so that a browser may keep what it has. The key for it is made by the server and lives in both databases and nowhere else.
