@@ -2,6 +2,8 @@
 
 # Homejam
 
+**[Documentation](https://mr-shortman.github.io/homejam/)** in English, German and Italian, with a search that understands questions.
+
 Self-hosted music streaming for a household or circle of friends, in the style of Spotify. Your server, your library, on every device.
 
 ![The home page of the web app](docs/images/home.jpg)

@@ -1,6 +1,6 @@
 #!/bin/bash
 # All checks that must be green before a task counts as done.
-# Usage: scripts/check.sh [backend|frontend|bridge|analyzer|desktop|android|setup]   (no argument: all; android only with an Android SDK)
+# Usage: scripts/check.sh [backend|frontend|bridge|analyzer|desktop|android|setup|website]   (no argument: all; android only with an Android SDK)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 what=${1:-all}
@@ -60,6 +60,17 @@ if [[ $what == all || $what == desktop ]]; then
     pnpm install --frozen-lockfile --prefer-offline --silent
     pnpm typecheck
     pnpm test
+  )
+fi
+
+if [[ $what == all || $what == website ]]; then
+  echo "== website"
+  (
+    cd website
+    pnpm install --frozen-lockfile --prefer-offline --silent
+    pnpm typecheck
+    pnpm test
+    pnpm build >/dev/null
   )
 fi
 

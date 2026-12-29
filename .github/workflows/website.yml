@@ -1,0 +1,40 @@
+# The documentation, https://mr-shortman.github.io/homejam/. Once on GitHub: Settings → Pages → Source: GitHub Actions.
+name: Website
+
+on:
+  push:
+    branches: [main]
+    # What the pages quote belongs to them, see website/README.md.
+    paths: [website/**, assets/icon.svg, frontend/src/**, .github/workflows/website.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: website
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # Without packages: the build and the tests need only Node.
+      - run: node --test test/*.test.ts
+        working-directory: website
+      - run: node src/build.ts
+        working-directory: website
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: website/dist
+      - id: deploy
+        uses: actions/deploy-pages@v4

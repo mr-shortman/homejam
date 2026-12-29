@@ -1,0 +1,21 @@
+{
+  "name": "homejam-website",
+  "license": "MIT",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "node --disable-warning=ExperimentalWarning src/build.ts",
+    "dev": "node src/dev.ts",
+    "check": "node --disable-warning=ExperimentalWarning src/check.ts",
+    "stamp": "node --disable-warning=ExperimentalWarning src/check.ts --stamp",
+    "screenshots": "node src/screenshots.ts",
+    "test": "node --test --test-reporter=dot test/*.test.ts",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

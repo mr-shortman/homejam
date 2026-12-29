@@ -23,8 +23,8 @@ Origin check refuses requests.
 Checks (must be green before a change is done):
 
 ```sh
-scripts/check.sh            # backend, bridge and analyzer: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build · desktop: tsc, vitest · android: unit tests, lint, build (only with an Android SDK)
-scripts/check.sh backend    # or only one part: backend, frontend, bridge, analyzer, desktop, android, setup
+scripts/check.sh            # backend, bridge and analyzer: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build · desktop: tsc, vitest · website: tsc, tests, build · android: unit tests, lint, build (only with an Android SDK)
+scripts/check.sh backend    # or only one part: backend, frontend, bridge, analyzer, desktop, android, setup, website
 ```
 
 ## Repository layout
@@ -39,6 +39,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, analy
 | `analyzer/` | Program for a stronger computer that listens to the songs, for the search by sound (own Python package and image) |
 | `android/` | Native Android app (Compose, Media3) ([android/README.md](../android/README.md)) |
 | `setup.sh` | Sets up and manages the server, bridge, analyzer and apps; tests: `scripts/test-setup.sh` |
+| `website/` | Documentation for users, static pages in several languages ([website/README.md](../website/README.md)) |
 | `docs/` | Guides, architecture with its decisions, design system |
 | `tasks/` | Workflow for small local models: task files and scripts ([tasks/README.md](../tasks/README.md)) |
 | `scripts/check.sh` | All checks |
@@ -69,6 +70,11 @@ docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile -t <
 
 To put a newer yt-dlp into the lockfile, adjust `exclude-newer` in `backend/pyproject.toml` if needed, run
 `uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs` in `backend/`, review the changes and run `scripts/check.sh backend`.
+
+## Website
+
+A push to `main` publishes the [documentation](https://mr-shortman.github.io/homejam/) on GitHub Pages
+([website.yml](../.github/workflows/website.yml)). Once before the first time: GitHub → Settings → Pages → Source: "GitHub Actions".
 
 ## Releases of the apps
 
