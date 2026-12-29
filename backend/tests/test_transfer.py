@@ -1,5 +1,6 @@
 """Merging the library of another server: two real apps, the second one reached through its test client."""
 
+import errno
 import hashlib
 import json
 import sqlite3
@@ -14,10 +15,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from homejam import catalog, paths
 from homejam.config import Settings
+from homejam.errors import AppError
 from homejam.main import create_app
 from homejam.models import (
     Album,
@@ -39,7 +42,7 @@ from homejam.models import (
 )
 from homejam.sound import MODELS
 from homejam.transfer_receiver import CODE_LIFETIME
-from homejam.transfer_sender import TransferSender, answer_of, make_snapshot, read_code
+from homejam.transfer_sender import RefusedError, TransferSender, answer_of, make_snapshot, read_code
 from tests.helpers import create_track, create_user
 from tests.test_uploads import make_file
 
@@ -112,9 +115,11 @@ class Pipe:
         *,
         data: Any = None,
         file: Path | None = None,
+        piece: bytes | None = None,
     ) -> Any:
-        body = file.read_bytes() if file is not None else json.dumps(data).encode() if data else None
-        headers = self.headers if file is not None else {**self.headers, "Content-Type": "application/json"}
+        body = file.read_bytes() if file is not None else json.dumps(data).encode() if data else piece
+        is_json = file is None and piece is None
+        headers = {**self.headers, "Content-Type": "application/json"} if is_json else self.headers
         answer = self.client.request(method, path, params=params, content=body, headers=headers)
         if params and "path" in params:
             self.sent.append(params["path"])
@@ -839,6 +844,269 @@ def test_something_else_at_the_address(status: int) -> None:
         return
     with pytest.raises(Exception, match="transfer_not_supported"):
         answer_of(status, b"<html>")
+
+
+@pytest.mark.parametrize(("status", "error"), [(413, "transfer_proxy"), (403, "transfer_proxy"), (502, None)])
+def test_a_proxy_in_front_of_the_other_server(status: int, error: str | None) -> None:
+    with pytest.raises(RefusedError if error else OSError) as caught:
+        answer_of(status, b"<html>")
+    assert not isinstance(caught.value, RefusedError) or caught.value.code == error
+
+
+# --- disks and connections that fail --------------------------------------------------------------------
+
+
+def run(old: Server) -> dict[str, Any]:
+    """The loop of the sender, until it would wait for the first time."""
+
+    class Once(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            self.set()
+            return True
+
+    state = old.sender.state
+    assert state is not None
+    old.sender._run(state, Once())
+    outgoing: dict[str, Any] = old.transfer["outgoing"]
+    return outgoing
+
+
+def begin(old: Server, new: Server) -> None:
+    code = new.client.post("/api/admin/transfer/incoming").json()["code"]
+    assert old.client.post("/api/admin/transfer/outgoing", json={"code": code}).status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("code", "error", "shown"),
+    [
+        (sqlite3.SQLITE_IOERR, "storage_failed", "storage_failed"),
+        (sqlite3.SQLITE_CANTOPEN, "storage_failed", "storage_failed"),
+        (sqlite3.SQLITE_FULL, "storage_full", "transfer_receiver_full"),
+    ],
+)
+def test_a_broken_disk_is_not_a_broken_library(
+    old: Server, new: Server, monkeypatch: pytest.MonkeyPatch, code: int, error: str, shown: str
+) -> None:
+    add(old, "song0000000", "Song")
+    begin(old, new)
+
+    def broken(engine: Any) -> None:
+        exc = sqlite3.OperationalError("disk I/O error")
+        exc.sqlite_errorcode = code | (3 << 8)
+        raise OperationalError("CREATE TABLE", None, exc)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("homejam.transfer.upgrade_to_head", broken)
+        outgoing = run(old)
+    # Both sides know why, and the sender goes on.
+    assert (outgoing["status"], outgoing["error_code"], outgoing["offline"]) == ("preparing", shown, False)
+    incoming = new.transfer["incoming"]
+    assert (incoming["status"], incoming["error_code"]) == ("waiting", error)
+    step(old)
+    incoming = new.transfer["incoming"]
+    assert (incoming["status"], incoming["error_code"]) == ("review", None)
+    finish(old, new)
+
+
+def test_the_database_stays_next_to_the_own_one(tmp_path: Path, old: Server) -> None:
+    """The audio may lie on a network drive, where SQLite does not work."""
+    add(old, "song0000000", "Song")
+    split = Server(tmp_path / "fast", "3333", tmp_path / "large")
+    with split.client:
+        split.login("pablo")
+        old.sender.connect = lambda url, token: Pipe(TestClient(split.app, base_url=split.url), token)
+        connect(old, split)
+        assert [file.name for file in (tmp_path / "large").rglob("*.db")] == []
+        assert (tmp_path / "fast/transfer-library/incoming/library.db").is_file()
+        finish(old, split)
+        assert not (tmp_path / "fast/transfer-library/incoming").exists()
+        assert not (tmp_path / "large/transfer").exists()
+
+
+def test_a_refused_library_can_be_sent_again_with_the_same_code(
+    old: Server, new: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add(old, "song0000000", "Song")
+    begin(old, new)
+    assert old.client.post("/api/admin/transfer/outgoing/retry").status_code == 409
+
+    def newer(file: Path) -> None:
+        raise AppError(409, "transfer_too_new", "Newer")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("homejam.transfer_receiver.prepare_snapshot", newer)
+        outgoing = run(old)
+    assert (outgoing["status"], outgoing["error_code"]) == ("failed", "transfer_too_new")
+    assert outgoing["can_retry"] and "token" not in outgoing
+    assert new.transfer["incoming"]["error_code"] == "transfer_too_new"
+    answer = old.client.post("/api/admin/transfer/outgoing/retry")
+    assert answer.json()["outgoing"]["status"] == "connecting"
+    step(old)
+    finish(old, new)
+    state = old.sender.state
+    assert state is not None and state.token == ""
+
+
+def test_the_own_disk_is_not_the_other_server(
+    old: Server, new: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add(old, "song0000000", "Song")
+    begin(old, new)
+
+    def full(*args: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("homejam.transfer_sender.make_snapshot", full)
+        outgoing = run(old)
+    assert (outgoing["offline"], outgoing["error_code"]) == (False, "transfer_sender_storage")
+    step(old)
+    new.client.post("/api/admin/transfer/incoming/start")
+    # The disk with the music is gone: not every song was deleted.
+    away = old.settings.audio_dir.rename(old.settings.data_dir / "away")
+    outgoing = run(old)
+    assert (outgoing["status"], outgoing["error_code"]) == ("copying", "transfer_sender_storage")
+    assert new.app.state.transfer_receiver.state.missing == []
+    away.rename(old.settings.audio_dir)
+    assert finish_copying(old, new)["without_audio"] == 0
+
+
+def finish_copying(old: Server, new: Server) -> dict[str, Any]:
+    for _ in range(4):
+        step(old)
+    incoming = new.transfer["incoming"]
+    assert incoming["status"] == "done", incoming
+    result: dict[str, Any] = incoming["result"]
+    return result
+
+
+def test_an_unreadable_file_does_not_stop_the_others(
+    old: Server, new: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add(old, "bad00000000", "Bad")
+    add(old, "good0000000", "Good")
+    connect(old, new)
+
+    def read(file: Path) -> str:
+        if file.name == "bad00000000.m4a":
+            raise OSError(errno.EIO, "Input/output error")
+        return hashlib.sha256(file.read_bytes()).hexdigest()
+
+    monkeypatch.setattr("homejam.transfer_sender._sha256", read)
+    result = finish(old, new)
+    assert (result["songs"], result["without_audio"]) == (1, 1)
+
+
+@pytest.fixture
+def small_parts(monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setattr("homejam.transfer_sender._MIN_PART", 1)
+    monkeypatch.setattr("homejam.transfer_receiver.PART_BYTES", 40_000)
+    return 40_000
+
+
+def test_large_files_come_in_parts_and_go_on_after_an_interruption(
+    old: Server, new: Server, small_parts: int
+) -> None:
+    add(old, "large000000", "Large")
+    large = paths.audio_rel_path("large000000")
+    content = bytes(range(256)) * 700
+    old.file(large).write_bytes(content)
+    connection = old.sender.connect
+    puts: list[tuple[str | None, int]] = []
+    lost = 0
+
+    class Flaky(Pipe):
+        def request(self, method: str, path: str, params: Any = None, **body: Any) -> Any:
+            nonlocal lost
+            answer = super().request(method, path, params, **body)
+            if method == "PUT" and path.endswith("/parts"):
+                assert len(body["piece"]) <= small_parts
+                puts.append((params.get("path"), int(params["offset"])))
+                # The piece arrived, the answer did not.
+                if len(puts) % 2 == 0:
+                    lost += 1
+                    raise OSError("connection lost")
+            return answer
+
+    def flaky(url: str, token: str) -> Flaky:
+        pipe = connection(url, token)
+        assert isinstance(pipe, Pipe)
+        return Flaky(pipe.client, token)
+
+    old.sender.connect = flaky
+    begin(old, new)
+    for _ in range(30):
+        if new.transfer["incoming"]["status"] == "review":
+            break
+        assert run(old)["status"] != "failed"
+    assert new.client.post("/api/admin/transfer/incoming/start").status_code == 200
+    for _ in range(30):
+        if run(old)["status"] == "done":
+            break
+    assert new.transfer["incoming"]["status"] == "done"
+    assert new.file(large).read_bytes() == content
+    assert lost > 2
+    # No piece was sent twice, neither of the library nor of the song.
+    assert len(puts) == len(set(puts))
+    assert [offset for name, offset in puts if name == large] == list(range(0, len(content), small_parts))
+
+
+def test_parts_that_do_not_fit_are_thrown_away(old: Server, new: Server, small_parts: int) -> None:
+    add(old, "large000000", "Large")
+    path = paths.audio_rel_path("large000000")
+    content = b"x" * 100_000
+    old.file(path).write_bytes(content)
+    connect(old, new)
+    new.client.post("/api/admin/transfer/incoming/start")
+    state = old.sender.state
+    assert state is not None
+    pipe = Pipe(TestClient(new.app, base_url=new.url), state.token)
+    params = {"path": path, "size": "100000", "sha256": hashlib.sha256(content).hexdigest()}
+
+    def put(offset: int, piece: bytes) -> int:
+        answer = pipe.request("PUT", "/api/transfer/parts", {**params, "offset": str(offset)}, piece=piece)
+        received: int = answer["received"]
+        return received
+
+    # A gap, and an answer that got lost: the right place to go on.
+    assert put(40_000, b"x" * 40_000) == 0
+    assert put(0, b"x" * 40_000) == 40_000
+    assert put(0, b"x" * 40_000) == 40_000
+    assert pipe.request("GET", "/api/transfer/parts", params) == {"received": 40_000}
+    assert put(40_000, b"y" * 40_000) == 80_000
+    with pytest.raises(RefusedError, match="upload_incomplete"):
+        put(80_000, b"x" * 20_000)
+    assert pipe.request("GET", "/api/transfer/parts", params) == {"received": 0}
+    # Nobody asked for it.
+    params["path"] = "../evil"
+    assert put(0, b"evil") == 100_000
+    finish_copying(old, new)
+    assert new.file(path).read_bytes() == content
+
+
+def test_servers_that_only_know_whole_files(old: Server, new: Server, small_parts: int) -> None:
+    add(old, "large000000", "Large")
+    old.file(paths.audio_rel_path("large000000")).write_bytes(b"x" * 100_000)
+    connection = old.sender.connect
+    targets: set[str] = set()
+
+    class Older(Pipe):
+        def request(self, method: str, path: str, params: Any = None, **body: Any) -> Any:
+            targets.add(path)
+            answer = super().request(method, path, params, **body)
+            if path == "/api/transfer":
+                del answer["part_bytes"]
+            return answer
+
+    def older(url: str, token: str) -> Older:
+        pipe = connection(url, token)
+        assert isinstance(pipe, Pipe)
+        return Older(pipe.client, token)
+
+    old.sender.connect = older
+    connect(old, new)
+    finish(old, new)
+    assert "/api/transfer/parts" not in targets
 
 
 def test_songs_keep_all_their_artists(old: Server, new: Server) -> None:

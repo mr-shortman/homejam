@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import shutil
+from contextlib import suppress
 from pathlib import Path
 
 from homejam.config import Settings
@@ -101,3 +102,16 @@ def has_space(settings: Settings, incoming: int = 0, *, covers: int = 0) -> bool
 def tmp_dir(settings: Settings) -> Path:
     """On the disk of the audio, which is finished here and then only renamed."""
     return settings.media_root / "tmp"
+
+
+def transfer_library_dir(settings: Settings) -> Path:
+    """For the databases of a transfer, next to the own one: SQLite does not work on every network
+    drive, where the audio may lie."""
+    return settings.data_dir / "transfer-library"
+
+
+def remove_transfer_library(folder: Path) -> None:
+    """One of the two folders in there, and the one around it when the other side does not need it."""
+    shutil.rmtree(folder, ignore_errors=True)
+    with suppress(OSError):
+        folder.parent.rmdir()

@@ -1,12 +1,14 @@
 """The receiving side of a transfer between two servers (`transfer.py`): its steps and what it remembers.
 
 `waiting` for the other server, `review` of what it sent, `copying` of the files, `merging`, `done`. The other
-server always calls, this one never does: it may stand behind a proxy that only lets visitors in. Everything
-lies in `transfer/` next to the audio until the merge, so a restart loses nothing and cancelling changes
-nothing in the library."""
+server always calls, this one never does: it may stand behind a proxy that only lets visitors in. Until the
+merge the files lie in `transfer/` next to the audio and the database of the other server in
+`transfer-library/` next to the own one, so a restart loses nothing and cancelling changes nothing in the
+library."""
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
 import secrets
@@ -30,6 +32,7 @@ from homejam.events import EventBus, Topic, changed, track_event
 from homejam.models import User, get_server_state, set_server_state, utcnow
 from homejam.security import session_id_for
 from homejam.sound import SoundHub
+from homejam.storage_errors import storage_error
 from homejam.transfer import (
     SOURCE_URL,
     Choices,
@@ -54,6 +57,9 @@ STATE_KEY = "transfer_incoming"
 TOKEN_PREFIX = "bt_"
 # A code that nobody uses stops working.
 CODE_LIFETIME = timedelta(hours=24)
+# Larger files come in pieces of this size: a lost connection costs only one of them, and proxies limit how
+# large a request is and how long it takes.
+PART_BYTES = 4 * 1024**2
 # The database as it was before the last merge.
 BACKUP_NAME = "before-transfer.db"
 
@@ -85,6 +91,8 @@ class ProgressOut(BaseModel):
     total_bytes: int
     result: ResultOut | None
     error_code: str | None
+    # 0 in the answer of a server that only takes whole files.
+    part_bytes: int = 0
 
 
 class WantedFile(BaseModel):
@@ -94,6 +102,18 @@ class WantedFile(BaseModel):
 
 def is_expired(state: IncomingState) -> bool:
     return state.status == "waiting" and state.created_at < utcnow() - CODE_LIFETIME
+
+
+def _received(part: Path, size: int) -> int:
+    try:
+        received = part.stat().st_size
+    except FileNotFoundError:
+        return 0
+    if received < size:
+        return received
+    # The server stopped just before it took the whole file. The last piece has to bring it again.
+    part.unlink()
+    return 0
 
 
 class TransferReceiver:
@@ -112,6 +132,7 @@ class TransferReceiver:
         self._sound = sound
         # Everything that reads or changes the state; comparing two libraries takes seconds.
         self._lock = threading.RLock()
+        self._parts_lock = threading.Lock()
         self._state: IncomingState | None = None
         self._loaded = False
         # What still has to be copied; None until it was computed after a start.
@@ -124,7 +145,11 @@ class TransferReceiver:
 
     @property
     def _database(self) -> Path:
-        return self._folder / "library.db"
+        return self.library_folder / "library.db"
+
+    @property
+    def library_folder(self) -> Path:
+        return paths.transfer_library_dir(self._settings) / "incoming"
 
     @property
     def _staged(self) -> Path:
@@ -203,7 +228,9 @@ class TransferReceiver:
             state.total_files = len(self._remaining or {})
             state.total_bytes = sum((self._remaining or {}).values())
             covers = sum(size for path, size in (self._remaining or {}).items() if path.startswith("covers/"))
-            if not paths.has_space(self._settings, state.total_bytes, covers=covers):
+            # The merge begins with a copy of the database.
+            database = self._settings.db_path.stat().st_size
+            if not paths.has_space(self._settings, state.total_bytes, covers=covers + database):
                 self._remaining = None
                 raise AppError(507, "storage_full", "No space left on the server")
             state.status = "copying"
@@ -226,6 +253,7 @@ class TransferReceiver:
         self._remaining = None
         self._preview = None
         shutil.rmtree(self._folder, ignore_errors=True)
+        paths.remove_transfer_library(self.library_folder)
 
     def preview(self) -> PreviewOut | None:
         with self._lock:
@@ -270,21 +298,68 @@ class TransferReceiver:
                 total_bytes=state.total_bytes,
                 result=state.result,
                 error_code=state.error_code,
+                part_bytes=PART_BYTES,
             )
 
     def take_library(self, file: Path) -> None:
         """The snapshot of the other server arrived."""
         with self._lock:
             state = self._require("waiting")
-            prepare_snapshot(file)
-            self._folder.mkdir(parents=True, exist_ok=True)
+            try:
+                prepare_snapshot(file)
+            except AppError as exc:
+                logger.warning("The library of the other server was refused: %s", exc.message, exc_info=exc)
+                # Here as well, not only on the other server. The code stays valid for the next try.
+                state.error_code = exc.code
+                self._save(state)
+                raise
+            self.library_folder.mkdir(parents=True, exist_ok=True)
             file.replace(self._database)
             with self._sessions() as db, open_snapshot(self._database) as source:
                 state.source_url = get_server_state(source, SOURCE_URL)
                 state.choices = Choices(users=suggested_users(db, source, state.admin_id))
                 self._make_preview(db, source, state.choices)
             state.status = "review"
+            state.error_code = None
             self._save(state)
+
+    def _part(self, path: str | None, sha256: str) -> Path:
+        name = hashlib.sha256(f"{path or ''}\0{sha256}".encode()).hexdigest()
+        folder = self.library_folder if path is None else self._folder / "parts"
+        return folder / f"{name}.part"
+
+    def received(self, path: str | None, sha256: str, size: int) -> int:
+        """How much of a file is here already; without a path it is the library."""
+        with self._parts_lock:
+            return _received(self._part(path, sha256), size)
+
+    def take_part(self, path: str | None, sha256: str, size: int, offset: int, piece: Path) -> int:
+        """Returns where the other server has to go on: that can be elsewhere when an answer got lost."""
+        part = self._part(path, sha256)
+        with self._parts_lock:
+            received = _received(part, size)
+            if offset != received:
+                return received
+            part.parent.mkdir(parents=True, exist_ok=True)
+            with piece.open("rb") as source, part.open("ab") as target:
+                shutil.copyfileobj(source, target)
+            received += piece.stat().st_size
+            if received < size:
+                return received
+            whole = part.with_name(f"{part.name}.{secrets.token_hex(4)}")
+            part.replace(whole)
+        try:
+            with whole.open("rb") as file:
+                is_right = hashlib.file_digest(file, "sha256").hexdigest() == sha256
+            if received != size or not is_right:
+                raise AppError(408, "upload_incomplete", "The file did not arrive completely")
+            if path is None:
+                self.take_library(whole)
+            else:
+                self.take_file(path, whole)
+        finally:
+            whole.unlink(missing_ok=True)
+        return size
 
     def wanted(self) -> list[WantedFile]:
         with self._lock:
@@ -390,10 +465,11 @@ class TransferReceiver:
             with self._lock:
                 self._fail(state, exc.code)
             return
-        except Exception:
+        except Exception as exc:
             logger.exception("The transfer failed")
+            known = storage_error(exc)
             with self._lock:
-                self._fail(state, "unknown_error")
+                self._fail(state, known.code if known is not None else "unknown_error")
             return
         logger.info("Transfer finished", extra=merged.result.model_dump(exclude={"accounts"}))
         with self._lock:

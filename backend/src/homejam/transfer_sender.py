@@ -13,15 +13,17 @@ import re
 import sqlite3
 import ssl
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, Protocol
 from urllib.parse import urlencode, urlsplit
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import Engine
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from homejam import originals, paths
@@ -39,13 +41,17 @@ STATE_KEY = "transfer_outgoing"
 # Covers are thousands of tiny files, so most of the time is waiting for answers.
 PARALLEL_FILES = 3
 POLL_S = 3.0
-RETRY_S = (5.0, 15.0, 60.0)
+RETRY_S = (5.0, 15.0, 60.0, 300.0)
 BUSY_WAIT_S = 1.0
 # The other server compares both libraries before it answers.
 TIMEOUT_S = 900
 _BLOCK = 256 * 1024
 _MISSING_CHUNK = 2000
 _BUSY_RETRIES = 30
+# How often the other server may want a piece again before the whole step is repeated.
+_MAX_STEPS_BACK = 3
+# Whatever the other server says: smaller pieces only cost time, larger ones memory.
+_MIN_PART, _MAX_PART = 64 * 1024, 32 * 1024**2
 _MAX_ANSWER = 64 * 1024**2
 _CODE = re.compile(rf"(?P<url>\S+?)/?#(?P<token>{TOKEN_PREFIX}[A-Za-z0-9_-]{{43}})")
 # Everything else stays here: logins, tokens, speakers, imports, queues.
@@ -90,6 +96,10 @@ class OutgoingState(BaseModel):
     result: ResultOut | None = None
     error_code: str | None = None
 
+    @property
+    def can_retry(self) -> bool:
+        return self.status == "failed" and self.token != ""
+
 
 class RefusedError(Exception):
     """The other server answered with an error."""
@@ -101,7 +111,15 @@ class RefusedError(Exception):
 
     @property
     def is_temporary(self) -> bool:
-        return self.status in (408, 429) or self.status >= 500
+        # `transfer_changed`: an answer got lost and the other server is one step further. Ask it again.
+        return self.status in (408, 429) or self.status >= 500 or self.code == "transfer_changed"
+
+
+class LocalError(RefusedError):
+    """This server cannot read its own library. It tries again, a disk may come back."""
+
+    def __init__(self) -> None:
+        super().__init__(507, "transfer_sender_storage")
 
 
 class Connection(Protocol):
@@ -115,13 +133,14 @@ class Connection(Protocol):
         *,
         data: Any = None,
         file: Path | None = None,
+        piece: bytes | None = None,
     ) -> Any: ...
 
     def close(self) -> None: ...
 
 
 def answer_of(status: int, body: bytes) -> Any:
-    """What the other server said; raises `RefusedError`."""
+    """What the other server said; raises `RefusedError`, or `OSError` when only its proxy answers."""
     try:
         answer = json.loads(body) if body else None
     except ValueError:
@@ -133,7 +152,31 @@ def answer_of(status: int, body: bytes) -> Any:
     # A server from before transfers, or something else at this address.
     if status < 400 or (status in (404, 405) and code in (None, "not_found", "method_not_allowed")):
         raise RefusedError(status, "transfer_not_supported")
-    raise RefusedError(status, code if isinstance(code, str) else "unknown_error")
+    if not isinstance(code, str):
+        # Homejam always gives a reason, so this is a proxy: the server behind it is down, or it has a limit
+        # for uploads or a login of its own.
+        if status >= 500:
+            raise OSError(f"The proxy of the other server answers with {status}")
+        code = "transfer_proxy"
+    # Here it would sound as if this server was full.
+    raise RefusedError(status, "transfer_receiver_full" if code == "storage_full" else code)
+
+
+@contextmanager
+def _local_errors() -> Iterator[None]:
+    """An `OSError` here is about this server, not about the connection to the other one."""
+    try:
+        yield
+    except (OSError, sqlite3.Error, SQLAlchemyError) as exc:
+        logger.warning("This server cannot read its own library", exc_info=exc)
+        raise LocalError from exc
+
+
+def _received(answer: Any) -> int:
+    received = answer.get("received") if isinstance(answer, dict) else None
+    if not isinstance(received, int) or received < 0:
+        raise RefusedError(502, "transfer_proxy")
+    return received
 
 
 class HttpConnection:
@@ -161,6 +204,7 @@ class HttpConnection:
         *,
         data: Any = None,
         file: Path | None = None,
+        piece: bytes | None = None,
     ) -> Any:
         target = f"{path}?{urlencode(params)}" if params else path
         headers = {"Authorization": f"Bearer {self._token}"}
@@ -172,9 +216,10 @@ class HttpConnection:
                     self._connection.request(method, target, body, headers)
                     status, answer = self._read()
             else:
-                encoded = json.dumps(data).encode() if data is not None else None
+                encoded = json.dumps(data).encode() if data is not None else piece
                 if encoded is not None:
-                    headers["Content-Type"] = "application/json"
+                    is_json = data is not None
+                    headers["Content-Type"] = "application/json" if is_json else "application/octet-stream"
                 self._connection.request(method, target, encoded, headers)
                 status, answer = self._read()
         except http.client.HTTPException as exc:
@@ -274,6 +319,10 @@ class TransferSender:
         self._thread: threading.Thread | None = None
         self._state: OutgoingState | None = None
         self._loaded = False
+        # The snapshot of this transfer is complete, and a lost connection does not need a new one.
+        self._has_snapshot = False
+        # Bytes that arrived since the start, to tell a slow connection from none.
+        self._sent = 0
 
     # --- state --------------------------------------------------------------------------------------------
 
@@ -300,7 +349,8 @@ class TransferSender:
             changes_status = fields.get("status", state.status) != state.status
             for name, value in fields.items():
                 setattr(state, name, value)
-            if state.status in _ENDED:
+            # After other failures the admin can try again with the same code.
+            if state.status == "done" or state.error_code == "invalid_transfer_token":
                 state.token = ""
             if changes_status:
                 self._save()
@@ -329,8 +379,20 @@ class TransferSender:
             self._save()
         self.resume()
 
+    def retry(self) -> None:
+        """After a failure whose reason is gone, for example an update of the other server."""
+        with self._lock:
+            state = self.state
+            if state is None or not state.can_retry:
+                raise AppError(409, "transfer_changed", "The transfer is at another step")
+            state.status = "connecting"
+            state.error_code = None
+            self._save()
+        self.resume()
+
     def resume(self) -> None:
         """After a start of the server, or of a transfer."""
+        self._forget_snapshot()
         state = self.state
         if state is None or state.status in _ENDED or not self._settings.run_background_tasks:
             return
@@ -349,17 +411,22 @@ class TransferSender:
         with self._lock:
             self._state = None
             self._save()
-        self._snapshot.unlink(missing_ok=True)
+        self._forget_snapshot()
 
     # --- work ---------------------------------------------------------------------------------------------
 
     @property
     def _snapshot(self) -> Path:
-        return paths.tmp_dir(self._settings) / "transfer.db"
+        return paths.transfer_library_dir(self._settings) / "outgoing" / "library.db"
+
+    def _forget_snapshot(self) -> None:
+        self._has_snapshot = False
+        paths.remove_transfer_library(self._snapshot.parent)
 
     def _run(self, state: OutgoingState, stop: threading.Event) -> None:
         failures = 0
         while not stop.is_set() and state.status not in _ENDED:
+            sent = self._sent
             try:
                 goes_on = self.step(state, stop)
                 failures = 0
@@ -370,17 +437,23 @@ class TransferSender:
                 if not exc.is_temporary:
                     logger.warning("The other server refused the transfer: %s", exc)
                     self._update(state, status="failed", error_code=exc.code)
+                    self._forget_snapshot()
                     return
-                self._update(state, error_code=exc.code)
+                logger.info("The transfer waits: %s", exc)
+                self._update(state, offline=False, error_code=exc.code)
                 failures += 1
             except OSError as exc:
                 logger.info("The transfer waits for the other server: %s", exc)
-                self._update(state, offline=True)
+                self._update(state, offline=True, error_code=None)
                 failures += 1
             except Exception:
                 logger.exception("The transfer failed")
                 self._update(state, status="failed", error_code="unknown_error")
+                self._forget_snapshot()
                 return
+            if self._sent > sent:
+                # Something arrived, so the connection works. It is only not reliable.
+                failures = min(failures, 1)
             if failures:
                 stop.wait(RETRY_S[min(failures, len(RETRY_S)) - 1])
 
@@ -391,7 +464,7 @@ class TransferSender:
             there = ask_progress(connection)
             if there.status == "waiting":
                 self._update(state, status="preparing")
-                self._send_library(connection, state)
+                self._send_library(connection, state, there.part_bytes, stop)
                 return True
             # After a failure the admin there can try again, so this side stays ready.
             status = "review" if there.status == "failed" else there.status
@@ -408,19 +481,29 @@ class TransferSender:
             if there.status != "copying":
                 return False
             files = connection.request("GET", "/api/transfer/files")
-        self._send_files(state, [str(file["path"]) for file in files], stop)
+        self._send_files(state, [str(file["path"]) for file in files], stop, there.part_bytes)
         return bool(files)
 
-    def _send_library(self, connection: Connection, state: OutgoingState) -> None:
+    def _send_library(
+        self, connection: Connection, state: OutgoingState, part_bytes: int, stop: threading.Event
+    ) -> None:
         file = self._snapshot
-        file.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            make_snapshot(self._engine, self._settings, state.admin_id, file)
-            connection.request("PUT", "/api/transfer/library", {"sha256": _sha256(file)}, file=file)
-        finally:
-            file.unlink(missing_ok=True)
+        with _local_errors():
+            if not self._has_snapshot or not file.is_file():
+                file.parent.mkdir(parents=True, exist_ok=True)
+                make_snapshot(self._engine, self._settings, state.admin_id, file)
+                self._has_snapshot = True
+            sha256 = _sha256(file)
+        if part_bytes and file.stat().st_size > part_bytes:
+            self._send_parts(connection, file, {"sha256": sha256}, part_bytes, stop)
+        else:
+            connection.request("PUT", "/api/transfer/library", {"sha256": sha256}, file=file)
+        # Kept after an error: what arrived of it is worth something only with the same file.
+        self._forget_snapshot()
 
-    def _send_files(self, state: OutgoingState, files: list[str], stop: threading.Event) -> None:
+    def _send_files(
+        self, state: OutgoingState, files: list[str], stop: threading.Event, part_bytes: int = 0
+    ) -> None:
         queue = iter(files)
         lock = threading.Lock()
         missing: list[str] = []
@@ -434,7 +517,7 @@ class TransferSender:
                     if path is None:
                         return
                     try:
-                        size = self._send_file(connection, path, stop)
+                        size = self._send_file(connection, path, stop, part_bytes)
                     except BaseException:
                         failed.set()
                         raise
@@ -442,6 +525,7 @@ class TransferSender:
                         if size is None:
                             missing.append(path)
                         else:
+                            self._sent += size
                             self._update(
                                 state,
                                 done_files=state.done_files + 1,
@@ -457,27 +541,79 @@ class TransferSender:
         for worker in workers:
             worker.result()
 
-    def _send_file(self, connection: Connection, path: str, stop: threading.Event) -> int | None:
-        """The size, or None when the file is no longer here."""
+    def _send_file(
+        self, connection: Connection, path: str, stop: threading.Event, part_bytes: int = 0
+    ) -> int | None:
+        """The size, or None when the file is no longer here, or cannot be read."""
         try:
             # Only media: the same folder has the database and cookies.
-            with self._sessions() as db:
+            with _local_errors(), self._sessions() as db:
                 file = originals.file_of(db, self._settings, path)
         except ValueError as exc:
             raise RefusedError(400, "transfer_invalid") from exc
         try:
             size = file.stat().st_size
             params = {"path": path, "sha256": _sha256(file)}
-        except FileNotFoundError:
+        except OSError as exc:
+            self._check_disk()
+            if not isinstance(exc, FileNotFoundError):
+                # One damaged file does not keep the others from arriving.
+                logger.warning("A file cannot be read and stays behind: %s", path, exc_info=exc)
             return None
-        for attempt in range(_BUSY_RETRIES + 1):
-            try:
-                connection.request("PUT", "/api/transfer/files", params, file=file)
-                break
-            except FileNotFoundError:
-                return None
-            except RefusedError as exc:
-                # A proxy limits requests per second, and thousands of small covers can be faster.
-                if exc.status != 429 or attempt == _BUSY_RETRIES or stop.wait(BUSY_WAIT_S):
-                    raise
+        try:
+            if part_bytes and size > part_bytes:
+                self._send_parts(connection, file, params, part_bytes, stop)
+            else:
+                put = partial(connection.request, "PUT", "/api/transfer/files", params, file=file)
+                self._patiently(put, stop)
+        except FileNotFoundError:
+            self._check_disk()
+            return None
         return size
+
+    def _check_disk(self) -> None:
+        """Without the disk every file looks deleted, and the whole library would stay behind."""
+        with _local_errors():
+            if not self._settings.audio_dir.is_dir():
+                raise FileNotFoundError(self._settings.audio_dir)
+
+    def _send_parts(
+        self,
+        connection: Connection,
+        file: Path,
+        params: dict[str, str],
+        part_bytes: int,
+        stop: threading.Event,
+    ) -> None:
+        """Goes on where the last try ended."""
+        part_bytes = min(max(part_bytes, _MIN_PART), _MAX_PART)
+        size = file.stat().st_size
+        params = {**params, "size": str(size)}
+        path = "/api/transfer/parts"
+        received = _received(connection.request("GET", path, params))
+        steps_back = 0
+        with file.open("rb") as source:
+            while received < size:
+                if stop.is_set():
+                    raise RefusedError(408, "upload_incomplete")
+                source.seek(received)
+                piece = source.read(part_bytes)
+                target = {**params, "offset": str(received)}
+                put = partial(connection.request, "PUT", path, target, piece=piece)
+                before, received = received, _received(self._patiently(put, stop))
+                if received > before:
+                    self._sent += received - before
+                    continue
+                steps_back += 1
+                if steps_back > _MAX_STEPS_BACK:
+                    raise RefusedError(408, "upload_incomplete")
+
+    def _patiently(self, request: Callable[[], Any], stop: threading.Event) -> Any:
+        """A proxy limits requests per second, and thousands of small covers can be faster."""
+        for _ in range(_BUSY_RETRIES):
+            try:
+                return request()
+            except RefusedError as exc:
+                if exc.status != 429 or stop.wait(BUSY_WAIT_S):
+                    raise
+        return request()

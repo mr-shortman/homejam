@@ -1959,7 +1959,7 @@ backup_now() {
   # The live database stays out: a copy of it while it is written to can be damaged. The snapshot is complete.
   mounts=(-v "$(absolute "$(data_folder)"):/homejam/data:ro" -v "$PWD/.env:/homejam/.env:ro")
   names=(.env data)
-  skip=(--exclude=data/tmp --exclude=data/transfer --exclude=data/restore --exclude=data/restic-cache '--exclude=data/before-*' '--exclude=data/homejam.db*' '--exclude=data/backups/homejam-*.db')
+  skip=(--exclude=data/tmp --exclude=data/transfer --exclude=data/transfer-library --exclude=data/restore --exclude=data/restic-cache '--exclude=data/before-*' '--exclude=data/homejam.db*' '--exclude=data/backups/homejam-*.db')
   if is_split; then
     mounts=("${mounts[@]}" -v "$(absolute "$(media_folder)"):/homejam/media:ro")
     for part in $MEDIA_PARTS; do
