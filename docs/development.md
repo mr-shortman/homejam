@@ -37,7 +37,7 @@ scripts/check.sh backend    # or only one part: backend, frontend, bridge, analy
 | `ios/` | Native iOS app (SwiftUI), built on GitHub, installed by cable ([docs/ios-app.md](ios-app.md)) |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
 | `analyzer/` | Program for a stronger computer that listens to the songs, for the search by sound (own Python package and image) |
-| `node/` | Program for another place that keeps encrypted backups (own Python package and image). The backend tests start it, with `restic` when it is installed |
+| `node/` | Program for another place that keeps encrypted backups and loads music (own Python package and image). The backend tests start it, with `restic` when it is installed |
 | `android/` | Native Android app (Compose, Media3) ([android/README.md](../android/README.md)) |
 | `setup.sh` | Sets up and manages the server, bridge, analyzer, nodes and apps; tests: `scripts/test-setup.sh` |
 | `docs/` | Guides, architecture with its decisions, design system |
@@ -54,7 +54,7 @@ The images on `ghcr.io/mr-shortman` (`homejam`, `homejam-bridge`, `homejam-analy
 
 - **A push to `main`** checks and builds all of them, for PCs and ARM (the analyzer only for PCs), as `latest` and with a tag of the
   date and commit, which stays.
-- **Every day** it looks for a newer yt-dlp that is at least two days old. When there is one, the server is tested and built from
+- **Every day** it looks for a newer yt-dlp that is at least two days old. When there is one, the server and the node are tested and built from
   `main` with it. The lockfile in the repository does not change. GitHub stops such timers after 60 days without a commit; a click on
   "Enable workflow" starts them again.
 - **By hand** (Actions → Images → Run workflow) another branch gets images with its name as tag, for `HOMEJAM_VERSION`.
@@ -69,7 +69,7 @@ docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile -t <
 ```
 
 To put a newer yt-dlp into the lockfile, adjust `exclude-newer` in `backend/pyproject.toml` if needed, run
-`uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs` in `backend/`, review the changes and run `scripts/check.sh backend`.
+`uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs` in `backend/`, review the changes and run `scripts/check.sh backend`. The same in `node/`.
 
 ## Releases of the apps
 

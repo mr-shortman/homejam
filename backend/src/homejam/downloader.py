@@ -43,6 +43,8 @@ TRANSIENT_CODES = frozenset({"network_error", "unknown_error"})
 # YouTube wants nothing more from this server for a while, whatever the video.
 BLOCK_CODES = frozenset({"bot_detected", "youtube_rate_limited"})
 
+# Where a node puts the loudness into the information about a song.
+LOUDNESS_KEY = "homejam_loudness"
 _IMAGE_EXTENSIONS = ("jpg", "jpeg", "webp", "png")
 _AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
 MAX_DOWNLOAD_BYTES = 1024**3
@@ -154,6 +156,8 @@ class DownloadResult:
     audio_path: Path
     thumbnail_path: Path | None
     info: VideoInfo
+    # In LUFS, when somebody has measured it already.
+    loudness: float | None = None
 
 
 ProgressCallback = Callable[[float], None]
@@ -217,7 +221,7 @@ def _entry_thumbnail(entry: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _is_playable(track: Mapping[str, Any]) -> bool:
+def is_playable(track: Mapping[str, Any]) -> bool:
     """Whether a track of the SoundCloud API has more than encrypted audio and previews."""
     media = track.get("media")
     streams = media.get("transcodings") if isinstance(media, dict) else None
@@ -236,7 +240,7 @@ class _SoundcloudSearch(SoundcloudSearchIE):
     result, which takes many seconds."""
 
     def _extract_info_dict(self, info: dict[str, Any], *args: Any, **kwargs: Any) -> dict[str, Any]:
-        return {**super()._extract_info_dict(info, *args, **kwargs), "playable": _is_playable(info)}
+        return {**super()._extract_info_dict(info, *args, **kwargs), "playable": is_playable(info)}
 
     def _extract_thumbnails(self, info: dict[str, Any]) -> list[dict[str, Any]]:
         url = info.get("artwork_url") or (info.get("user") or {}).get("avatar_url")
@@ -369,6 +373,11 @@ class DownloadPacer:
         if start > now:
             self._sleep(start - now)
 
+    def delay(self) -> float:
+        """How long a start would have to wait now."""
+        with self._lock:
+            return max(0.0, self._next_turn - self._ahead_s - self._clock())
+
     def charge(self, cost: float) -> None:
         """What a start needed on top: the next ones wait longer."""
         with self._lock:
@@ -409,10 +418,12 @@ class FastClientHealth:
 class YtDlpDownloader:
     """The production `Downloader`: yt-dlp as a library, never as a subprocess."""
 
-    def __init__(self, settings: Settings, music: YtMusicClient | None = None) -> None:
+    def __init__(
+        self, settings: Settings, music: YtMusicClient | None = None, pacer: DownloadPacer | None = None
+    ) -> None:
         self._settings = settings
         self._music = music if music is not None else WebYtMusicClient()
-        self._pacer = DownloadPacer(settings.download_pause_s, burst=DOWNLOAD_BURST)
+        self._pacer = pacer or DownloadPacer(settings.download_pause_s, burst=DOWNLOAD_BURST)
         self._search_pacer = DownloadPacer(settings.search_pause_s)
         self._fast_client = FastClientHealth()
 
@@ -502,9 +513,10 @@ class YtDlpDownloader:
             entries=entries,
         )
 
-    def search(self, query: str, limit: int = 8) -> list[VideoInfo]:
-        """Songs on YouTube Music only, never regular YouTube videos."""
-        self._search_pacer.wait()
+    def search(self, query: str, limit: int = 8, *, cost: float = 1.0) -> list[VideoInfo]:
+        """Songs on YouTube Music only, never regular YouTube videos. With a lower `cost` the pause until the
+        next search is shorter."""
+        self._search_pacer.wait(cost)
         try:
             songs = self._music.search_songs(query)
         except YtMusicError as exc:
@@ -571,6 +583,7 @@ class YtDlpDownloader:
             audio_path=audio,
             thumbnail_path=_find_thumbnail(video_id, work_dir),
             info=_video_info(video_id, info),
+            loudness=info.get(LOUDNESS_KEY),
         )
 
     def _use_fast_client(self) -> bool:

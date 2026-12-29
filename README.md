@@ -73,8 +73,8 @@ Each of these can run on the computer of the server or on another one. There, lo
   [More](docs/sound-search.md)
 - **Your music collection:** `./setup.sh server` → "More settings". Homejam plays the files where they are, or imports what arrives in a folder.
   [More](docs/server.md#music-folders)
-- **Backups in other places:** `./setup.sh node` on a computer at your parents' or with friends. It keeps an encrypted copy, which you watch and pause
-  in the admin area. [More](docs/nodes.md)
+- **Backups in other places, and faster loading:** `./setup.sh node` on a computer at your parents' or with friends. It keeps an encrypted copy, and
+  loads songs over its own internet line, so that many people do not wait for each other. [More](docs/nodes.md)
 - **CDs:** with the desktop app for Linux. [More](docs/server.md#audio-cds)
 
 ## Every day

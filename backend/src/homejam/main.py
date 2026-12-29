@@ -7,6 +7,7 @@ import importlib
 import pkgutil
 import shutil
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -50,6 +51,7 @@ from homejam.scheduler import Scheduler
 from homejam.setup_code import SetupCode
 from homejam.smart_shuffle import SmartShuffle
 from homejam.sound import SoundHub
+from homejam.sources import SharedDownloader, Sources
 from homejam.spotify import WebPlayerSpotifyClient, urllib_fetch
 from homejam.spotify_matcher import SpotifyMatcher
 from homejam.text_encoder import TextEncoder
@@ -226,11 +228,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sound = SoundHub(settings)
     app.state.smart_shuffle = SmartShuffle(app.state.sessionmaker, app.state.player, app.state.sound)
     app.state.text_encoder = TextEncoder(settings)
-    app.state.ytmusic = WebYtMusicClient()
+    app.state.sources = Sources(settings, app.state.nodes)
+    app.state.ytmusic = WebYtMusicClient(more_routes=app.state.sources.catalog_routes)
     app.state.fetch_picture = urllib_fetch
     app.state.release_lookup = ReleaseLookup(app.state.sessionmaker, app.state.events)
-    app.state.downloader = YtDlpDownloader(settings, app.state.ytmusic)
-    app.state.spotify_client = WebPlayerSpotifyClient(settings)
+    app.state.downloader = SharedDownloader(
+        app.state.sources, YtDlpDownloader(settings, app.state.ytmusic), time.monotonic
+    )
+    app.state.spotify_client = WebPlayerSpotifyClient(settings, fetch=app.state.sources.fetch_spotify)
     app.state.preview_cache = PreviewCache()
     app.state.restart = RestartController()
     app.state.folder_sizes = FolderSizes(settings)
@@ -241,6 +246,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lambda: app.state.downloader,
         app.state.events,
         restart=app.state.restart,
+        more_downloads=app.state.sources.extra_slots,
     )
     app.state.matcher = SpotifyMatcher(
         app.state.sessionmaker,

@@ -25,6 +25,13 @@ def test_everything() -> None:
 
 
 @pytest.mark.parametrize(
+    "value,loads", [("", False), ("true", True), ("Yes", True), ("0", False), ("false", False)]
+)
+def test_music_is_only_loaded_when_somebody_wants_it(value: str, loads: bool) -> None:
+    assert load_config({**REQUIRED, "LOAD_MUSIC": value}).load_music is loads
+
+
+@pytest.mark.parametrize(
     "wrong",
     [
         {"SERVER_URL": ""},
@@ -34,6 +41,7 @@ def test_everything() -> None:
         {"BACKUP_MAX_GB": "0"},
         {"BACKUP_MAX_GB": "1.5"},
         {"KEEP_DELETED_DAYS": "-1"},
+        {"LOAD_MUSIC": "maybe"},
     ],
 )
 def test_mistakes(wrong: dict[str, str]) -> None:

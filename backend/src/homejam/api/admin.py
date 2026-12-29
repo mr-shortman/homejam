@@ -248,6 +248,7 @@ async def upload_cookies(
     _write_atomic(settings.cookies_path, data)
     set_server_state(db, "cookies_uploaded_at", utcnow().isoformat())
     db.commit()
+    request.app.state.sources.release()
     worker: Worker = request.app.state.worker
     await asyncio.to_thread(worker.release_brake)
 

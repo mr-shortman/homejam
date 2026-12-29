@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up and manages Homejam: the server, the bridge for speakers, the analyzer for the search by sound, nodes for backups, and the apps.
+# Sets up and manages Homejam: the server, the bridge for speakers, the analyzer for the search by sound, nodes for backups and loading music, and the apps.
 #
 #   ./setup.sh                  menu
 #   ./setup.sh help             all commands
@@ -25,7 +25,7 @@ KEYS="ACCESS PUBLIC_URL SESSION_SECRET COMPOSE_FILE PROXY_NETWORK TRUSTED_PROXIE
 HOMEJAM_DATA HOMEJAM_MEDIA HOMEJAM_PORT HOMEJAM_VERSION HOMEJAM_ANDROID MAX_PARALLEL_DOWNLOADS MAX_PARALLEL_UPLOADS MIN_FREE_SPACE_MB SOUND_SEARCH
 MUSIC_FOLDER MUSIC_FOLDER_2 MUSIC_FOLDER_3 MUSIC_FOLDER_4 MUSIC_FOLDER_5 LIBRARY_FOLDER
 IMPORT_FOLDER IMPORT_USER IMPORT_USER_ID IMPORT_PRIVATE ADMIN_USER ADMIN_PASSWORD
-NODE_NAME NODE_TOKEN NODE_FOLDER NODE_SERVER_URL BACKUP_MAX_GB BACKUP_KEY RESTORE_NODE
+NODE_NAME NODE_TOKEN NODE_FOLDER NODE_SERVER_URL BACKUP_MAX_GB BACKUP_KEY RESTORE_NODE LOAD_MUSIC
 SERVER_URL ANALYZER_SERVER_URL BRIDGE_NAME BRIDGE_TOKEN LOCAL_OUTPUT LOCAL_NAME SNAPSERVER SNAPSERVER_BUFFER SNAPSERVER_FIFO SNAPSERVER_FIFO_HOST LAN_IP HTTP_PORT
 ANALYZER_NAME ANALYZER_TOKEN DEVICE THREADS DESCRIPTIONS BACKUP_FOLDER RESTIC_REPOSITORY $UNASKED"
 
@@ -1620,7 +1620,7 @@ cmd_node() {
   local folder data
   need_docker
   adopt_running
-  title "Node for backups" "Node für Backups"
+  title "Node for backups and music" "Node für Backups und Musik"
   if has_server; then warn "The server runs on this computer. A backup next to it does not help against fire, thieves or a broken computer." "Auf diesem Rechner läuft der Server. Ein Backup daneben hilft nicht gegen Feuer, Einbruch oder einen kaputten Rechner."; fi
   ask_server_url
   get_token NODE_TOKEN /api/nodes "$(computer_name)" bd
@@ -1643,6 +1643,13 @@ cmd_node() {
   make_folder "$folder"
   env_set NODE_FOLDER "$folder"
   ask_env BACKUP_MAX_GB "Use at most this many GB (empty: as much as is free)" "Höchstens so viele GB benutzen (leer: so viel, wie frei ist)" ""
+  if given LOAD_MUSIC; then
+    env_set LOAD_MUSIC "$PRE_LOAD_MUSIC"
+  elif confirm "Also load music for the server over the internet line of this computer? Then YouTube does not count everything on one line." "Auch Musik für den Server über die Internetleitung dieses Rechners laden? Dann zählt YouTube nicht alles auf einer Leitung." "$([[ $(env_get LOAD_MUSIC) == false ]] && printf no || printf yes)"; then
+    env_set LOAD_MUSIC true
+  else
+    env_set LOAD_MUSIC false
+  fi
   add_part compose.node.yaml
   get_images missing
   # Only the folder itself: what is in it was written by the node.
@@ -2091,7 +2098,7 @@ Aufruf: ./setup.sh [Befehl] [--yes] [--build] [--lang en|de]
   server                Server einrichten oder ändern: Adresse, HTTPS, Ordner, Import, Grenzen
   bridge                Lautsprecher zu Hause: Chromecast, Sonos, DLNA, Snapcast, Soundkarte
   analyzer              Suche nach Klang
-  node                  verschlüsselte Backups eines Servers aufbewahren, am besten in einem anderen Haus
+  node                  verschlüsselte Backups eines Servers aufbewahren und Musik für ihn laden, am besten in einem anderen Haus
   apps [computer|android|iphone|invite]
   invite                Einladungslink für ein weiteres Konto
   link                  Link für das erste Konto
@@ -2120,7 +2127,7 @@ Usage: ./setup.sh [command] [--yes] [--build] [--lang en|de]
   server                set up or change the server: address, HTTPS, folder, import, limits
   bridge                speakers at home: Chromecast, Sonos, DLNA, Snapcast, sound card
   analyzer              search by sound
-  node                  keep encrypted backups of a server, best in another house
+  node                  keep encrypted backups of a server and load music for it, best in another house
   apps [computer|android|iphone|invite]
   invite                invite link for another account
   link                  link for the first account

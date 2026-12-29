@@ -3,8 +3,8 @@ import { useState, type ReactNode } from "react";
 import { ChevronDown, KeyRound, Pause, Pencil, Play, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../../i18n";
 import { errorMessage } from "../../i18n/errors";
-import { formatBytes, formatDuration, formatRelative } from "../../lib/format";
-import type { BackupNode, CurrentBackup } from "../../lib/types";
+import { formatBytes, formatDateTime, formatDuration, formatRelative } from "../../lib/format";
+import type { BackupNode, CurrentBackup, MusicLoad } from "../../lib/types";
 import { Button, IconButton } from "../../ui/Button";
 import { backupMessages, errorKey, problemMessages } from "./messages";
 import { NodeDetails } from "./NodeDetails";
@@ -17,6 +17,13 @@ const messages = defineMessages({
     neverSeen: "Never connected",
     free: "{free} of {total} free",
     noStorage: "No folder for backups",
+    loads: "Loads music · {count} songs in 24 hours",
+    loadsOne: "Loads music · 1 song in 24 hours",
+    loadsNow: "loading {count} now",
+    loadsBlocked: "YouTube blocks its line until {when}. The others go on loading.",
+    loadsResting: "Loads no music for some minutes, because it did not answer. The others go on loading.",
+    loadsOff: "Loads no music",
+    loadsRefused: "Loads no music: LOAD_MUSIC is not true on the node.",
     edit: "Change {name}",
     renew: "New token for {name}",
     remove: "Remove {name}",
@@ -46,6 +53,13 @@ const messages = defineMessages({
     neverSeen: "Noch nie verbunden",
     free: "{free} von {total} frei",
     noStorage: "Kein Ordner für Backups",
+    loads: "Lädt Musik · {count} Songs in 24 Stunden",
+    loadsOne: "Lädt Musik · 1 Song in 24 Stunden",
+    loadsNow: "gerade {count}",
+    loadsBlocked: "YouTube sperrt ihre Leitung bis {when}. Die anderen laden weiter.",
+    loadsResting: "Lädt ein paar Minuten keine Musik, weil sie nicht geantwortet hat. Die anderen laden weiter.",
+    loadsOff: "Lädt keine Musik",
+    loadsRefused: "Lädt keine Musik: Auf der Node steht LOAD_MUSIC nicht auf true.",
     edit: "{name} ändern",
     renew: "Neuer Token für {name}",
     remove: "{name} entfernen",
@@ -129,6 +143,7 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
           <Trash2 size={16} aria-hidden="true" />
         </IconButton>
       </div>
+      {node.online && <Load load={node.load} />}
 
       {node.problems.length > 0 && (
         <ul className="space-y-1 text-sm text-danger">
@@ -222,6 +237,27 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
       {open && <NodeDetails node={node} />}
     </li>
   );
+}
+
+function Load({ load }: { load: MusicLoad }) {
+  const t = useT(messages);
+  const locale = useLocale((state) => state.locale);
+  // Its problem says it already.
+  if (load.state === "failing") return null;
+  const count = load.songs_today.toLocaleString(locale);
+  const texts: Record<Exclude<MusicLoad["state"], "failing">, string> = {
+    ready: [
+      load.songs_today === 1 ? t("loadsOne") : t("loads", { count }),
+      load.songs_now > 0 && t("loadsNow", { count: load.songs_now }),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    blocked: t("loadsBlocked", { when: load.until !== null ? formatDateTime(load.until, locale) : "" }),
+    resting: t("loadsResting"),
+    off: t("loadsOff"),
+    refused: t("loadsRefused"),
+  };
+  return <p className="text-xs text-text-muted tabular-nums">{texts[load.state]}</p>;
 }
 
 function Progress({ current }: { current: CurrentBackup }) {

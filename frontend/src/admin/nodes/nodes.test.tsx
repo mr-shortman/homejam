@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../../i18n";
-import type { BackupNode, BackupNodes, BackupRun, CurrentBackup } from "../../lib/types";
+import type { BackupNode, BackupNodes, BackupRun, CurrentBackup, MusicLoad } from "../../lib/types";
 import { SettingsLayout } from "../../settings/SettingsLayout";
 import { mockFetch, renderWithProviders } from "../../test/render";
 import { backupMessages, errorKey, problemMessages } from "./messages";
@@ -32,6 +32,8 @@ function node(overrides: Partial<BackupNode> = {}): BackupNode {
     last_backup_at: ago(5),
     last_check_at: null,
     last_check_ok: null,
+    loads_music: true,
+    load: { state: "ready", until: null, songs_today: 0, songs_now: 0 },
     ...overrides,
   };
 }
@@ -80,6 +82,7 @@ function state(nodes: BackupNode[], overrides: Partial<BackupNodes> = {}): Backu
     copies: 0,
     away: 0,
     places: 0,
+    load: { state: "ready", until: null, songs_today: 0, songs_now: 0 },
     ...overrides,
   };
 }
@@ -260,7 +263,60 @@ describe("NodesSection", () => {
     expect(((await screen.findByLabelText("Token")) as HTMLInputElement).value).toBe("bd_secret");
     const file = screen.getByLabelText("compose.node.yaml") as HTMLTextAreaElement;
     expect(file.value).toBe(nodeComposeFile(window.location.origin, "bd_secret"));
-    expect(bodies).toEqual([{ name: "Backup", place: "Parents" }]);
+    expect(bodies).toEqual([{ name: "Backup", place: "Parents", loads_music: true }]);
+  });
+
+  it.each<[Partial<MusicLoad>, string]>([
+    [{ songs_today: 1234, songs_now: 2 }, "Loads music · 1,234 songs in 24 hours · loading 2 now"],
+    [{ songs_today: 1 }, "Loads music · 1 song in 24 hours"],
+    [{ state: "blocked", until: ago(-1) }, "YouTube blocks its line until"],
+    [{ state: "resting" }, "Loads no music for some minutes"],
+    [{ state: "off" }, "Loads no music"],
+    [{ state: "refused" }, "LOAD_MUSIC is not true on the node"],
+  ])("says how a node loads music: %o", async (values, text) => {
+    const load = { ...node().load, ...values };
+    mockFetch({ ...admin, "GET /api/nodes": () => state([node({ load })]) });
+    renderWithProviders(<NodesSection />);
+    expect(await screen.findByText(text, { exact: false })).toBeTruthy();
+  });
+
+  it("says who loaded the songs, and that the nodes go on when the server is blocked", async () => {
+    const load = { ...node().load, songs_today: 30 };
+    const nodes = [node({ place: "Mum", load }), node({ id: 2, place: "Anna", load: { ...load, songs_today: 12 } })];
+    let own: MusicLoad = { ...load, songs_today: 100 };
+    let list = nodes;
+    mockFetch({ ...admin, "GET /api/nodes": () => state(list, { load: own }) });
+    const { unmount } = renderWithProviders(<NodesSection />);
+    expect(await screen.findByText("Songs in the last 24 hours: 100 by the server, 42 by nodes.")).toBeTruthy();
+    expect(screen.queryByText("YouTube blocks the line of the server", { exact: false })).toBeNull();
+    unmount();
+    own = { ...own, state: "blocked", until: ago(-1) };
+    const second = renderWithProviders(<NodesSection />);
+    expect(await screen.findByText("The nodes go on loading.", { exact: false })).toBeTruthy();
+    second.unmount();
+    // Next to the server it is the same line.
+    list = [node({ load })];
+    renderWithProviders(<NodesSection />);
+    expect(await screen.findByText("YouTube blocks the line of the server", { exact: false })).toBeTruthy();
+    expect(screen.queryByText("The nodes go on loading.", { exact: false })).toBeNull();
+  });
+
+  it("keeps a node from loading music", async () => {
+    const bodies: unknown[] = [];
+    mockFetch({
+      ...admin,
+      "GET /api/nodes": () => state([node()]),
+      "PATCH /api/nodes/1": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return state([node({ loads_music: false })]);
+      },
+    });
+    renderWithProviders(<NodesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change Attic" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Loads music for the server" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bodies).toEqual([{ name: "Attic", place: "", loads_music: false, limit_mbit: null }]));
   });
 
   it("changes the limit and takes it back", async () => {
@@ -278,7 +334,7 @@ describe("NodesSection", () => {
     const dialog = within(await screen.findByRole("dialog"));
     fireEvent.change(dialog.getByLabelText("Highest upload speed (Mbit/s)"), { target: { value: "" } });
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(bodies).toEqual([{ name: "Attic", place: "", limit_mbit: null }]));
+    await waitFor(() => expect(bodies).toEqual([{ name: "Attic", place: "", loads_music: true, limit_mbit: null }]));
   });
 
   it("asks before it removes a node or its token", async () => {

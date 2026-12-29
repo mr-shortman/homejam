@@ -439,7 +439,8 @@ class Analyzer(Base):
 
 
 class Node(Base):
-    """A small program somewhere else that keeps encrypted backups (`nodes.py`, `node_backup.py`)."""
+    """A small program somewhere else that keeps encrypted backups (`nodes.py`, `node_backup.py`) and loads
+    music (`sources.py`)."""
 
     __tablename__ = "nodes"
 
@@ -460,6 +461,8 @@ class Node(Base):
     skip_until: Mapped[datetime | None] = mapped_column(DateTime)
     # So that a backup leaves room for the music; null = as fast as it goes.
     limit_mbit: Mapped[int | None] = mapped_column(Integer)
+    # Whether songs and searches go over its line. Whoever runs the node has to want it as well.
+    loads_music: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
     # A run ended early: what it uploaded has to be put into the index first.
     unclean: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     last_prune_at: Mapped[datetime | None] = mapped_column(DateTime)

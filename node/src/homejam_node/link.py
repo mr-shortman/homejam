@@ -2,6 +2,7 @@
 and brings the answers with requests of its own."""
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -14,6 +15,7 @@ import httpx
 
 from homejam_node import __version__
 from homejam_node.config import Config
+from homejam_node.loading import OPS, Loader, ytdlp_version
 from homejam_node.store import Store, StoreError
 
 logger = logging.getLogger(__name__)
@@ -24,8 +26,9 @@ REFUSED_RETRY_S = 60
 # The server sends a ping every 15 s.
 SILENCE_S = 40
 PARALLEL = 8
-# restic never has more than a handful at once. A server that sends more, or lines without end, is not ours.
-MAX_WAITING = 64
+# restic never has more than a handful at once, and music is asked for by the threads of the server. A server
+# that sends more, or lines without end, is not ours.
+MAX_WAITING = 200
 MAX_LINE_BYTES = 64 * 1024
 
 REPORT_S = 60
@@ -44,12 +47,17 @@ class Nonsense(Exception):
 
 
 class Link:
-    """`transport` replaces the network in tests."""
+    """`loader` is only there when the node loads music. `transport` replaces the network in tests."""
 
     def __init__(
-        self, config: Config, store: Store | None, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        config: Config,
+        store: Store | None,
+        transport: httpx.AsyncBaseTransport | None = None,
+        loader: Loader | None = None,
     ) -> None:
         self._store = store
+        self._loader = loader
         self._slots = asyncio.Semaphore(PARALLEL)
         self._tasks: set[asyncio.Task[None]] = set()
         self._measured: dict[str, float] = {}
@@ -59,7 +67,7 @@ class Link:
             headers={"Authorization": f"Bearer {config.token}"},
             # Writing waits for the disk of the server, reading for restic.
             timeout=httpx.Timeout(120, connect=15),
-            limits=httpx.Limits(max_connections=PARALLEL + 4),
+            limits=httpx.Limits(max_connections=2 * PARALLEL + 8),
             transport=transport,
         )
 
@@ -86,6 +94,8 @@ class Link:
                 attempt += 1
         finally:
             await self._http.aclose()
+            if self._loader is not None:
+                await self._loader.close()
 
     async def _listen(self) -> None:
         reporting: asyncio.Task[None] | None = None
@@ -116,9 +126,15 @@ class Link:
     # --- requests of the server -----------------------------------------------------------------------------
 
     async def _serve(self, request: dict[str, Any]) -> None:
-        async with self._slots:
+        loader = self._loader if request["op"] in OPS else None
+        # A backup and the music never wait for each other: the loader has slots of its own.
+        async with self._slots if loader is None else contextlib.nullcontext():
             try:
-                await self._answer(request)
+                if loader is None:
+                    await self._answer(request)
+                else:
+                    async with contextlib.aclosing(loader.answer(request)) as parts:
+                        await self._send(request["id"], 200, body=parts)
             except httpx.HTTPError as error:
                 logger.warning("The answer did not arrive: %s", error or type(error).__name__)
             except Exception:
@@ -127,6 +143,10 @@ class Link:
 
     async def _answer(self, request: dict[str, Any]) -> None:
         exchange, op = request["id"], request["op"]
+        if op in OPS:
+            # Whoever runs this node does not want it.
+            await self._send(exchange, 403)
+            return
         store = self._store
         if store is None:
             await self._send(exchange, 503)
@@ -196,6 +216,8 @@ class Link:
 
     async def _state(self) -> dict[str, Any]:
         state: dict[str, Any] = {"version": __version__}
+        if self._loader is not None:
+            state["ytdlp"] = ytdlp_version()
         if self._store is not None:
             state["storage_problem"] = await asyncio.to_thread(self._store.problem)
             if state["storage_problem"] is None:

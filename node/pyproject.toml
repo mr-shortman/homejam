@@ -1,10 +1,14 @@
 [project]
 name = "homejam-node"
 version = "0.1.0"
-description = "Keeps encrypted backups of a Homejam server somewhere else"
+description = "Keeps encrypted backups of a Homejam server somewhere else, and loads music for it"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
-dependencies = ["httpx>=0.28"]
+dependencies = [
+    "httpx>=0.28",
+    # The same as in the backend, so that `images.yml` can renew both.
+    "yt-dlp[default]>=2026.11.23",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -31,6 +35,10 @@ files = ["src", "tests"]
 check_untyped_defs = true
 disallow_untyped_defs = true
 warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["yt_dlp", "yt_dlp.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

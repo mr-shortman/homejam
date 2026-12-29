@@ -1,4 +1,4 @@
-"""nodes that keep backups, how fast they are, and the runs of the backups
+"""nodes that keep backups and load music, how fast they are, and the runs of the backups
 
 Revision ID: 0033
 Revises: 0032
@@ -30,6 +30,7 @@ def upgrade() -> None:
         sa.Column("wanted", sa.Boolean(), server_default=sa.text("0"), nullable=False),
         sa.Column("skip_until", sa.DateTime(), nullable=True),
         sa.Column("limit_mbit", sa.Integer(), nullable=True),
+        sa.Column("loads_music", sa.Boolean(), server_default=sa.text("1"), nullable=False),
         sa.Column("unclean", sa.Boolean(), server_default=sa.text("0"), nullable=False),
         sa.Column("last_prune_at", sa.DateTime(), nullable=True),
         sa.Column("last_check_at", sa.DateTime(), nullable=True),

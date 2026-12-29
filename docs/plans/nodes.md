@@ -1,12 +1,13 @@
 # Plan: nodes
 
-Decided on 2026-12-28. Steps 1 and 2 are built (`docs/nodes.md`, section 11 of `docs/architecture.md`). This file goes when step 3 is done.
+Decided on 2026-12-28. Steps 1, 2 and "Loading music" are built (`docs/nodes.md`, section 11 of `docs/architecture.md`). This file goes when step 4 is done.
 
 1. ~~Node, connection and monitoring.~~
 2. ~~Encrypted backups to nodes, with pause, progress and restore.~~
-3. **Music from nodes:** a node offers folders like the music folders of the server.
+3. ~~Loading music: nodes share the work of YouTube, YouTube Music, Spotify and SoundCloud.~~
+4. **Folders of nodes:** a node offers folders like the music folders of the server.
 
-## Step 3: music from nodes
+## Step 4: folders of nodes
 
 - The node reads its folders itself (`MUSIC_FOLDER…`, read-only) and sends the list, the tags, the cover and an AAC file of every song. So a
   scan does not move every FLAC file through the line.

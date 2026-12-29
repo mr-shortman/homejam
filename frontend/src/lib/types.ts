@@ -704,8 +704,20 @@ export type NodeProblem =
   | "paused_long"
   | "backup_old"
   | "files_missing"
+  | "loads_nothing"
   | "slow_connection"
   | "slow_disk";
+
+/** How a node, or the server itself, takes part in loading music. */
+export interface MusicLoad {
+  /** `off`: by an admin. `refused`: whoever runs the node does not want it. */
+  state: "off" | "refused" | "ready" | "blocked" | "resting" | "failing";
+  /** The end of a block by YouTube. */
+  until: string | null;
+  /** In the last 24 hours. */
+  songs_today: number;
+  songs_now: number;
+}
 
 export type BackupPhase = "snapshot" | "connect" | "repair" | "upload" | "expire" | "prune" | "check";
 
@@ -774,6 +786,8 @@ export interface BackupNode {
   last_backup_at: string | null;
   last_check_at: string | null;
   last_check_ok: boolean | null;
+  loads_music: boolean;
+  load: MusicLoad;
 }
 
 export interface BackupNodes {
@@ -788,6 +802,8 @@ export interface BackupNodes {
   /** How many of the copies are away from the server, and in how many places. */
   away: number;
   places: number;
+  /** What the server loads itself. */
+  load: MusicLoad;
 }
 
 /** Taking over the library of another server (`transfer.py`). */

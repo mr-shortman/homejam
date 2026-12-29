@@ -267,6 +267,7 @@ has SERVER_URL=https://music.example.com
 has NODE_TOKEN=bd_new
 has "NODE_FOLDER=$work/disk"
 has BACKUP_MAX_GB=200
+has LOAD_MUSIC=true
 grep -q "POST .*/api/auth/logout" "$work/requests" || fail "the login of the script stays"
 if [[ -n $real ]] && "$real" compose version >/dev/null 2>&1; then
   "$real" compose config >"$work/output"
@@ -276,6 +277,10 @@ fi
 cp .env before
 setup node --yes </dev/null || fail "second run"
 cmp -s .env before || fail "a second run changes .env"
+LOAD_MUSIC=false setup node --yes </dev/null || fail "without music"
+has LOAD_MUSIC=false
+setup node --yes </dev/null || fail "third run"
+has LOAD_MUSIC=false
 if NODE_FOLDER=relative setup node --yes </dev/null; then fail "takes a relative path"; fi
 
 name="a node next to its server"

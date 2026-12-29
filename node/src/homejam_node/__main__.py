@@ -9,6 +9,7 @@ import sys
 
 from homejam_node.config import ConfigError, backup_folder, load_config
 from homejam_node.link import Link
+from homejam_node.loading import Loader
 from homejam_node.store import DELETED, Store
 
 
@@ -33,7 +34,8 @@ async def serve() -> None:
         problem = store.problem()
         if problem is not None:
             logging.getLogger(__name__).error("The backup folder cannot be used: %s", problem)
-    running = asyncio.create_task(Link(config, store).run())
+    loader = Loader(config.cookies) if config.load_music else None
+    running = asyncio.create_task(Link(config, store, loader=loader).run())
     loop = asyncio.get_running_loop()
     for wanted in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(wanted, running.cancel)

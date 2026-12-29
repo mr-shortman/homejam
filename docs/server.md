@@ -289,7 +289,7 @@ Environment variables of the server, in `.env`:
 | `IMPORT_SCAN_SECONDS` | `60` | Delay after a scan until the next one, minimum 5 seconds |
 | `MIN_FREE_SPACE_MB` | `512` | Free space in MiB to leave when accepting audio, models and downloads |
 | `YTDLP_UPDATES` | `false` | Only for a writable installation outside Docker with uv and a supervisor. Enables daily and admin-triggered in-place upgrades |
-| `DOWNLOAD_PAUSE_S` | `7` | Minimum seconds between two download starts on average (after a rest three start at once), `0` = no pause. Guards against YouTube's limit. While the server has to use the slower way to YouTube, the pause is half as long again |
+| `DOWNLOAD_PAUSE_S` | `7` | Minimum seconds between two download starts on average (after a rest three start at once), `0` = no pause. Guards against YouTube's limit. While the server has to use the slower way to YouTube, the pause is half as long again. Every [node](nodes.md) in another place has a pace of its own, so more nodes load more songs |
 | `SEARCH_PAUSE_S` | `3` | Minimum seconds between two searches of a Spotify import, `0` = no pause |
 | `SOUND_SEARCH` | `true` | `false` switches off the search by a description of the sound. It needs up to 2 GB of memory while somebody uses it, too much for a Raspberry Pi with 2 GB. "Sounds similar" works without it |
 | `SPOTIFY_PLAYLIST_QUERY_HASH`, `SPOTIFY_ARTIST_QUERY_HASH` | in `config.py` | Query hashes of Spotify's web player. Update them when Spotify imports fail with `spotify_unavailable` |

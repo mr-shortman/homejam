@@ -193,3 +193,29 @@ def test_new_cookies_end_the_wait(admin_client: TestClient) -> None:
     assert admin_client.put("/api/admin/cookies", files={"file": cookies}).status_code == 204
     run(admin_client)
     assert states(admin_client) == {VIDEO_ID: ("done", None)}
+
+
+def test_a_line_that_is_free_again_ends_the_pause(admin_client: TestClient) -> None:
+    """All lines were blocked. A node whose own pause is over is enough to go on."""
+    fake = FakeDownloader()
+    import_video(admin_client, fake, VIDEO_ID)
+    fake.download_errors[VIDEO_ID] = [blocked()]
+    worker = run(admin_client)
+    assert states(admin_client)[VIDEO_ID][0] == "queued"
+    run(admin_client)
+    assert downloads_of(fake, VIDEO_ID) == 1
+    worker._more_downloads = lambda: 2
+    run(admin_client)
+    assert states(admin_client)[VIDEO_ID][0] == "done" and worker.brake.code() is None
+
+
+def test_nodes_make_more_downloads_at_once(admin_client: TestClient) -> None:
+    fake = FakeDownloader(delay_s=0.3)
+    app_for(admin_client).state.settings.max_parallel_downloads = 1
+    for youtube_id in (VIDEO_ID, OTHER_ID, THIRD_ID):
+        import_video(admin_client, fake, youtube_id)
+    worker: Worker = app_for(admin_client).state.worker
+    worker._more_downloads = lambda: 2
+    run(admin_client)
+    assert fake.max_concurrent == 3
+    assert {status for status, _ in states(admin_client).values()} == {"done"}

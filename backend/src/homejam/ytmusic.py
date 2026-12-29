@@ -8,7 +8,8 @@ import re
 import threading
 import time
 import urllib.error
-from collections.abc import Callable, Iterator
+from collections import OrderedDict
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -33,6 +34,8 @@ REQUEST_BURST = 60
 REQUESTS_PER_S = 4.0
 # Bulk requests (artist imports) leave this much of the burst to searches and album pages.
 BULK_RESERVE = 12
+# So many more requests of the last minutes the server makes itself before the nodes get some.
+OWN_LEAD = 20.0
 # No requests for this long after YouTube blocked one; doubled each time the next try is blocked too.
 BLOCK_PAUSE_S = 300.0
 MAX_BLOCK_PAUSE_S = 3600.0
@@ -412,13 +415,30 @@ def _parsed[T](rows: Iterator[dict[str, Any]], parse: Callable[[dict[str, Any]],
     return tuple(item for row in rows if (item := parse(row)) is not None)
 
 
+class RecentCount:
+    """How much there was lately: what is `half_life_s` ago counts half."""
+
+    def __init__(self, clock: Callable[[], float], half_life_s: float = 600.0) -> None:
+        self._clock = clock
+        self._half_life_s = half_life_s
+        self._value = 0.0
+        self._at = clock()
+
+    def add(self) -> None:
+        self._value, self._at = self.value() + 1, self._clock()
+
+    def value(self) -> float:
+        return float(self._value * 0.5 ** ((self._clock() - self._at) / self._half_life_s))
+
+
 class RequestThrottle:
-    """Keeps all catalog requests of the server below YouTube's limits: a token bucket that
+    """Keeps all catalog requests over one line below YouTube's limits: a token bucket that
     allows short bursts, and a pause for everybody once YouTube blocked a request."""
 
     def __init__(self, clock: Callable[[], float], sleep: Callable[[float], None]) -> None:
         self._clock = clock
         self._sleep = sleep
+        self._recent = RecentCount(clock)
         self._lock = threading.Lock()
         self._tokens = float(REQUEST_BURST)
         self._refilled_at = clock()
@@ -439,9 +459,21 @@ class RequestThrottle:
                 self._refilled_at = now
                 if self._tokens >= needed:
                     self._tokens -= 1
+                    self._recent.add()
                     return
                 wait_s = (needed - self._tokens) / REQUESTS_PER_S
             self._sleep(max(wait_s, 0.05))
+
+    def paused(self) -> bool:
+        with self._lock:
+            return self._blocked_until is not None and self._clock() < self._blocked_until
+
+    def rank(self, *, bulk: bool = False) -> tuple[bool, float]:
+        """Whether a request would have to wait now, and how much was asked lately. Lower is better."""
+        with self._lock:
+            refill = (self._clock() - self._refilled_at) * REQUESTS_PER_S
+            full = self._tokens + refill < 1 + (BULK_RESERVE if bulk else 0)
+            return full, self._recent.value()
 
     def blocked(self) -> None:
         """YouTube refused a request. Parallel requests that were refused as well count only once."""
@@ -461,22 +493,35 @@ class RequestThrottle:
                 self._pause_s = 0.0
 
 
+@dataclass(frozen=True)
+class Route:
+    """A line to YouTube with limits of its own: that of the server, or that of a node (`sources.py`)."""
+
+    key: str
+    throttle: RequestThrottle
+    fetch: HttpFetch
+
+
 class WebYtMusicClient:
-    """Reads the public catalog without an account. Results are cached in memory for 10 minutes."""
+    """Reads the public catalog without an account. Results are cached in memory for 10 minutes. `more_routes`
+    are the lines of the nodes; the answers are always read here, so a new format needs only a new server."""
 
     def __init__(
         self,
         *,
         fetch: HttpFetch = urllib_fetch,
+        more_routes: Callable[[], Sequence[Route]] = lambda: (),
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self._fetch = fetch
         self._clock = clock
         self._sleep = sleep
         self._lock = threading.Lock()
         self._cache: dict[tuple[str, str], tuple[float, Any]] = {}
-        self._throttle = RequestThrottle(clock, sleep)
+        self._own = Route("", RequestThrottle(clock, sleep), fetch)
+        self._more_routes = more_routes
+        # Over which line a visitor id came. The next pages are asked for over the same one.
+        self._visitors: OrderedDict[str, str] = OrderedDict()
 
     def search(self, query: str) -> YtmSearchResult:
         with ThreadPoolExecutor(max_workers=3) as pool:
@@ -694,29 +739,78 @@ class WebYtMusicClient:
         data = json.dumps({"context": {"client": client}, **body}).encode("utf-8")
         url = _API_URL.format(endpoint=endpoint)
         detail = ""
-        for delay in (*_RETRY_DELAYS_S, None):
-            self._throttle.acquire(bulk=bulk)
+        given_up: set[str] = set()
+        delays = iter(_RETRY_DELAYS_S)
+        while True:
+            route = self._route(visitor_data, given_up, bulk=bulk)
+            route.throttle.acquire(bulk=bulk)
             try:
-                status, response = self._fetch("POST", url, headers, data)
+                status, response = route.fetch("POST", url, headers, data)
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 detail = f"YouTube Music request failed: {exc}"
+                if route is not self._own:
+                    given_up.add(route.key)
+                    continue  # at once, over another line
             else:
                 if _is_block(status, response):
-                    self._throttle.blocked()
+                    route.throttle.blocked()
+                    given_up.add(route.key)
+                    if self._has_free_route(given_up):
+                        continue
                     raise YtMusicError(
                         "ytmusic_rate_limited", f"YouTube Music blocks requests (HTTP {status})"
                     )
                 if status == 200:
-                    self._throttle.succeeded()
-                    return _json_object(response)
+                    route.throttle.succeeded()
+                    payload = _json_object(response)
+                    self._remember_visitor(payload, route)
+                    return payload
                 if status in (400, 404) and "browseId" in body:
                     raise YtMusicError("ytmusic_not_found", f"YouTube Music does not know {body['browseId']}")
                 detail = f"YouTube Music returned HTTP {status}"
                 if status < 500:
                     break
-            if delay is not None:
-                self._sleep(delay)
+            delay = next(delays, None)
+            if delay is None:
+                break
+            self._sleep(delay)
         raise YtMusicError("ytmusic_unavailable", detail)
+
+    def _route(self, visitor: str | None, given_up: set[str], *, bulk: bool) -> Route:
+        """The line for the next request. The own one is the fastest, so the others only get something when
+        there is a lot to do; then all get the same. When all are paused it is the own one, which says so."""
+        routes = [
+            route
+            for route in (self._own, *self._more_routes())
+            if route.key not in given_up and not route.throttle.paused()
+        ]
+        with self._lock:
+            known = self._visitors.get(visitor) if visitor is not None else None
+        for route in routes:
+            if route.key == known:
+                return route
+
+        def rank(route: Route) -> tuple[bool, float]:
+            full, recent = route.throttle.rank(bulk=bulk)
+            return full, recent + (0 if route is self._own else OWN_LEAD)
+
+        return min(routes, key=rank, default=self._own)
+
+    def _has_free_route(self, given_up: set[str]) -> bool:
+        return any(
+            route.key not in given_up and not route.throttle.paused()
+            for route in (self._own, *self._more_routes())
+        )
+
+    def _remember_visitor(self, payload: dict[str, Any], route: Route) -> None:
+        visitor = _visitor_data(payload)
+        if visitor is None:
+            return
+        with self._lock:
+            self._visitors[visitor] = route.key
+            self._visitors.move_to_end(visitor)
+            while len(self._visitors) > CACHE_MAX_ENTRIES:
+                self._visitors.popitem(last=False)
 
 
 def _is_block(status: int, body: bytes) -> bool:

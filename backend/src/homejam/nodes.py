@@ -1,4 +1,4 @@
-"""Nodes: small programs elsewhere that keep encrypted backups (`node/`).
+"""Nodes: small programs elsewhere that keep encrypted backups and load music (`node/`).
 
 A node always calls, so nobody has to open a port where it stands. It keeps one event stream open; when the
 server wants something, it sends a request through the stream, and the node fetches the body or brings the
@@ -15,7 +15,8 @@ import secrets
 import statistics
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
+from concurrent.futures import CancelledError
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -31,6 +32,8 @@ logger = logging.getLogger(__name__)
 
 # No byte in either direction for this long. A disk that sleeps needs ten seconds to wake up.
 IDLE_S = 120
+# It reports every minute, and measures for a while before some reports.
+SILENT_S = 180
 QUEUED_CHUNKS = 8
 SAMPLE_INTERVAL = timedelta(minutes=10)
 SAMPLE_RETENTION = timedelta(days=30)
@@ -83,6 +86,8 @@ class Report(BaseModel):
     down_mbit: float | None = Field(default=None, ge=0, le=MAX_NUMBER)
     disk_ms: float | None = Field(default=None, ge=0, le=MAX_NUMBER)
     disk_mb_s: float | None = Field(default=None, ge=0, le=MAX_NUMBER)
+    # The version of its yt-dlp. null: whoever runs it does not want that it loads music.
+    ytdlp: str | None = Field(default=None, max_length=50)
 
 
 @dataclass
@@ -95,6 +100,8 @@ class Exchange:
     started: asyncio.Future[tuple[int, int | None]]
     chunks: asyncio.Queue[bytes | None] = field(default_factory=lambda: asyncio.Queue(QUEUED_CHUNKS))
     touched: float = field(default_factory=time.monotonic)
+    # Part of a backup. Music would make its speed and its errors wrong.
+    backup: bool = True
     # The one who asked is gone.
     closed: bool = False
     error: NodeError | None = None
@@ -131,6 +138,7 @@ class NodeHub:
         self._exchanges: dict[str, Exchange] = {}
         self._connections: dict[int, object] = {}
         self._reports: dict[int, Report] = {}
+        self._reported_at: dict[int, float] = {}
         self._sampled_at: dict[int, datetime] = {}
         self.disconnected_at: dict[int, float] = {}
         # Why a node is not to be trusted any more: it handed out something no honest one has.
@@ -185,6 +193,11 @@ class NodeHub:
     def online(self, node_id: int) -> bool:
         return node_id in self._connections
 
+    def alive(self, node_id: int) -> bool:
+        """Online, and heard of lately: after a power cut the connection seems to be there for a while."""
+        reported = self._reported_at.get(node_id)
+        return self.online(node_id) and reported is not None and time.monotonic() - reported < SILENT_S
+
     def publish(self) -> None:
         """Tells the admins, and nobody else, that something about the nodes changed. Thread-safe."""
         self.wake()
@@ -198,13 +211,18 @@ class NodeHub:
         op: str,
         *,
         body: AsyncIterator[bytes] | None = None,
+        backup: bool = True,
         **parameters: Any,
     ) -> Answer:
         """The answer as soon as it begins. It has to be read to the end or closed."""
         if not self.online(node_id):
             raise NodeError(503, "The node is not connected")
         exchange = Exchange(
-            secrets.token_urlsafe(18), node_id, body, asyncio.get_running_loop().create_future()
+            secrets.token_urlsafe(18),
+            node_id,
+            body,
+            asyncio.get_running_loop().create_future(),
+            backup=backup,
         )
         self._exchanges[exchange.id] = exchange
         try:
@@ -219,9 +237,29 @@ class NodeHub:
         except BaseException:
             self._drop(exchange)
             raise
-        if status >= 400 and status != 404:
+        if backup and status >= 400 and status != 404:
             self.refusals[node_id] = status
         return Answer(status, size, self._read(exchange), lambda: self._drop(exchange))
+
+    def run[T](self, work: Coroutine[Any, Any, T], timeout: float) -> T:
+        """For threads: does it on the event loop and waits for the result."""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            work.close()
+            raise NodeError(503, "The node is not connected")
+        waiting = asyncio.run_coroutine_threadsafe(work, loop)
+        try:
+            return waiting.result(timeout)
+        except TimeoutError:
+            waiting.cancel()
+            raise NodeError(504, "The node does not answer") from None
+        except CancelledError:
+            raise NodeError(503, "The server stops") from None
+
+    def close(self, answer: Answer) -> None:
+        """For threads."""
+        if self._loop is not None and not self._loop.is_closed():
+            self._loop.call_soon_threadsafe(answer.close)
 
     async def _read(self, exchange: Exchange) -> AsyncIterator[bytes]:
         try:
@@ -292,7 +330,8 @@ class NodeHub:
                 exchange.touched = time.monotonic()
                 async with asyncio.timeout(IDLE_S):
                     await exchange.chunks.put(chunk)
-                self.moved[node_id] += len(chunk)
+                if exchange.backup:
+                    self.moved[node_id] += len(chunk)
                 if exchange.closed:
                     raise NodeError(410, "Nobody waits for this any more")
         except NodeError:
@@ -314,13 +353,18 @@ class NodeHub:
         """Runs in a thread."""
         now = now or utcnow()
         before = self._reports.get(node_id)
+        self._reported_at[node_id] = time.monotonic()
         if busy:
             # The line is full with the backup, that says nothing about it.
             report = report.model_copy(
                 update=dict.fromkeys(("rtt_ms", "up_mbit", "down_mbit", "disk_ms", "disk_mb_s"))
             )
         self._reports[node_id] = report
-        if before is None or (before.storage is None) != (report.storage is None):
+        if (
+            before is None
+            or (before.storage is None) != (report.storage is None)
+            or before.ytdlp != report.ytdlp
+        ):
             self.publish()
         measured = report.up_mbit is not None or report.disk_mb_s is not None
         last = self._sampled_at.get(node_id)
@@ -425,6 +469,7 @@ def problems(
     last: BackupRun | None,
     done: BackupRun | None,
     now: datetime,
+    loads_nothing: bool = False,
 ) -> list[str]:
     """Codes for the app, the most important first. A node that never connected is still being set up."""
     if node.last_seen_at is None:
@@ -451,6 +496,8 @@ def problems(
         since = done.finished_at if done is not None and done.finished_at is not None else node.created_at
         if since < now - BACKUP_MAX_AGE:
             found.append("backup_old")
+    if loads_nothing:
+        found.append("loads_nothing")
     if online:
         found.extend(slow)
     return found

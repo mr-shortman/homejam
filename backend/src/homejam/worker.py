@@ -13,6 +13,7 @@ import shutil
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -63,6 +64,8 @@ logger = logging.getLogger(__name__)
 PROGRESS_PUBLISH_INTERVAL_S = 1.0
 # Own music files that are not AAC.
 UPLOAD_BITRATE_KBPS = 256
+# More items at once wait for a thread.
+MAX_THREADS = 24
 # Transient errors are retried up to 3 attempts in total.
 MAX_ATTEMPTS = 3
 # An item that YouTube blocks again and again fails in the end, about three hours after the first time.
@@ -84,8 +87,9 @@ class Brake:
     """Stops the downloads from YouTube while it blocks the server: requests would only make the block longer.
     Every block in a row lasts longer, until a download works again. Thread-safe."""
 
-    def __init__(self, delays: tuple[float, ...]) -> None:
+    def __init__(self, delays: tuple[float, ...], who: str = "the server") -> None:
         self.delays = delays
+        self._who = who
         self._lock = threading.Lock()
         self._blocks = 0
         self._until: datetime | None = None
@@ -110,7 +114,7 @@ class Brake:
                 self._blocks += 1
                 self._code = code
                 self._until = utcnow() + timedelta(seconds=delay)
-                logger.warning("YouTube blocks the server (%s), downloads wait %.0f s", code, delay)
+                logger.warning("YouTube blocks %s (%s), its downloads wait %.0f s", self._who, code, delay)
             return self._until
 
     def loaded(self) -> None:
@@ -118,6 +122,11 @@ class Brake:
         with self._lock:
             if not self._active():
                 self._blocks = 0
+
+    def until(self) -> datetime | None:
+        """When the block that lasts now is over."""
+        with self._lock:
+            return self._until if self._active() else None
 
     def release(self) -> None:
         with self._lock:
@@ -143,6 +152,7 @@ class Worker:
         events: EventPublisher,
         *,
         restart: RestartController | None = None,
+        more_downloads: Callable[[], int] = lambda: 0,
         retry_delays: tuple[float, ...] = (10, 60),
         block_delays: tuple[float, ...] = (15 * 60, 30 * 60, 60 * 60),
         poll_interval: float = 1.0,
@@ -152,6 +162,10 @@ class Worker:
         self._get_downloader = get_downloader
         self._events = events
         self._restart = restart
+        self._more_downloads = more_downloads
+        # Of its own: most of the time an item waits, and the threads of the event loop are few on a small
+        # computer.
+        self._threads = ThreadPoolExecutor(MAX_THREADS, thread_name_prefix="worker")
         self._poll_interval = poll_interval
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wakeup = asyncio.Event()
@@ -335,6 +349,9 @@ class Worker:
             self._publish_job(job)
             return item_id
 
+    async def _in_thread(self, item_id: int) -> None:
+        await asyncio.get_running_loop().run_in_executor(self._threads, self._process, item_id)
+
     def _process(self, item_id: int) -> None:
         try:
             self.process_item(item_id)
@@ -375,6 +392,7 @@ class Worker:
                 if track is not None:
                     self._publish_track(track)
 
+                known_loudness: float | None = None
                 audio_rel = paths.audio_rel_path(item.youtube_id)
                 final_audio = paths.absolute(self._settings, audio_rel)
                 audio_path = final_audio
@@ -391,8 +409,13 @@ class Worker:
                     media.cut_audio(whole, audio_path, track.cut_start_ms or 0, track.cut_end_ms)
                 else:
                     media.to_m4a(source, audio_path)
+                    if quality.codec == "aac":
+                        # Its packets were only copied, so the result is as loud.
+                        known_loudness = result.loudness
                 info = media.probe_audio(audio_path)
-                loudness = media.measure_loudness(audio_path)
+                loudness = known_loudness
+                if loudness is None:
+                    loudness = media.measure_loudness(audio_path)
                 old_files: list[Path] = []
                 source_id = item.youtube_id
                 cut = None
@@ -558,8 +581,13 @@ class Worker:
         their own slots, so they and the downloads never wait for each other."""
         if self._restart is not None and self._restart.pending:
             return
+        if self.brake.code() is not None and self._more_downloads() > 0:
+            # Every line was blocked, and now one is free again.
+            await asyncio.to_thread(self.release_brake)
         # After a block one download shows whether it is over.
-        downloads = 1 if self.brake.testing else self._settings.max_parallel_downloads
+        downloads = (
+            1 if self.brake.testing else self._settings.max_parallel_downloads + self._more_downloads()
+        )
         limits = {False: downloads, True: self._settings.max_parallel_uploads}
         for is_own, limit in limits.items():
             while list(tasks.values()).count(is_own) < limit:
@@ -567,7 +595,7 @@ class Worker:
                 if item_id is None:
                     break
                 self._running.add(item_id)
-                task = asyncio.create_task(asyncio.to_thread(self._process, item_id))
+                task = asyncio.create_task(self._in_thread(item_id))
                 tasks[task] = is_own
 
     def _progress_callback(self, item_id: int) -> ProgressCallback:

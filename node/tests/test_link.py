@@ -3,7 +3,7 @@
 import asyncio
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +13,7 @@ import pytest
 from homejam_node import link as module
 from homejam_node.config import Config
 from homejam_node.link import Link, Nonsense, Refused
+from homejam_node.loading import Loader
 from homejam_node.store import Store
 
 NAME = hashlib.sha256(b"content").hexdigest()
@@ -64,10 +65,12 @@ class FakeServer:
             self.done.set()
 
 
-def talk(tmp_path: Path, server: FakeServer, store: Store | None = None) -> None:
+def talk(
+    tmp_path: Path, server: FakeServer, store: Store | None = None, loader: Loader | None = None
+) -> None:
     async def main() -> None:
         config = Config("http://server", "bd_x")
-        link = Link(config, store, httpx.MockTransport(server))
+        link = Link(config, store, httpx.MockTransport(server), loader)
         await asyncio.wait_for(link._listen(), 10)
 
     asyncio.run(main())
@@ -112,6 +115,32 @@ def test_without_a_folder_it_is_only_watched(tmp_path: Path) -> None:
     talk(tmp_path, server)
     assert server.answers["a"][0] == 503
     assert "storage" not in server.reports[0] and server.reports[0]["version"]
+
+
+def test_it_loads_music_only_when_its_owner_wants_that(tmp_path: Path, store: Store) -> None:
+    requests = (
+        {"id": "a", "op": "fetch", "method": "GET", "url": "https://open.spotify.com/x", "headers": {}},
+        {"id": "b", "op": "list", "kind": "data"},
+    )
+    server = FakeServer(*requests)
+    talk(tmp_path, server, store)
+    assert server.answers["a"][0] == 403 and "ytdlp" not in server.reports[0]
+
+    server = FakeServer(*requests)
+    seen: list[httpx.Request] = []
+
+    async def page() -> AsyncIterator[bytes]:
+        yield b"page"
+
+    def web(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=page())
+
+    talk(tmp_path, server, store, Loader(transport=httpx.MockTransport(web)))
+    assert server.answers["a"][0] == 200 and server.answers["a"][2].endswith(b"\npage")
+    assert server.answers["b"][0] == 200 and server.reports[0]["ytdlp"]
+    # The token of the node is only for the server.
+    assert "authorization" not in seen[0].headers
 
 
 def test_what_it_reports(tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch) -> None:

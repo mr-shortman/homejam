@@ -19,6 +19,10 @@ class Config:
     # null = as much as the disk has.
     max_bytes: int | None = None
     keep_deleted_days: int = 30
+    # Whether the server may load music through the line of this node. Whoever runs the node decides that.
+    load_music: bool = False
+    # Of a guest of YouTube, never of an account. Without a folder YouTube sees a new guest every time.
+    cookies: Path | None = None
     log_level: str = "INFO"
 
 
@@ -29,6 +33,13 @@ def _number(env: Mapping[str, str], name: str, default: int | None, least: int) 
     if not value.isdecimal() or len(value) > 9 or int(value) < least:
         raise ConfigError(f"{name} is not a whole number from {least}: {value}")
     return int(value)
+
+
+def _yes(env: Mapping[str, str], name: str) -> bool:
+    value = env.get(name, "").strip().lower()
+    if value not in ("", "true", "yes", "1", "false", "no", "0"):
+        raise ConfigError(f"{name} has to be true or false: {value}")
+    return value in ("true", "yes", "1")
 
 
 def backup_folder(env: Mapping[str, str] = os.environ) -> Path | None:
@@ -48,11 +59,14 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
     max_gb = _number(env, "BACKUP_MAX_GB", None, 1)
     keep_days = _number(env, "KEEP_DELETED_DAYS", 30, 0)
     assert keep_days is not None
+    folder = backup_folder(env)
     return Config(
         server_url=server_url,
         token=token,
-        backup_folder=backup_folder(env),
+        backup_folder=folder,
         max_bytes=max_gb * 1024**3 if max_gb is not None else None,
         keep_deleted_days=keep_days,
+        load_music=_yes(env, "LOAD_MUSIC"),
+        cookies=folder / ".cookies.txt" if folder is not None else None,
         log_level=env.get("LOG_LEVEL", "").strip().upper() or "INFO",
     )

@@ -1,4 +1,4 @@
-"""Nodes in the admin area: add, rename and remove them, how they are, and the backups on them."""
+"""Nodes in the admin area: add, rename and remove them, how they are, their backups and what they load."""
 
 from datetime import timedelta
 from typing import Annotated, Any, Literal
@@ -15,6 +15,7 @@ from homejam.node_backup import BackupManager, KeyState, backup_hour, key_state,
 from homejam.nodes import SAMPLE_RETENTION, NodeHub, Storage, has_copy, last_runs, problems, speeds
 from homejam.schemas import ApiModel, UtcDateTime
 from homejam.security import new_node_token, require_admin
+from homejam.sources import LoadState, Sources
 
 router = APIRouter(prefix="/api/nodes", tags=["nodes"])
 MAX_ID = 2**63 - 1
@@ -65,6 +66,17 @@ class CurrentOut(BaseModel):
     moved_bytes: int
 
 
+class LoadOut(ApiModel):
+    """How it helps to load music (`sources.py`)."""
+
+    # `off`: by an admin. `refused`: whoever runs the node does not want it, or it is too old.
+    state: LoadState
+    # The end of a block by YouTube.
+    until: UtcDateTime | None
+    songs_today: int
+    songs_now: int
+
+
 class NodeOut(BaseModel):
     id: int
     name: str
@@ -84,6 +96,8 @@ class NodeOut(BaseModel):
     last_backup_at: UtcDateTime | None
     last_check_at: UtcDateTime | None
     last_check_ok: bool | None
+    loads_music: bool
+    load: LoadOut
 
 
 class NodesOut(BaseModel):
@@ -99,6 +113,8 @@ class NodesOut(BaseModel):
     copies: int
     away: int
     places: int
+    # What the server loads itself.
+    load: LoadOut
 
 
 class NodeCreatedOut(BaseModel):
@@ -123,6 +139,7 @@ def _text(value: str) -> str:
 class NodeIn(BaseModel):
     name: str = Field(max_length=200)
     place: str = Field(default="", max_length=50)
+    loads_music: bool = True
 
     @field_validator("name")
     @classmethod
@@ -180,11 +197,13 @@ def _current(backups: BackupManager, node_id: int) -> CurrentOut | None:
 
 def overview(request: Request, db: Session) -> NodesOut:
     hub, backups, now = _hub(request), _backups(request), utcnow()
+    sources: Sources = request.app.state.sources
     nodes, places, copies, away = [], set(), 0, 0
     for node in db.scalars(select(Node).order_by(Node.id)):
         online, report = hub.online(node.id), hub.report_of(node.id)
         speed = speeds(db, node.id, now)
         last, done = last_runs(db, node.id)
+        load = sources.info(node.id)
         if has_copy(node, last, done, report):
             copies += 1
             if node.place:
@@ -202,7 +221,14 @@ def overview(request: Request, db: Session) -> NodesOut:
                 storage=report.storage if report is not None else None,
                 speeds=SpeedsOut.model_validate(speed, from_attributes=True),
                 problems=problems(
-                    node, online=online, report=report, slow=speed.slow, last=last, done=done, now=now
+                    node,
+                    online=online,
+                    report=report,
+                    slow=speed.slow,
+                    last=last,
+                    done=done,
+                    now=now,
+                    loads_nothing=load.state == "failing",
                 ),
                 paused_at=node.paused_at,
                 limit_mbit=node.limit_mbit,
@@ -212,6 +238,8 @@ def overview(request: Request, db: Session) -> NodesOut:
                 last_backup_at=done.finished_at if done is not None else None,
                 last_check_at=node.last_check_at,
                 last_check_ok=node.last_check_ok,
+                loads_music=node.loads_music,
+                load=LoadOut.model_validate(load),
             )
         )
     return NodesOut(
@@ -223,6 +251,7 @@ def overview(request: Request, db: Session) -> NodesOut:
         copies=copies,
         away=away,
         places=len(places),
+        load=LoadOut.model_validate(sources.info(None)),
     )
 
 
@@ -236,7 +265,12 @@ def add_node(body: NodeIn, request: Request, user: Admin, db: Db) -> NodeCreated
     """The token is shown only here; the database has only its HMAC."""
     token, token_hash = new_node_token(request.app.state.settings)
     node = Node(
-        name=body.name, place=body.place, added_by=user.id, token_hash=token_hash, created_at=utcnow()
+        name=body.name,
+        place=body.place,
+        loads_music=body.loads_music,
+        added_by=user.id,
+        token_hash=token_hash,
+        created_at=utcnow(),
     )
     db.add(node)
     db.commit()
@@ -251,6 +285,7 @@ def change_node(node_id: NodeId, body: NodePatch, request: Request, _user: Admin
         setattr(node, name, getattr(body, name))
     db.commit()
     set_limit(_hub(request), node)
+    request.app.state.sources.adopt(node)
     _hub(request).publish()
     return overview(request, db)
 
@@ -274,6 +309,7 @@ def delete_node(node_id: NodeId, request: Request, _user: Admin, db: Db) -> None
     db.delete(node)
     db.commit()
     _hub(request).forget(node_id)
+    request.app.state.sources.forget(node_id)
     _hub(request).publish()
 
 

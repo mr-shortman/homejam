@@ -1,5 +1,5 @@
 # The finished images on ghcr.io for compose.yaml and those of the bridge, the analyzer and the node: `latest` is the branch main.
-# YouTube breaks an old yt-dlp sooner or later. So the server gets the newest one here, not the one of uv.lock, and every day
+# YouTube breaks an old yt-dlp sooner or later. So the server and the node get the newest one here, not the one of uv.lock, and every day
 # this looks for a newer one and builds main again with it. Nothing is committed.
 # Every new package on ghcr.io starts private: once, on GitHub → Packages → the package → settings, make it public.
 name: Images
@@ -40,12 +40,13 @@ jobs:
           ref: ${{ github.event_name == 'schedule' && 'main' || github.ref }}
       - uses: astral-sh/setup-uv@v7
       - name: Newest yt-dlp
-        working-directory: backend
         # Two days old at least: a package that somebody took over is usually found by then.
         run: |
           before=$(date -u -d '2 days ago' +%Y-%m-%dT00:00:00Z)
-          uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs \
-            --exclude-newer-package "yt-dlp=$before" --exclude-newer-package "yt-dlp-ejs=$before"
+          for part in backend node; do
+            uv lock --project "$part" --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs \
+              --exclude-newer-package "yt-dlp=$before" --exclude-newer-package "yt-dlp-ejs=$before"
+          done
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
@@ -58,7 +59,7 @@ jobs:
           images='["homejam","homejam-bridge","homejam-analyzer","homejam-node"]'
           checks='["backend","frontend","bridge","analyzer","node","setup"]'
           if [[ $EVENT == schedule ]]; then
-            images='["homejam"]' checks='["backend"]'
+            images='["homejam","homejam-node"]' checks='["backend","node"]'
             docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
             published=$(docker buildx imagetools inspect "$REGISTRY/homejam:latest" --format '{{json .Image}}' |
               jq -r '[.. | .Labels? // empty | ."app.homejam.yt-dlp" // empty][0]' || true)
@@ -79,7 +80,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: lock
-          path: backend/uv.lock
+          path: |
+            backend/uv.lock
+            node/uv.lock
 
   check:
     name: Check ${{ matrix.part }}
@@ -98,11 +101,10 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.commit }}
       - uses: astral-sh/setup-uv@v7
-      - if: matrix.part == 'backend'
+      - if: matrix.part == 'backend' || matrix.part == 'node'
         uses: actions/download-artifact@v7
         with:
           name: lock
-          path: backend
       - if: matrix.part == 'frontend'
         uses: actions/setup-node@v6
         with:
@@ -128,11 +130,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.plan.outputs.commit }}
-      - if: matrix.image == 'homejam'
+      - if: matrix.image == 'homejam' || matrix.image == 'homejam-node'
         uses: actions/download-artifact@v7
         with:
           name: lock
-          path: backend
       - name: Make room
         if: matrix.image == 'homejam-analyzer'
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc

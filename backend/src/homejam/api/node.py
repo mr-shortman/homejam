@@ -34,6 +34,7 @@ async def node_events(
     bus: EventBus = request.app.state.node_events
     hub: NodeHub = request.app.state.nodes
     node_id = node.id
+    request.app.state.sources.adopt(node)
     # The stream stays open for days; it must not keep a database connection for that long.
     db.close()
     bus.close_streams(node_id)

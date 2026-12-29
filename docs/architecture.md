@@ -226,7 +226,7 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 | `bs_` (iOS shortcut) | only `POST /api/shortcut/import` | no |
 | `bb_` (bridge) | only `/api/bridge/` | no |
 | `bn_` (analyzer) | only `/api/analyzer/`, as long as its owner is an admin | no |
-| `bd_` (node) | only `/api/node/`; what it gets there is encrypted | no |
+| `bd_` (node) | only `/api/node/`; backups are encrypted there, songs and searches it loads for the server are not | no |
 
 The database stores HMACs of login and API tokens. A party stores a hash of each guest token. HTTPS cookies are Secure,
 HttpOnly and SameSite=Lax, scoped to the host with path `/`. Local HTTP development drops the `__Host-` prefix and Secure flag.
@@ -673,7 +673,7 @@ one: it cannot check it first (the page may talk only to its own server), and an
 
 ## 11. Nodes (`nodes.py`, `node_backup.py`, `node/`)
 
-Decided on 2026-12-28: backups in several places that belong to other people as well. Next step: [music from nodes](plans/nodes.md).
+Decided on 2026-12-28: backups in several places that belong to other people as well. Next step: [folders of nodes](plans/nodes.md).
 
 - **The node always calls,** like bridges and analyzers. The server sends requests through the event stream, and the node fetches the body or
   brings the answer with a request of its own (`NodeHub`). One more round trip does not matter with packs of 16 MB, and plain HTTP goes
@@ -702,6 +702,31 @@ Decided on 2026-12-28: backups in several places that belong to other people as 
   behind DSL. During a backup nothing is measured.
 - **A restore is prepared next to the data and then moved into place** (`restore.py`). What was there is only renamed, and every step can be repeated.
 - **Warnings are only for admins and only in the web app,** decided by the user: no mail, no push.
+
+### Loading music through nodes (`sources.py`, `node_loading.py`, `loading.py` in `node/`)
+
+Decided on 2026-12-29: a family of twelve people should not wait for one internet line, which YouTube allows about 300 songs per hour.
+
+- **Limits belong to a line, and a line to a place** (`Line`): pace, pause after a block, and the count of catalog requests. The place is what
+  the admin wrote, because nothing else tells it for sure: a node in the VPN may stand anywhere. Nodes without a place share the line of
+  the server. They allow no song more, but take work off it.
+- **A song goes to whoever has it soonest** (`Sources._best`): the wait for the pace plus how long songs took there lately. Nobody has to weigh
+  nodes by hand, and a slow line gets less by itself.
+- **The node loads and measures, the server decides.** The node runs yt-dlp and measures the loudness, the slowest step on a Raspberry Pi. What an
+  error means, which client is asked and how a catalog page is read stays on the server, so a change of YouTube Music needs no new nodes.
+  An old yt-dlp on a node does: after three songs that only the server could load it gets none for six hours, and admins are told.
+- **A node never costs a song.** What it cannot do the server does, and its word about a video counts only when the server is blocked itself.
+  The worker stops (`Brake` in `worker.py`) only when every line is blocked, and goes on as soon as one is free.
+- **YouTube Music and Spotify are asked by the server first,** because its way is the shortest. With more than about 20 requests in some minutes all
+  lines get the same. The next page of a list comes over the line of the first one: its visitor id was made there. Spotify stays
+  with one line for longer, because its token was made there.
+- **No tunnel for the server.** A general proxy on the node would be less code, but whoever takes over the server would be in the network of everybody
+  who runs a node. The node only knows addresses of songs, four hosts and six headers, and it follows no redirect.
+- **The cookies of the server never go to a node:** YouTube counts guests by them as well, and those of an account would be in strange hands. Every node keeps a guest of its own next to the backups.
+- **A node can send a wrong song,** and nobody notices. It cannot send more than that: names of files are made by the server, sizes are limited, and
+  ffmpeg opens them like uploads. It sees what is loaded and searched, but not for whom. So both sides have a switch, `LOAD_MUSIC` on the node
+  and the one in the admin area.
+- **Songs above 100 MB are loaded by the server,** because on the node they lie in memory until they are sent.
 
 ## 12. Not yet tried on real devices
 
