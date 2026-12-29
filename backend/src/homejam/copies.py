@@ -25,7 +25,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from homejam import media, originals, paths
-from homejam.config import Settings
+from homejam.config import Settings, has_audio_dir
 from homejam.downloader import Downloader, DownloadError
 from homejam.errors import AppError
 from homejam.folder_sizes import folder_bytes
@@ -164,6 +164,9 @@ class Copies:
 
     def _bring_back(self, audio_id: str, target: Path) -> None:
         """The server has nothing of this song any more: a node may have it, or it can be loaded again."""
+        if not has_audio_dir(self.settings):
+            logger.error("The folder of the audio is gone. Is the disk connected?")
+            raise AppError(404, "track_not_found", "Track file not found")
         self._require_space(MAX_SONG_BYTES // 2)
         if self.nodes is not None:
             if self.nodes.fetch(audio_id, "flac" if target.suffix == ".flac" else "aac", target):

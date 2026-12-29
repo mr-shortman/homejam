@@ -183,9 +183,11 @@ def test_the_most_important_songs_come_first() -> None:
         ("played", "aac"): Elsewhere(1),
     }
 
-    def choose(free: int = 100, delivers: bool = True, takes: str = "all", **held: int) -> Any:
+    def choose(
+        free: int = 100, delivers: bool = True, takes: str = "all", ours: Any = None, **held: int
+    ) -> Any:
         kept = {(name.replace("_", "-"), "aac"): size for name, size in held.items()}
-        return names(plan(songs, kept, others, free, delivers=delivers, takes=takes))
+        return names(plan(songs, kept, ours or kept, others, free, delivers=delivers, takes=takes))
 
     assert choose() == (["own", "played", "own-second", "rest"], [])
     # Nobody can hear it from there, so a third copy is worth nothing.
@@ -196,6 +198,8 @@ def test_the_most_important_songs_come_first() -> None:
     assert choose(free=0, rest=10) == (["own"], ["rest"])
     assert choose(free=0, rest=10, own_second=10) == (["own", "played"], ["rest", "own-second"])
     assert choose(free=0, own=10) == ([], [])
+    # Nor does anything that somebody else has put there.
+    assert choose(free=0, ours=[("own", "aac")], rest=10) == ([], [])
 
 
 def test_two_nodes_do_not_take_away_from_each_other(
@@ -249,6 +253,36 @@ def test_copies_follow_the_library(
     add_song(c, settings, "other000002")
     music.step()
     assert len(nodes.songs[node]) == 1
+
+
+def test_a_node_with_the_collection_of_another_server(
+    admin_client: TestClient, settings: Settings, nodes: FakeNodes, music: NodeMusic
+) -> None:
+    c = admin_client
+    song = add_song(c, settings, "song0000001")
+    node = add_node(c)
+    nodes.add(node)
+    nodes.songs[node] = {("theirs00001", "aac"): b"theirs", ("song0000001", "aac"): b"the same song"}
+    music.step()
+    with db_session(c) as db:
+        # What both have is a copy, and is not sent again.
+        assert copies_by_place(db)["song0000001", "aac"] == 1
+    assert "music_put" not in nodes.asked
+    assert c.delete(f"/api/tracks/{song}").status_code == 204
+    add_song(c, settings, "other000001")
+    music.step()
+    assert nodes.dropped == [] and len(nodes.songs[node]) == 3
+
+
+def test_nothing_is_loaded_while_the_disk_is_gone(
+    app: FastAPI, admin_client: TestClient, settings: Settings, nodes: FakeNodes
+) -> None:
+    song = add_song(admin_client, settings, "dQw4w9WgXcQ")
+    app.state.downloader.videos["dQw4w9WgXcQ"] = fake_video("dQw4w9WgXcQ")
+    aac(settings, "dQw4w9WgXcQ").unlink()
+    (settings.audio_dir / ".homejam").unlink()
+    assert admin_client.get(f"/api/tracks/{song}/stream").status_code == 404
+    assert app.state.downloader.calls == []
 
 
 def test_a_new_server_does_not_empty_the_nodes(

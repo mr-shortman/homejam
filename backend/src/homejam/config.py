@@ -224,10 +224,18 @@ def _has_songs(db_path: Path) -> bool:
         return False
 
 
+_MARK = ".homejam"
+
+
 def mark_audio_dir(settings: Settings) -> None:
     """So that the folder is never empty. All songs may be in music folders, without a file here."""
     settings.audio_dir.mkdir(parents=True, exist_ok=True)
-    (settings.audio_dir / ".homejam").touch()
+    (settings.audio_dir / _MARK).touch()
+
+
+def has_audio_dir(settings: Settings) -> bool:
+    """False when the disk went away while the server runs. Then nothing may be written there."""
+    return (settings.audio_dir / _MARK).is_file()
 
 
 def _has_files(folder: Path) -> bool:

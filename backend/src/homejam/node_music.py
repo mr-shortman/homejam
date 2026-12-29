@@ -22,7 +22,7 @@ import ssl
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from http.client import HTTPException, HTTPSConnection
@@ -122,6 +122,7 @@ def rank(copy: Copy, others: Elsewhere, *, delivers: bool) -> int:
 def plan(
     songs: Sequence[Copy],
     held: Mapping[Key, int],
+    ours: Collection[Key],
     others: Mapping[Key, Elsewhere],
     free: int,
     *,
@@ -129,8 +130,7 @@ def plan(
     takes: str,
 ) -> tuple[list[Copy], list[Key]]:
     """What a node should get, the most important first, and what has to go for that. A copy only makes room
-    for a more important one: otherwise files would wander with every play. What the server no longer has as a
-    shared song is not decided here."""
+    for a more important one: otherwise files would wander with every play. Only what is `ours` can go."""
     nobody = Elsewhere()
     ranked = sorted(
         (
@@ -145,7 +145,7 @@ def plan(
     )
     missing = [entry for entry in ranked if entry[4].key not in held and entry[0] < _NEVER]
     # The least important at the end, where it is taken from.
-    droppable = [entry for entry in ranked if entry[4].key in held]
+    droppable = [entry for entry in ranked if entry[4].key in held and entry[4].key in ours]
     puts: list[Copy] = []
     drops: list[Key] = []
     for level, _, _, _, song in missing:
@@ -407,14 +407,20 @@ class NodeMusic:
         with self._sessions() as db:
             songs = self._songs(db)
             rows = db.execute(
-                select(NodeSong.audio_id, NodeSong.kind, NodeSong.size, NodeSong.foreign).where(
-                    NodeSong.node_id == node.id
-                )
+                select(
+                    NodeSong.audio_id, NodeSong.kind, NodeSong.size, NodeSong.foreign, NodeSong.sha256
+                ).where(NodeSong.node_id == node.id)
             ).all()
             others = self._others(db, node)
             wanted = {song.key for song in songs}
-            held = {(audio_id, kind): size for audio_id, kind, size, foreign in rows if not foreign}
-            foreign = {(audio_id, kind) for audio_id, kind, _, is_foreign in rows if is_foreign}
+            held = {(audio_id, kind): size for audio_id, kind, size, _, _ in rows}
+            # What this server has put there. Another one may have filled the folder, and nobody else's
+            # collection is deleted because this server does not know a song.
+            ours = {
+                (audio_id, kind)
+                for audio_id, kind, _, foreign, sha256 in rows
+                if not foreign and sha256 is not None
+            }
             shared = set(
                 db.scalars(
                     select(Track.youtube_id).where(
@@ -425,15 +431,16 @@ class NodeMusic:
             if not shared:
                 # Rather a server that was set up anew than one without a single song.
                 return False
-            gone = [key for key in held if key[0] not in shared]
+            gone = [key for key in ours if key[0] not in shared]
             private = set(db.scalars(select(Track.youtube_id).where(Track.private_to.is_not(None))))
         for key in gone:
             self._drop(node, key, forget=key[0] in private)
             held.pop(key)
-        songs = [song for song in songs if song.key not in foreign]
+            ours.discard(key)
         puts, drops = plan(
             songs,
             {key: size for key, size in held.items() if key in wanted},
+            ours,
             others,
             self._free(node, report),
             delivers=self._delivers(node),
