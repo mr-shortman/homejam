@@ -124,7 +124,8 @@ seek in it and check live updates in another tab. The health check only tests th
 - Give accounts only to people you trust. Every user can edit shared songs and consume storage. Monitor free space and
   set a filesystem quota if needed. The free-space checks leave headroom for SQLite but cannot reserve space atomically.
 - A public party opens a page without a login (`/party/…`) for everybody who has its link, until the host closes it: guests can search the
-  shared library and add songs, but not listen.
+  shared library and add songs, but not listen. Unless the host switches it off, they also search YouTube Music, YouTube and SoundCloud, and
+  your server downloads what they choose: at most 5 waiting songs of 15 minutes per guest.
 - Use a password that you use nowhere else, above all for the admin.
 - Restrict access to logs, `.env`, the certificate volume and `data/`, including cookies and database backups. Keep an
   encrypted off-host copy and test restoring it. The daily database snapshot excludes audio.

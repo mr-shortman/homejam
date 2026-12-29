@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from homejam import media, paths
 from homejam.config import Settings
+from homejam.db import begin_write
 from homejam.errors import AppError
 from homejam.events import Event, changed
 from homejam.models import Party as PartyRow
@@ -1052,6 +1053,8 @@ class PartyHub:
         with self.hub.lock, self.hub.session_factory() as db:
             party = self._mine(user.id)
             self._require_room(party)
+            # An import of the same song at this moment must not create a second shared track.
+            begin_write(db)
             track = self.songs.get(db, user.id, song, soundcloud_url, own=True)
             party.last_action_at = self.hub.clock()
             self._insert(db, party, [track.id], _user_ref(user), at_front=at_front, now=now)
@@ -1069,6 +1072,7 @@ class PartyHub:
         with self.hub.lock, self.hub.session_factory() as db:
             if not self.can_prepare(party):
                 return
+            begin_write(db)
             try:
                 track = self.songs.get(
                     db,
@@ -1363,6 +1367,7 @@ class PartyHub:
         with self.hub.lock, self.hub.session_factory() as db:
             self.guest_party(token, online=True)
             party, guest = self._guest_who_may_add(token)
+            begin_write(db)
             track = self.songs.get(db, party.host_id, song, soundcloud_url, own=False)
             self._add_of_guest(db, party, guest, track)
 
