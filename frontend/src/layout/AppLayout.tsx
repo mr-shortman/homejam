@@ -14,6 +14,7 @@ import { useOfflineMode } from "../offline/mode";
 import { useWaitingChanges } from "../offline/sendChanges";
 import { useOfflineSync } from "../offline/sync";
 import { useCrossfade } from "../player/crossfade";
+import { setDirectAvailable } from "../player/direct";
 import { useAudioEngine } from "../player/engine";
 import { FullscreenPlayer } from "../player/FullscreenPlayer";
 import { usePlayHistory } from "../player/history";
@@ -57,6 +58,8 @@ export function AppLayout() {
   useServerEvents(registration, Boolean(me.data));
   useConnectionMonitor();
   useAudioEngine();
+  const directSongs = me.data?.direct_songs ?? false;
+  useEffect(() => setDirectAvailable(directSongs), [directSongs]);
   useMediaSession();
   useDesktopShell();
   useKeyboardShortcuts();

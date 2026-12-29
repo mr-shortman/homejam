@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../../i18n";
-import type { BackupNode, BackupNodes, BackupRun, CurrentBackup, MusicLoad } from "../../lib/types";
+import type { BackupNode, BackupNodes, BackupRun, CurrentBackup, MusicLoad, NodeMusic } from "../../lib/types";
 import { SettingsLayout } from "../../settings/SettingsLayout";
 import { mockFetch, renderWithProviders } from "../../test/render";
 import { backupMessages, errorKey, problemMessages } from "./messages";
@@ -34,6 +34,11 @@ function node(overrides: Partial<BackupNode> = {}): BackupNode {
     last_check_ok: null,
     loads_music: true,
     load: { state: "ready", until: null, songs_today: 0, songs_now: 0 },
+    keeps_music: true,
+    delivers: true,
+    songs_in_backup: true,
+    leaving: false,
+    music: null,
     ...overrides,
   };
 }
@@ -263,7 +268,7 @@ describe("NodesSection", () => {
     expect(((await screen.findByLabelText("Token")) as HTMLInputElement).value).toBe("bd_secret");
     const file = screen.getByLabelText("compose.node.yaml") as HTMLTextAreaElement;
     expect(file.value).toBe(nodeComposeFile(window.location.origin, "bd_secret"));
-    expect(bodies).toEqual([{ name: "Backup", place: "Parents", loads_music: true }]);
+    expect(bodies).toEqual([{ name: "Backup", place: "Parents", loads_music: true, keeps_music: true, delivers: true }]);
   });
 
   it.each<[Partial<MusicLoad>, string]>([
@@ -316,7 +321,7 @@ describe("NodesSection", () => {
     const dialog = within(await screen.findByRole("dialog"));
     fireEvent.click(dialog.getByRole("checkbox", { name: "Loads music for the server" }));
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(bodies).toEqual([{ name: "Attic", place: "", loads_music: false, limit_mbit: null }]));
+    await waitFor(() => expect(bodies).toEqual([{ name: "Attic", place: "", loads_music: false, keeps_music: true, delivers: true, songs_in_backup: true, limit_mbit: null }]));
   });
 
   it("changes the limit and takes it back", async () => {
@@ -334,7 +339,7 @@ describe("NodesSection", () => {
     const dialog = within(await screen.findByRole("dialog"));
     fireEvent.change(dialog.getByLabelText("Highest upload speed (Mbit/s)"), { target: { value: "" } });
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(bodies).toEqual([{ name: "Attic", place: "", loads_music: true, limit_mbit: null }]));
+    await waitFor(() => expect(bodies).toEqual([{ name: "Attic", place: "", loads_music: true, keeps_music: true, delivers: true, songs_in_backup: true, limit_mbit: null }]));
   });
 
   it("asks before it removes a node or its token", async () => {
@@ -361,6 +366,77 @@ describe("NodesSection", () => {
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(calls).toEqual(["renew", "remove"]));
     await waitFor(() => expect(screen.queryByLabelText("Token")).toBeNull());
+  });
+
+  const songs = (overrides: Partial<NodeMusic> = {}): NodeMusic => ({
+    takes: "all",
+    storage: null,
+    problem: null,
+    library: false,
+    songs: 1200,
+    bytes: 6 * 1024 ** 3,
+    waiting: 0,
+    waiting_bytes: 0,
+    url: "https://b.example",
+    reach: "ok",
+    listeners: 0,
+    ...overrides,
+  });
+
+  it.each<[Partial<NodeMusic>, Partial<BackupNode>, RegExp]>([
+    [{ waiting: 30, waiting_bytes: 1024 ** 3 }, {}, /^1,200 songs · 6\.0 GB · 30 to come \(1\.0 GB\)$/],
+    [{ listeners: 3 }, {}, /^Sends songs directly to listeners · 3 listening$/],
+    [{ reach: "no_answer" }, {}, /^Listeners cannot reach it: https:\/\/b\.example does not answer/],
+    [{ takes: null, songs: 0 }, {}, /KEEP_MUSIC is not set/],
+    [{ waiting: 5 }, { leaving: true }, /^Is being emptied: 5 songs still come back/],
+  ])("says what a node has of the songs: %o", async (music, more, expected) => {
+    mockFetch({ ...admin, "GET /api/nodes": () => state([node({ music: songs(music), ...more })]) });
+    renderWithProviders(<NodesSection />);
+    expect(await screen.findByText(expected)).toBeTruthy();
+  });
+
+  it("empties a node with the only copies before it is removed", async () => {
+    const bodies: unknown[] = [];
+    mockFetch({
+      ...admin,
+      "GET /api/nodes": () => state([node({ music: songs() })]),
+      "DELETE /api/nodes/1": () =>
+        new Response(JSON.stringify({ error: { code: "node_has_only_copies", message: "", songs: 7 } }), { status: 409 }),
+      "PATCH /api/nodes/1": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return state([node({ music: songs({ waiting: 7 }), leaving: true })]);
+      },
+    });
+    renderWithProviders(<NodesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Attic" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("dialog", { name: "7 songs are only on Attic" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Empty it first" }));
+    expect(await screen.findByText(/7 songs still come back/)).toBeTruthy();
+    expect(bodies).toEqual([{ leaving: true }]);
+  });
+
+  it("asks for the speed of the line", async () => {
+    const bodies: unknown[] = [];
+    const network = { uplink_mbit: null, listeners: 2, reserved_mbit: 1.8, music_limit_gb: null };
+    mockFetch({
+      ...admin,
+      "GET /api/nodes": () => state([node()]),
+      "GET /api/admin/network": () => network,
+      "PATCH /api/admin/network": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return { ...network, uplink_mbit: 13 };
+      },
+    });
+    renderWithProviders(<NodesSection />);
+    const field = (await screen.findByLabelText("Upload of the server (Mbit/s)")) as HTMLInputElement;
+    expect(screen.getByText("Now 2 listen over this line and need 1.8 Mbit/s.")).toBeTruthy();
+    const save = within(field.closest("form")!).getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "13" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(bodies).toEqual([{ uplink_mbit: 13 }]));
+    await waitFor(() => expect(field.value).toBe("13"));
   });
 
   it("shows speed and history", async () => {

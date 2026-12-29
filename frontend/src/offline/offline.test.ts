@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetDirect, setDirectAvailable } from "../player/direct";
 import { useConnection } from "../lib/connection";
 import type { PlaylistDetail, Track } from "../lib/types";
 import { installFakeCaches, type FakeCaches } from "../test/fakeCaches";
@@ -187,6 +188,22 @@ describe("offline files", () => {
     await cache.put("/offline/state.json", new Response("{not json"));
     expect(await readState()).toBeNull();
     expect(offlineSupported()).toBe(true);
+  });
+
+  it("loads a song from the server when the way to a node breaks", async () => {
+    installFakeCaches();
+    resetDirect();
+    setDirectAvailable(true);
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+      if (!input.includes("/stream")) return new Response("cover");
+      asked.push(input);
+      if (input.includes("direct=1")) throw new TypeError("Failed to fetch");
+      return new Response("song", { headers: { "Content-Length": "4" } });
+    }));
+    expect(await saveTrack(track(1))).toBe(4);
+    setDirectAvailable(false);
+    expect(asked.map((url) => url.replace(/^.*\?v=[^&]*/, ""))).toEqual(["&offline=1&direct=1", "&offline=1"]);
   });
 
   it("throws ApiError with unknown_error when the stream is not ok", async () => {

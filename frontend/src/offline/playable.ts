@@ -1,6 +1,7 @@
 /** Offline-aware playback helpers. */
 import { useConnection } from "../lib/connection";
 import type { RepeatMode, Track } from "../lib/types";
+import { directUrl } from "../player/direct";
 import { nextIndex, trackUrl } from "../player/queue";
 import { offlineAudioUrl } from "./places";
 import { useOffline } from "./store";
@@ -10,7 +11,7 @@ export function sourceUrl(track: Track, lossless = false): string {
   if (useOffline.getState().available.has(track.youtube_id)) {
     return offlineAudioUrl(track.youtube_id);
   }
-  return trackUrl(track, lossless);
+  return directUrl(trackUrl(track, lossless), track.youtube_id);
 }
 
 /** Ready and either online or downloaded on this device. */

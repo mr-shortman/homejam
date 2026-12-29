@@ -457,6 +457,31 @@ def stream_response(
     return Paced(answer, uplink) if away and offline else answer
 
 
+class DirectOut(BaseModel):
+    # null: from the server.
+    url: str | None
+
+
+@router.get("/{track_id}/direct", response_model=DirectOut)
+def direct_address(
+    request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    lossless: bool = False,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> DirectOut:
+    """The way to a node for a player that must not be sent there by `/stream`: the one of iOS might take the
+    login along."""
+    track = get_visible_track(db, track_id, user.id)
+    kind = "flac" if lossless else "aac"
+    if track.status != "ready" or track.private_to is not None or is_at_home(request):
+        return DirectOut(url=None)
+    nodes: NodeMusic = request.app.state.node_music
+    who = f"{user.id} {request.client.host if request.client else ''}"
+    seconds = float(track.duration_s or 300)
+    return DirectOut(url=nodes.link(db, track.youtube_id, kind, who, default_rate(track, kind), seconds))
+
+
 @router.get("/{track_id}/stream.flac")
 def stream_flac(
     request: Request,

@@ -50,6 +50,7 @@ public protocol PlayerTransport: Sendable {
 public final class NetworkGate: @unchecked Sendable {
     private let lock = NSLock()
     private var closed: Bool
+    private var direct = false
 
     public init(closed: Bool = false) {
         self.closed = closed
@@ -58,6 +59,12 @@ public final class NetworkGate: @unchecked Sendable {
     public var isClosed: Bool {
         get { lock.withLock { closed } }
         set { lock.withLock { closed = newValue } }
+    }
+
+    /// The server knows a node that sends songs (`DirectSongs`).
+    public var directSongs: Bool {
+        get { lock.withLock { direct } }
+        set { lock.withLock { direct = newValue } }
     }
 }
 
@@ -161,6 +168,7 @@ public final class API: PlayerTransport, Sendable {
     /// A whole song in a file, which now belongs to the caller.
     public func song(_ track: Track) async throws -> URL {
         if gate.isClosed { throw APIError.offlineMode }
+        if let file = try await directSong(track) { return file }
         let (file, response) = try await session.download(for: request("GET", MediaPath.stream(track)))
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
@@ -168,6 +176,21 @@ public final class API: PlayerTransport, Sendable {
             throw APIError(status: status, code: "unknown_error")
         }
         return file
+    }
+
+    /// From a node, without the login; nil when that does not work.
+    private func directSong(_ track: Track) async throws -> URL? {
+        guard gate.directSongs, let answer = try? await get(DirectSongs.path(track, lossless: false), as: DirectAddress.self),
+            let url = answer.url.flatMap(URL.init(string:)), url.scheme == "https"
+        else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        let loaded = try? await session.download(for: request)
+        try Task.checkCancellation()
+        guard let loaded else { return nil }
+        if (loaded.1 as? HTTPURLResponse)?.statusCode == 200 { return loaded.0 }
+        try? FileManager.default.removeItem(at: loaded.0)
+        return nil
     }
 
     static func error(status: Int, body: Data) -> APIError {
@@ -238,6 +261,9 @@ public enum MediaPath {
         let suffix = lossless && track.sourceAudio?.flac == true ? ".flac" : ""
         return "/api/tracks/\(track.id)/stream\(suffix)?v=\(escaped(track.youtubeId))"
     }
+
+    /// A download is in no hurry: listeners go first on the line of the server.
+    public static func download(_ track: Track) -> String { stream(track) + "&offline=1" }
 
     public static func cover(_ coverId: String, large: Bool) -> String {
         "/api/covers/\(escaped(coverId))?size=\(large ? 600 : 120)"

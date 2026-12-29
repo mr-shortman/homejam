@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { useLocation } from "react-router";
 import { defineMessages, useLocale, useT } from "../../i18n";
 import { errorMessage } from "../../i18n/errors";
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
 import { useConnection } from "../../lib/connection";
 import { formatDateTime } from "../../lib/format";
 import type { BackupNode, BackupNodes } from "../../lib/types";
@@ -13,13 +13,14 @@ import { SetupFile } from "../../settings/SetupFile";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog, Dialog, DialogFooter } from "../../ui/Dialog";
 import { BackupKey } from "./BackupKey";
+import { NetworkCard } from "./NetworkCard";
 import { NodeCard, type BackupAction } from "./NodeCard";
 import { NODES_KEY, useNodes } from "./useNodes";
 
 const messages = defineMessages({
   en: {
     heading: "Nodes and backups",
-    intro: "A node is a small program on another computer, at home or with friends. Every night it gets an encrypted copy of everything. It cannot read the copy, and it needs no open port. It can also load music, so that not everything goes over the line of the server.",
+    intro: "A node is a small program on another computer, at home or with friends. Every night it gets an encrypted copy of everything. It cannot read the copy, and it needs no open port. It can also load music, keep songs that can be played, and send them directly to the listeners, so that not everything goes over the line of the server.",
     shared: "Songs in the last 24 hours: {own} by the server, {nodes} by nodes.",
     blocked: "YouTube blocks the line of the server until {when}. The nodes go on loading.",
     blockedAll: "YouTube blocks the line of the server until {when}.",
@@ -43,6 +44,12 @@ const messages = defineMessages({
     placeHint: "For example “Parents”. Leave it empty when it stands where the server does: then it shares its internet line, and YouTube counts both together.",
     loads: "Loads music for the server",
     loadsHint: "Songs and searches also go over its line. It sees what is loaded, but not for whom.",
+    keeps: "Keeps songs that can be played",
+    keepsHint: "Ordinary files with readable names, except private songs. What the server loses comes back from there. Whoever runs the node sets the space and can listen to them.",
+    delivers: "Sends songs directly to listeners",
+    deliversHint: "Needs an address with HTTPS that can be reached from outside (NODE_PUBLIC_URL). The node sees the addresses of the listeners, but not who they are.",
+    inBackup: "Songs also in the encrypted backup",
+    inBackupHint: "Off: songs that a node keeps in a form that can be played are left out, which saves space. Private songs are always in the backup.",
     limit: "Highest upload speed (Mbit/s)",
     limitHint: "Leaves room for the music on a slow line. Empty: no limit.",
     save: "Save",
@@ -54,13 +61,16 @@ const messages = defineMessages({
     deleteTitle: "Remove {name}?",
     deleteMessage: "It gets no more backups and can no longer connect. The backups on it stay until you delete them there.",
     deleteConfirm: "Remove",
+    emptyTitle: "{count} songs are only on {name}",
+    emptyMessage: "They would be lost. The node can be emptied first: then these songs come back to the server, and you can remove it afterwards.",
+    emptyConfirm: "Empty it first",
     renewTitle: "New token for {name}?",
     renewMessage: "The node can only connect again when it has the new token. Its backups stay.",
     renewConfirm: "Make a new token",
   },
   de: {
     heading: "Nodes und Backups",
-    intro: "Eine Node ist ein kleines Programm auf einem anderen Rechner, bei dir oder bei Freunden. Jede Nacht bekommt sie eine verschlüsselte Kopie von allem. Lesen kann sie die Kopie nicht, und sie braucht keinen offenen Port. Sie kann auch Musik laden, damit nicht alles über die Leitung des Servers geht.",
+    intro: "Eine Node ist ein kleines Programm auf einem anderen Rechner, bei dir oder bei Freunden. Jede Nacht bekommt sie eine verschlüsselte Kopie von allem. Lesen kann sie die Kopie nicht, und sie braucht keinen offenen Port. Sie kann auch Musik laden, abspielbare Songs aufbewahren und direkt an die Hörer schicken, damit nicht alles über die Leitung des Servers geht.",
     shared: "Songs in den letzten 24 Stunden: {own} vom Server, {nodes} von Nodes.",
     blocked: "YouTube sperrt die Leitung des Servers bis {when}. Die Nodes laden weiter.",
     blockedAll: "YouTube sperrt die Leitung des Servers bis {when}.",
@@ -84,6 +94,12 @@ const messages = defineMessages({
     placeHint: "Zum Beispiel „Eltern“. Lass ihn leer, wenn sie dort steht, wo der Server steht: Dann teilt sie sich seine Internetleitung, und YouTube zählt beide zusammen.",
     loads: "Lädt Musik für den Server",
     loadsHint: "Songs und Suchen gehen auch über ihre Leitung. Sie sieht, was geladen wird, aber nicht für wen.",
+    keeps: "Bewahrt abspielbare Songs auf",
+    keepsHint: "Normale Dateien mit lesbaren Namen, außer privaten Songs. Was dem Server verloren geht, kommt von dort zurück. Wer die Node betreibt, bestimmt den Platz und kann sie anhören.",
+    delivers: "Schickt Songs direkt an die Hörer",
+    deliversHint: "Braucht eine Adresse mit HTTPS, die von außen erreichbar ist (NODE_PUBLIC_URL). Die Node sieht die Adressen der Hörer, aber nicht, wer sie sind.",
+    inBackup: "Songs auch im verschlüsselten Backup",
+    inBackupHint: "Aus: Songs, die eine Node abspielbar aufbewahrt, bleiben draußen. Das spart Platz. Private Songs sind immer im Backup.",
     limit: "Maximale Upload-Geschwindigkeit (Mbit/s)",
     limitHint: "Lässt an einer langsamen Leitung Platz für die Musik. Leer: keine Grenze.",
     save: "Speichern",
@@ -95,6 +111,9 @@ const messages = defineMessages({
     deleteTitle: "{name} entfernen?",
     deleteMessage: "Sie bekommt keine Backups mehr und kann sich nicht mehr verbinden. Die Backups auf ihr bleiben, bis du sie dort löschst.",
     deleteConfirm: "Entfernen",
+    emptyTitle: "{count} Songs liegen nur auf {name}",
+    emptyMessage: "Sie wären verloren. Die Node lässt sich vorher leeren: Dann kommen diese Songs zum Server zurück, und du kannst sie danach entfernen.",
+    emptyConfirm: "Zuerst leeren",
     renewTitle: "Neuer Token für {name}?",
     renewMessage: "Die Node kann sich erst wieder verbinden, wenn sie den neuen Token hat. Ihre Backups bleiben.",
     renewConfirm: "Neuen Token machen",
@@ -107,6 +126,9 @@ type NodeFields = {
   name: string;
   place: string;
   loads_music: boolean;
+  keeps_music: boolean;
+  delivers: boolean;
+  songs_in_backup?: boolean;
   limit_mbit?: number | null;
 };
 
@@ -121,7 +143,10 @@ export function nodeComposeFile(serverUrl: string, token: string): string {
       BACKUP_FOLDER: /backup
       # Songs and searches of the server also go over the line of this computer.
       LOAD_MUSIC: "true"
+      # Songs that can be played, next to the backups: "all", "own" (only files of the users) or "false".
+      KEEP_MUSIC: "all"
       # BACKUP_MAX_GB: 200
+      # MUSIC_MAX_GB: 200
     volumes:
       - type: bind
         source: /mnt/disk/homejam-backup
@@ -147,6 +172,7 @@ export function NodesSection() {
   const [created, setCreated] = useState<{ id: number; token: string } | null>(null);
   const [editing, setEditing] = useState<BackupNode | "new" | null>(null);
   const [question, setQuestion] = useState<{ node: BackupNode; about: "delete" | "renew" } | null>(null);
+  const [full, setFull] = useState<{ node: BackupNode; songs: number } | null>(null);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["nodes"] });
 
   // The notice on the home page leads here. The sections above only have their height when they are loaded.
@@ -175,8 +201,13 @@ export function NodesSection() {
     },
   });
   const remove = useMutation({
-    mutationFn: (id: number) => api.delete<void>(`/api/nodes/${id}`),
-    onSuccess: (_, id) => {
+    mutationFn: ({ id }: BackupNode) => api.delete<void>(`/api/nodes/${id}`),
+    onError: (error, node) => {
+      if (error instanceof ApiError && error.code === "node_has_only_copies") {
+        setFull({ node, songs: Number(error.details.songs ?? 0) });
+      }
+    },
+    onSuccess: (_, { id }) => {
       setCreated((current) => (current?.id === id ? null : current));
       refresh();
     },
@@ -209,6 +240,7 @@ export function NodesSection() {
         <>
           {!data.available && <p className="text-sm text-danger">{t("noRestic")}</p>}
           <BackupKey state={data.key} />
+          <NetworkCard connected={connected} />
           <div className="card space-y-3 text-sm">
             <p className="font-medium">{copies(data)}</p>
             <Shared data={data} />
@@ -275,10 +307,23 @@ export function NodesSection() {
         onConfirm={() => {
           if (question === null) return;
           const { id } = question.node;
-          if (question.about === "delete") remove.mutate(id);
+          if (question.about === "delete") remove.mutate(question.node);
           else makeToken.mutate(() => api.post<{ id: number; token: string }>(`/api/nodes/${id}/token`));
         }}
         onClose={() => setQuestion(null)}
+      />
+      <ConfirmDialog
+        open={full !== null}
+        title={t("emptyTitle", { count: full?.songs.toLocaleString(locale) ?? "", name: full?.node.name ?? "" })}
+        message={t("emptyMessage")}
+        confirmLabel={t("emptyConfirm")}
+        onConfirm={() => {
+          if (full === null) return;
+          const { id } = full.node;
+          remove.reset();
+          change.mutate(() => api.patch<BackupNodes>(`/api/nodes/${id}`, { leaving: true }));
+        }}
+        onClose={() => setFull(null)}
       />
     </section>
   );
@@ -354,6 +399,33 @@ function HourSelect({ hour, disabled, onChange }: { hour: number; disabled: bool
   );
 }
 
+interface ChoiceProps {
+  id: string;
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+function Choice({ id, label, hint, checked, onChange }: ChoiceProps) {
+  return (
+    <div>
+      <label className="flex min-h-9 items-center gap-2 text-sm font-medium">
+        <input
+          type="checkbox"
+          checked={checked}
+          aria-describedby={`${id}-hint`}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        {label}
+      </label>
+      <p id={`${id}-hint`} className="text-sm text-text-muted">
+        {hint}
+      </p>
+    </div>
+  );
+}
+
 interface NodeDialogProps {
   /** null: a new one. */
   node: BackupNode | null;
@@ -366,6 +438,9 @@ function NodeDialog({ node, onSave, onClose }: NodeDialogProps) {
   const [name, setName] = useState(node?.name ?? t("defaultName"));
   const [place, setPlace] = useState(node?.place ?? "");
   const [loads, setLoads] = useState(node?.loads_music ?? true);
+  const [keeps, setKeeps] = useState(node?.keeps_music ?? true);
+  const [delivers, setDelivers] = useState(node?.delivers ?? true);
+  const [inBackup, setInBackup] = useState(node?.songs_in_backup ?? true);
   const [limit, setLimit] = useState(node?.limit_mbit?.toString() ?? "");
   const locale = useLocale((state) => state.locale);
   // The dialog stays open with what was typed until the server has it.
@@ -374,8 +449,11 @@ function NodeDialog({ node, onSave, onClose }: NodeDialogProps) {
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim()) return;
-    const fields: NodeFields = { name: name.trim(), place: place.trim(), loads_music: loads };
-    if (node !== null) fields.limit_mbit = limit === "" ? null : Number(limit);
+    const fields: NodeFields = { name: name.trim(), place: place.trim(), loads_music: loads, keeps_music: keeps, delivers };
+    if (node !== null) {
+      fields.limit_mbit = limit === "" ? null : Number(limit);
+      fields.songs_in_backup = inBackup;
+    }
     save.mutate(fields);
   }
 
@@ -411,20 +489,12 @@ function NodeDialog({ node, onSave, onClose }: NodeDialogProps) {
             {t("placeHint")}
           </p>
         </div>
-        <div>
-          <label className="flex min-h-9 items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={loads}
-              aria-describedby="node-loads-hint"
-              onChange={(event) => setLoads(event.target.checked)}
-            />
-            {t("loads")}
-          </label>
-          <p id="node-loads-hint" className="text-sm text-text-muted">
-            {t("loadsHint")}
-          </p>
-        </div>
+        <Choice id="node-loads" label={t("loads")} hint={t("loadsHint")} checked={loads} onChange={setLoads} />
+        <Choice id="node-keeps" label={t("keeps")} hint={t("keepsHint")} checked={keeps} onChange={setKeeps} />
+        <Choice id="node-delivers" label={t("delivers")} hint={t("deliversHint")} checked={delivers} onChange={setDelivers} />
+        {node !== null && (
+          <Choice id="node-in-backup" label={t("inBackup")} hint={t("inBackupHint")} checked={inBackup} onChange={setInBackup} />
+        )}
         {node !== null && (
           <div>
             <label htmlFor="node-limit" className="block text-sm font-medium">

@@ -513,3 +513,36 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     #expect(song.artists == ["DJ"] && song.durationS == 90 && song.existingTrackId == nil)
     #expect(song.youtubeId == nil && song.link == "https://soundcloud.com/a/b")
 }
+
+@Test func songsFromANode() {
+    var direct = DirectSongs()
+    func asks(_ id: Int, _ now: Date) -> Bool { direct.shouldAsk(song(id), lossless: false, now: now) }
+    let start = Date(timeIntervalSince1970: 1000)
+    #expect(DirectSongs.path(song(1), lossless: true) == "/api/tracks/1/direct?lossless=true")
+    #expect(MediaPath.download(song(1)) == "/api/tracks/1/stream?v=video1&offline=1")
+    #expect(asks(1, start))
+    #expect(direct.isAsking(song(1), lossless: false))
+    #expect(!asks(1, start))
+    direct.answered(song(1), lossless: false, "https://b.example/m/1.x/video1.m4a", now: start)
+    #expect(direct.url(song(1), lossless: false, now: start)?.host == "b.example")
+    #expect(direct.url(song(1), lossless: true, now: start) == nil)
+    // The way is closed after some hours, so an old one is asked for again.
+    let later = start.addingTimeInterval(DirectSongs.keptS)
+    #expect(direct.url(song(1), lossless: false, now: later) == nil)
+    #expect(asks(1, later))
+    // Never without encryption, and "no node" is an answer as well.
+    for address in ["http://b.example/x", nil] {
+        direct.answered(song(2), lossless: false, address, now: start)
+        #expect(direct.url(song(2), lossless: false, now: start) == nil)
+        #expect(!asks(2, start))
+    }
+    for id in 3...5 {
+        direct.answered(song(id), lossless: false, "https://b.example/x", now: start)
+        #expect(direct.url(song(id), lossless: false, now: start) != nil)
+        direct.hasFailed(song(id), now: start)
+    }
+    // Three in a row: something is in the way.
+    #expect(!asks(6, start))
+    direct.reset()
+    #expect(asks(6, start))
+}

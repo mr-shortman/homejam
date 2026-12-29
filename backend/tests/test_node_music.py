@@ -72,6 +72,9 @@ class FakeNodes:
     def publish(self) -> None:
         pass
 
+    def tell_listeners(self) -> None:
+        pass
+
     def close(self, answer: Answer) -> None:
         answer.close()
 
@@ -435,6 +438,7 @@ def test_listeners_get_songs_from_a_node(
     node = add_node(c)
     nodes.add(node, url="https://one.example")
     music.step()
+    assert c.get("/api/auth/me").json()["direct_songs"]
     url = f"/api/tracks/{song}/stream"
     answer = c.get(url, params={"direct": True})
     assert answer.status_code == 307 and answer.headers["cache-control"] == "private, no-store"
@@ -443,6 +447,9 @@ def test_listeners_get_songs_from_a_node(
     until, sign = head.split(".")
     assert name == "song0000001.m4a" and sign == signature(nodes.keys[node], f"{until}/{name}")
     assert 6 * 3600 <= int(until) - time.time() <= 12 * 3600
+    assert c.get(f"/api/tracks/{song}/direct").json() == {"url": target}
+    assert c.get(f"/api/tracks/{private}/direct").json() == {"url": None}
+    assert c.get(f"/api/tracks/{song}/direct", params={"lossless": True}).json() == {"url": None}
     # The same address again, so that a browser may keep what it has.
     assert c.get(url, params={"direct": True}).headers["location"] == target
     page = c.get("/login").headers["content-security-policy"]
@@ -487,6 +494,7 @@ def test_only_nodes_that_can_be_reached(
         reach[answer] = music._state(node).reach
     assert reach == {None: "no_answer", "only_ipv6": "only_ipv6", "something": "wrong_answer"}
     assert music._state(near).reach == "at_home" and music.hosts() == []
+    assert not c.get("/api/auth/me").json()["direct_songs"]
     c.patch(f"/api/nodes/{node}", json={"delivers": False})
     music.step()
     assert music._state(node).reach == "off"

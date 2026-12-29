@@ -46,6 +46,8 @@ class MeOut(UserOut):
     analyze_private: bool
     # The apps may be newer than the server: this one has the explore page and goes on with lists.
     can_explore: bool = True
+    # A node can send songs to listeners: their players may ask for that with `direct=1`.
+    direct_songs: bool = False
 
 
 class InviteOut(ApiModel):

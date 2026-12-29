@@ -39,6 +39,8 @@ export interface Me extends User {
   smart_shuffle_every: number;
   /** Only the phone apps need it, which can be newer than the server. */
   can_explore?: boolean;
+  /** A node can send songs directly, see `player/direct.ts`. */
+  direct_songs?: boolean;
 }
 
 export interface ArtistRef {
@@ -798,6 +800,41 @@ export interface BackupNode {
   last_check_ok: boolean | null;
   loads_music: boolean;
   load: MusicLoad;
+  /** Whether it gets songs that can be played, and sends them to listeners. */
+  keeps_music: boolean;
+  delivers: boolean;
+  /** Whether the encrypted backup has the songs as well that nodes keep. */
+  songs_in_backup: boolean;
+  /** It is being emptied before it goes. */
+  leaving: boolean;
+  music: NodeMusic | null;
+}
+
+export interface NodeMusic {
+  /** Which songs whoever runs the node takes; null: it stores none. */
+  takes: "all" | "own" | null;
+  storage: { total_bytes: number; free_bytes: number; used_bytes: number; deleted_bytes: number } | null;
+  problem: string | null;
+  /** It also has the folder of another server. */
+  library: boolean;
+  songs: number;
+  bytes: number;
+  /** What it still gets, or what still has to come back while it is emptied. */
+  waiting: number;
+  waiting_bytes: number;
+  url: string | null;
+  reach: "off" | "unknown" | "ok" | "no_answer" | "wrong_answer" | "only_ipv6" | "at_home";
+  listeners: number;
+}
+
+/** The line of the server and the space for its music. */
+export interface Network {
+  /** null: nobody has said how fast it is. */
+  uplink_mbit: number | null;
+  listeners: number;
+  reserved_mbit: number;
+  /** null: all music stays on the server. */
+  music_limit_gb: number | null;
 }
 
 export interface BackupNodes {

@@ -18,6 +18,7 @@ final class Account {
     let answers: AnswerCache
     let images: ImageStore
     @ObservationIgnored let recent: RecentSongs
+    @ObservationIgnored private var direct = DirectSongs()
     let downloads: Downloads
     let party: PartySync
     private let plays: PlayOutbox
@@ -46,6 +47,7 @@ final class Account {
         self.login = login
         self.onLoggedOut = onLoggedOut
         me = login.user
+        api.gate.directSongs = login.user.directSongs == true
         server = login.server
         let offlineMode = UserDefaults.standard.bool(forKey: Account.offlineModeKey)
         let api = API(
@@ -334,17 +336,39 @@ final class Account {
     private var playsHere: Bool { makesSound && player.isPlaying }
 
     /// A track for a player: the downloaded file, the copy of a song heard before, or the stream with the login. `isLocal`
-    /// says that it is a download.
-    func playerItem(_ track: Track, lossless: Bool = false) -> (item: AVPlayerItem, isLocal: Bool) {
-        if let file = downloads.audioFile(track.youtubeId) { return (AVPlayerItem(url: file), true) }
-        if !lossless, let file = recent.file(track.youtubeId) { return (AVPlayerItem(url: file), false) }
+    /// says that it is a download, `isDirect` that it comes from a node, without the login.
+    func playerItem(_ track: Track, lossless: Bool = false) -> (item: AVPlayerItem, isLocal: Bool, isDirect: Bool) {
+        if let file = downloads.audioFile(track.youtubeId) { return (AVPlayerItem(url: file), true, false) }
+        if !lossless, let file = recent.file(track.youtubeId) { return (AVPlayerItem(url: file), false, false) }
+        if let url = direct.url(track, lossless: lossless) {
+            let item = AVPlayerItem(url: url)
+            item.preferredForwardBufferDuration = 120
+            return (item, false, true)
+        }
         let asset = AVURLAsset(
             url: api.url(MediaPath.stream(track, lossless: lossless)), options: ["AVURLAssetHTTPHeaderFieldsKey": api.headers])
         let item = AVPlayerItem(asset: asset)
         // Enough for a tunnel or a change of network.
         item.preferredForwardBufferDuration = 120
-        return (item, false)
+        return (item, false, false)
     }
+
+    /// Asks for the way to a node that has this song. False while the answer is on its way, `ready` says when it is there.
+    func knowsWay(to track: Track, lossless: Bool, ready: @escaping @MainActor () -> Void) -> Bool {
+        guard me.directSongs == true, downloads.audioFile(track.youtubeId) == nil, !connectivity.offlineMode else { return true }
+        if direct.shouldAsk(track, lossless: lossless) {
+            Task {
+                let answer: DirectAddress? = try? await api.get(DirectSongs.path(track, lossless: lossless))
+                direct.answered(track, lossless: lossless, answer?.url)
+                ready()
+            }
+        }
+        return !direct.isAsking(track, lossless: lossless)
+    }
+
+    func directWorked() { direct.worked() }
+    func directFailed(_ track: Track) { direct.hasFailed(track) }
+    func directAgain() { direct.reset() }
 
     private func playerChanged() {
         engine.update()
@@ -422,6 +446,7 @@ final class Account {
         // The default was changed in the web app: it counts again.
         if let known = self.me.importPrivate, known != me.importPrivate { chosenPrivate = nil }
         self.me = me
+        api.gate.directSongs = me.directSongs == true
         login.user = me
         Keychain.write(login)
         engine.update()

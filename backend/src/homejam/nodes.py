@@ -227,6 +227,10 @@ class NodeHub:
         self.wake()
         self._events.publish(replace(changed("devices"), user_id=0))
 
+    def tell_listeners(self) -> None:
+        """Whether a node can send them songs is a part of what an app knows about its user. Thread-safe."""
+        self._events.publish(changed("me"))
+
     # --- requests -------------------------------------------------------------------------------------------
 
     async def request(

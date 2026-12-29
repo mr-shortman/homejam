@@ -683,6 +683,7 @@ class NodeMusic:
         if state.reach != before:
             logger.info("Listeners and node %s: %s", node.id, state.reach)
             self._hub.publish()
+            self._hub.tell_listeners()
 
     def _key(self, node_id: int) -> str:
         with self._sessions() as db:
