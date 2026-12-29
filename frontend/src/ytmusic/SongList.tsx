@@ -3,6 +3,7 @@ import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { formatDuration } from "../lib/format";
 import type { YtMusicTrack } from "../lib/types";
+import { musicUrl, playList } from "../player/instant";
 import { InstantMark, InstantTitle } from "../player/InstantPlay";
 import { IconButton } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
@@ -12,14 +13,20 @@ import { messages } from "./messages";
 import { useImportSong } from "./mutations";
 import { Thumbnail } from "./Thumbnail";
 
-function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
+interface SongRowProps {
+  song: YtMusicTrack;
+  number?: number;
+  onPlay?: () => void;
+}
+
+function SongRow({ song, number, onPlay }: SongRowProps) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const show = useToast((state) => state.show);
   const importSong = useImportSong();
   const { youtube_id: youtubeId } = song;
   const album = number === undefined ? song.album : null;
-  const instant = youtubeId === null ? null : { ...song, url: `https://music.youtube.com/watch?v=${youtubeId}` };
+  const instant = youtubeId === null ? null : { ...song, url: musicUrl(youtubeId) };
   const mark = instant && <InstantMark song={instant} />;
 
   return (
@@ -37,14 +44,16 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
           </span>
         )}
         <div className="min-w-0 flex-1">
-          {instant ? <InstantTitle song={instant} /> : <div className="truncate font-semibold">{song.title}</div>}
+          {instant ? <InstantTitle song={instant} onPlay={onPlay} /> : <div className="truncate font-semibold">{song.title}</div>}
           <div className="truncate text-sm text-text-muted">
             <ArtistNames of={song} />
             {song.artists.length > 0 && album && " · "}
             {album}
           </div>
         </div>
-        <span className="shrink-0 text-sm text-text-muted tabular-nums">{formatDuration(song.duration_s)}</span>
+        {song.duration_s !== null && (
+          <span className="shrink-0 text-sm text-text-muted tabular-nums">{formatDuration(song.duration_s)}</span>
+        )}
         <span className="relative flex size-11 shrink-0 items-center justify-center">
           {youtubeId === null ? (
             <span className="sr-only">{t("unavailable")}</span>
@@ -76,12 +85,29 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
   );
 }
 
-/** YouTube Music songs, each with a download button; `numbered` shows album positions instead of covers. */
-export function SongList({ songs, numbered = false }: { songs: YtMusicTrack[]; numbered?: boolean }) {
+interface SongListProps {
+  songs: YtMusicTrack[];
+  /** Shows album positions instead of covers. */
+  numbered?: boolean;
+  /** After a song the next ones of the list play. */
+  continuous?: boolean;
+  /** Always one column. */
+  narrow?: boolean;
+  /** So many of the songs stand there; the others follow only when the list plays. */
+  shown?: number;
+}
+
+/** YouTube Music songs, each with a download button. */
+export function SongList({ songs, numbered = false, continuous = false, narrow = false, shown }: SongListProps) {
   return (
-    <ul className={numbered ? "" : "grid grid-cols-1 gap-x-6 xl:grid-cols-2"}>
-      {songs.map((song, index) => (
-        <SongRow key={song.youtube_id ?? `row-${index}`} song={song} number={numbered ? index + 1 : undefined} />
+    <ul className={numbered || narrow ? "" : "grid grid-cols-1 gap-x-6 xl:grid-cols-2"}>
+      {songs.slice(0, shown).map((song, index) => (
+        <SongRow
+          key={song.youtube_id ?? `row-${index}`}
+          song={song}
+          number={numbered ? index + 1 : undefined}
+          onPlay={continuous ? () => playList(songs, index) : undefined}
+        />
       ))}
     </ul>
   );

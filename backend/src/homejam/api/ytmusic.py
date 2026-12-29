@@ -106,7 +106,7 @@ def _artist_ids(item: YtmTrack | YtmRelease) -> list[str | None]:
     return list(item.artist_ids) or [None] * len(item.artists)
 
 
-def _track_outs(db: Session, user: User, tracks: Sequence[YtmTrack]) -> list[YtmTrackOut]:
+def ytm_track_outs(db: Session, user: User, tracks: Sequence[YtmTrack]) -> list[YtmTrackOut]:
     ids = [track.youtube_id for track in tracks if track.youtube_id is not None]
     existing = existing_track_ids(db, user.id, ids)
     return [
@@ -171,7 +171,7 @@ def search_ytmusic(
     except YtMusicError as exc:
         raise ytmusic_app_error(exc) from exc
     return YtmSearchOut(
-        songs=_track_outs(db, user, result.songs),
+        songs=ytm_track_outs(db, user, result.songs),
         albums=[_release_out(release) for release in result.albums],
         artists=[_artist_ref_out(artist) for artist in result.artists],
     )
@@ -190,7 +190,9 @@ def get_ytmusic_album(
         raise ytmusic_app_error(exc) from exc
     remember_releases(db, [album])
     db.commit()
-    return YtmAlbumOut(**_release_out(album.release).model_dump(), tracks=_track_outs(db, user, album.tracks))
+    return YtmAlbumOut(
+        **_release_out(album.release).model_dump(), tracks=ytm_track_outs(db, user, album.tracks)
+    )
 
 
 @router.post("/albums/{browse_id}/import", response_model=JobDetailOut, status_code=201)

@@ -8,6 +8,7 @@ import { PrivateSwitch } from "../import/PrivateSwitch";
 import { api } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import type { YtMusicAlbum } from "../lib/types";
+import { PlayListButton } from "../player/InstantPlay";
 import { Button } from "../ui/Button";
 import { DetailHeader } from "../ui/DetailHeader";
 import { Spinner } from "../ui/Spinner";
@@ -62,8 +63,9 @@ export function YtMusicAlbumPage() {
         title={album.title}
         actions={
           <>
+            <PlayListButton songs={album.tracks} />
             <Button
-              variant="primary"
+              variant="tonal"
               size="lg"
               disabled={complete || available.length === 0 || importAlbum.isPending}
               onClick={() => importAlbum.mutate(id, { onSuccess: showStarted })}
@@ -88,7 +90,7 @@ export function YtMusicAlbumPage() {
           {errorMessage(importAlbum.error, locale)}
         </p>
       )}
-      <SongList songs={album.tracks} numbered />
+      <SongList songs={album.tracks} numbered continuous />
     </div>
   );
 }

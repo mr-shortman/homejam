@@ -157,14 +157,15 @@ fun MusicAlbumPage(id: String) = Loaded<YtMusicAlbum>("/api/ytmusic/albums/${esc
                         Label((album.artists + listOfNotNull(album.year?.toString())).joinToString(" · "), style = Type.second)
                     }
                 }
-                MainButton(text(if (complete) R.string.in_library else R.string.import_album), {
+                PlayListButton(album.tracks)
+                QuietButton(text(if (complete) R.string.in_library else R.string.import_album), {
                     requested = true
                     account.import("/api/ytmusic/albums/${escaped(id)}/import", album.title, { requested = false })
                 }, icon = if (complete) Icons.Check else Icons.ArrowDownToLine, enabled = !requested && !complete && account.connectivity.online)
                 if (!complete) PrivateSwitch()
             }
         }
-        itemsIndexed(album.tracks) { index, song -> MusicTrackRow(song, index + 1) }
+        items(album.tracks.size) { MusicTrackRow(album.tracks, it, numbered = true) }
     }
 }
 

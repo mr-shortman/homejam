@@ -1,4 +1,5 @@
-"""Hearing a search result at once: the song is borrowed like one of a radio and loaded before all others."""
+"""Hearing a song at once that is not in the library: it is borrowed like one of a radio and loaded before all
+others. Of a list the songs after it follow (`follow.py`)."""
 
 import asyncio
 import time
@@ -13,6 +14,7 @@ from homejam.api.imports import get_downloader, get_preview_cache
 from homejam.db import get_db
 from homejam.downloader import Downloader, DownloadError
 from homejam.errors import AppError
+from homejam.follow import FollowHub
 from homejam.importer import PreviewCache, get_soundcloud_info, parse_ref
 from homejam.metadata import extract_metadata
 from homejam.models import Track, User
@@ -23,15 +25,26 @@ from homejam.security import current_user
 from homejam.soundcloud import SoundcloudRef
 from homejam.visibility import is_visible
 from homejam.worker import Worker
-from homejam.youtube_url import UrlError
+from homejam.youtube_url import VIDEO_ID_RE, UrlError
 
 router = APIRouter(prefix="/api", tags=["instant"])
 
 # So long one request waits for the song. The app then asks again, so that no proxy gives up.
 HOLD_S = 8.0
+MAX_NEXT = 200
 _POLL_S = 0.1
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
+class NextSongIn(BaseModel):
+    """A song of YouTube Music."""
+
+    youtube_id: str = Field(pattern=VIDEO_ID_RE.pattern)
+    title: Name
+    artists: list[Name] = Field(min_length=1, max_length=50)
+    album: Name | None = None
+    duration_s: int | None = Field(default=None, ge=0, le=7 * 24 * 3600)
 
 
 class InstantIn(BaseModel):
@@ -46,6 +59,9 @@ class InstantIn(BaseModel):
     duration_s: int | None = Field(default=None, ge=0, le=7 * 24 * 3600)
     # This tap was asked about before, and the song was still loading.
     again: bool = False
+    # The songs after it in a list. The app then plays it with the context `explore` and the id of its track.
+    # Also when there are none: an earlier list with the same first song must not go on.
+    then: list[NextSongIn] | None = Field(default=None, max_length=MAX_NEXT)
 
 
 def _song(body: InstantIn, downloader: Downloader, cache: PreviewCache) -> tuple[RadioEntry, str | None]:
@@ -89,6 +105,7 @@ async def play_now(
     """The track as soon as it can be played. Not `ready` means: it still loads, ask again."""
     hub: RadioHub = request.app.state.radio
     worker: Worker = request.app.state.worker
+    follow: FollowHub = request.app.state.follow
     sessions: sessionmaker[Session] = request.app.state.sessionmaker
     user_id = user.id
     # No connection is kept while the song loads.
@@ -128,4 +145,7 @@ async def play_now(
         await run_in_threadpool(finish, out)
     if out.status == "failed":
         raise AppError(422, out.error_code or "unknown_error", "The song could not be loaded")
+    if out.status == "ready" and body.then is not None:
+        songs = [RadioEntry(**song.model_dump()) for song in body.then]
+        await run_in_threadpool(follow.remember, user_id, out.id, songs)
     return out

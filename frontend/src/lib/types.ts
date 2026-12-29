@@ -10,7 +10,7 @@ export type Visibility = "private" | "shared" | "collaborative";
 export type JobStatus = "queued" | "running" | "done" | "failed";
 export type JobItemStatus = "queued" | "downloading" | "processing" | "done" | "reused" | "failed" | "skipped";
 export type RepeatMode = "off" | "all" | "one";
-export type ContextType = "playlist" | "album" | "artist" | "liked" | "tracks" | "search" | "radio";
+export type ContextType = "playlist" | "album" | "artist" | "liked" | "tracks" | "search" | "radio" | "explore";
 
 export interface UserRef {
   id: number;
@@ -37,6 +37,8 @@ export interface Me extends User {
   show_radios: boolean;
   /** The smart shuffle adds one song after this many of the list, 1 to 10. */
   smart_shuffle_every: number;
+  /** Only the phone apps need it, which can be newer than the server. */
+  can_explore?: boolean;
 }
 
 export interface ArtistRef {
@@ -859,6 +861,45 @@ export interface HomeData {
   unheard: Track[];
   /** Good songs to begin a radio with. */
   radio_songs: Track[];
+  /** Pictures for the card that leads to the explore page; missing in what the browser kept from an older server. */
+  explore_covers?: string[];
+}
+
+export interface Explore {
+  /** The songs and artists of today are still being looked for. */
+  loading: boolean;
+  /** The error code of why there are none today. */
+  problem: string | null;
+  songs: YtMusicTrack[];
+  artists: NewArtist[];
+  releases: NewRelease[];
+}
+
+export interface NewArtist extends YtMusicArtistRef {
+  /** The artist of the user it is similar to. */
+  similar_to: string;
+  songs: YtMusicTrack[];
+}
+
+export interface MoodGroup {
+  title: string;
+  moods: { id: string; title: string }[];
+}
+
+export interface MixRef {
+  id: string;
+  title: string;
+  thumbnail_url: string | null;
+}
+
+export interface MoodPage {
+  title: string;
+  groups: { title: string; mixes: MixRef[] }[];
+}
+
+export interface Mix extends MixRef {
+  description: string | null;
+  songs: YtMusicTrack[];
 }
 
 export interface AdminStats {

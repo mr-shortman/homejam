@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
+from pydantic import Field
 from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -73,6 +74,8 @@ class HomeOut(ApiModel):
     unheard: list[TrackOut]
     # Good songs to begin a radio with.
     radio_songs: list[TrackOut]
+    # Pictures for the card that leads to the explore page (`explore.py`); there may be none yet.
+    explore_covers: list[str] = Field(default_factory=list)
 
 
 def _track_options() -> tuple[Any, ...]:

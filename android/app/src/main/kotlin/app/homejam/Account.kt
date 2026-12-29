@@ -16,6 +16,9 @@ import app.homejam.net.Connectivity
 import app.homejam.net.CoverColor
 import app.homejam.net.KnownVersions
 import app.homejam.net.InstantSong
+import app.homejam.net.NextSong
+import app.homejam.net.YtMusicAlbum
+import app.homejam.net.YtMusicTrack
 import app.homejam.net.Me
 import app.homejam.net.PartyView
 import app.homejam.net.PlayerContext
@@ -745,7 +748,7 @@ class Account(private val app: App, me: Me) {
         instant = null
     }
 
-    /** The link of the search result that plays as soon as it is loaded. */
+    /** The link of the song, or the key of the list, that plays as soon as it is loaded. */
     var instant by mutableStateOf<String?>(null)
         private set
     private var instantJob: Job? = null
@@ -754,31 +757,62 @@ class Account(private val app: App, me: Me) {
      * Plays a song that is not in the library. The server borrows it like a song of a radio and answers when it can be
      * played. Only the last choice counts, and what another device started meanwhile goes on.
      */
-    fun playNow(song: InstantSong) {
-        if (instant == song.url || player.role == PlayerRole.PARTY) return
+    fun playNow(song: InstantSong) = choose(song.url) { isWanted -> play(song, isWanted) { PlayerContext("search") } }
+
+    /**
+     * Plays a song of a list of YouTube Music, and then the others, which the server adds to the queue. Without [index] the
+     * list from its beginning, or with the shuffle from any of its songs.
+     */
+    fun playList(songs: List<YtMusicTrack>, index: Int? = null) {
+        val (song, following) = startOf(songs, index) ?: return
+        choose(song.url) { isWanted -> playFirst(song, following, isWanted) }
+    }
+
+    /** Plays a list whose songs have to be looked up first; [key] stands in [instant] meanwhile. */
+    fun playAlbum(id: String, key: String) = choose(key) { isWanted ->
+        val album: YtMusicAlbum = api.get("/api/ytmusic/albums/${escaped(id)}")
+        val (song, following) = startOf(album.tracks, null) ?: return@choose
+        playFirst(song, following, isWanted)
+    }
+
+    private suspend fun playFirst(song: InstantSong, following: List<NextSong>, isWanted: () -> Boolean) =
+        if (me.canExplore) play(song.copy(then = following), isWanted) { PlayerContext(PlayerContext.EXPLORE, it.id) }
+        else play(song, isWanted) { PlayerContext("search") }
+
+    private fun startOf(songs: List<YtMusicTrack>, index: Int?): Pair<InstantSong, List<NextSong>>? {
+        val shuffle = player.state.shuffle
+        val available = songs.filter { it.youtubeId != null }
+        val first = if (index != null) available.indexOf(songs[index]) else if (shuffle) available.indices.randomOrNull() ?: -1 else 0
+        val song = available.getOrNull(first) ?: return null
+        return InstantSong.of(song)?.let { it to NextSong.after(first, available, shuffle) }
+    }
+
+    private fun choose(key: String, run: suspend (isWanted: () -> Boolean) -> Unit) {
+        if (instant == key || player.role == PlayerRole.PARTY) return
         forgetInstant()
-        instant = song.url
+        instant = key
         val before = player.state.context
         fun isWanted() = player.state.context == before && player.role != PlayerRole.PARTY
         instantJob = scope.launch {
             try {
-                var tries = 0
-                while (isWanted()) {
-                    val body = ApiJson.encodeToJsonElement(song.copy(again = tries > 0)).jsonObject
-                    val track: Track = api.request("POST", "/api/instant", body)
-                    if (track.isReady) {
-                        if (isWanted()) sync.playContext(listOf(track), 0, PlayerContext("search"))
-                        break
-                    }
-                    if (++tries == INSTANT_TRIES) {
-                        say(R.string.error_unknown)
-                        break
-                    }
-                }
+                run(::isWanted)
             } catch (e: IOException) {
                 if (isWanted()) fail(e)
             }
             instant = null
+        }
+    }
+
+    private suspend fun play(song: InstantSong, isWanted: () -> Boolean, context: (Track) -> PlayerContext) {
+        var tries = 0
+        while (isWanted()) {
+            val body = ApiJson.encodeToJsonElement(song.copy(again = tries > 0)).jsonObject
+            val track: Track = api.request("POST", "/api/instant", body)
+            if (track.isReady) {
+                if (isWanted()) sync.playContext(listOf(track), 0, context(track))
+                return
+            }
+            if (++tries == INSTANT_TRIES) return say(R.string.error_unknown)
         }
     }
 

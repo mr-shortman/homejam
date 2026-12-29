@@ -48,7 +48,7 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Spotify imports are reviewed before anything is downloaded.** They are playlists and artists without a later re-sync. Links end at 500
   tracks, CSV files have no limit.
 - **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
-- **Only the radio and liked artists bring songs from outside.** The radio (decided 2026-12-23, before that recommendations were not
+- **Only the radio, liked artists and the explore page bring songs from outside.** The radio (decided 2026-12-23, before that recommendations were not
   wanted) begins with a song somebody chose. YouTube Music suggests what follows, never what others on this server hear, because that would tell what they hear.
 - **An artist with a heart is a subscription** (`releases.py`, decided 2026-12-28; before that subscriptions were not wanted). The server looks
   for new releases once a day and imports them for that user, private or shared as the setting for imports says. It takes what came out since
@@ -64,8 +64,14 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Songs of a radio are borrowed.** They belong only to the listener, are in no list and disappear after 48 hours. A like, a playlist
   or "Keep" makes them normal songs, private or shared like an import. Nothing comes into the shared library by itself.
 - **A search result plays at once** (`api/instant.py`, decided 2026-12-28). It is borrowed like a song of a radio, so trying something out
-  leaves no trace in the library; "+" keeps it. Only the song itself plays, nothing follows it, because more would be downloads nobody asked
-  for. A party has no such songs, since it plays only shared ones.
+  leaves no trace in the library; "+" keeps it. Of a search only the song itself plays, nothing follows it, because more would be downloads
+  nobody asked for. A party has no such songs, since it plays only shared ones.
+- **The explore page is the place for what is not in the library** (`explore.py`, decided 2026-12-29). It has a page of its own, to which a card
+  on the home page leads: about 30 songs and eight artists for today, new releases, and the moods and genres of YouTube Music. The
+  home page itself still suggests only what is there. What somebody explores is only for them: friends do not see it.
+- **After a song of a list the others play** (`follow.py`): of the explore page, a mix, and an album of YouTube Music. Two are loaded in
+  advance, not the whole list as for a radio, because most lists are left after some songs. With only one, whoever skips quickly would
+  run out of them, and "next" at the end of the queue begins it anew.
 - **What somebody skips in a radio is only for them,** also hidden from admins, and can be deleted in the settings.
 - **Not wanted:** video, splitting mixes by chapters, Subsonic API.
 - **Ideas for later:** crossfade on Chromecast, Sonos and DLNA, forking, merging and following playlists without a connection, desktop app for
@@ -553,6 +559,30 @@ shows it.
 - **All apps begin a radio the same way** (`startRadio` in `store.ts`, `QueueRules.kt` and `QueueRules.swift`, cases in
   `queue-cases.json`): the song goes on when it plays already, and what the user queued stays. The server has no copy of this rule.
 
+### Explore page and lists (`explore.py`, `follow.py`)
+
+- **YouTube Music is asked for the radios of six songs the user heard or liked lately,** one of each artist, others every day, and Spotify for
+  three of them. Of each radio one song is taken in turn. As one list by rank, as in a radio, the page was full of the greatest hits, because
+  songs of different kinds have only those in common.
+- **The page stays the same for a day** (UTC) and is stored, because making it takes 25 to 30 requests and some seconds. It is made when somebody
+  opens it, and prepared by the hourly tick for those who did in the last two weeks. For all others nothing is asked. Songs and artists
+  come back only when nothing else is left, those from the longest ago first.
+- **The apps hear with the topic `radio` that it is there.** A topic of its own would be unknown to older apps. In case it gets lost they
+  ask every five seconds.
+- **A mix is the radio of a playlist, not the playlist** (`YtMusicClient.mix`). Without an account the playlists for moods and genres contain
+  the music videos, with intros and without albums; their radio has the recordings of the albums. It brings others every time, so the
+  answer is kept for twelve hours. Playlists that users of YouTube Music made are left out.
+- **The server puts the next songs into the queue,** so that it works on every device and speaker, also when the app sleeps. The app plays the tapped song
+  with the context `explore` and the id of its track, and sends the rest of the list with the request for it (`then`). As long as the
+  session has this context and plays, the server goes on. While the shuffle is on, it draws from the rest.
+- **Clearing the queue ends the list.** The server only sees that all songs it had added are gone without having played. A single one that is taken
+  out does not end it, as long as another one is there.
+- **The lists are only in memory.** After a restart of the server the music ends with what is in the queue.
+- **Apps can be newer than the server:** without `can_explore` in `/api/auth/me` they play a song of an album alone, and without `explore_covers`
+  in the answer for the home page they show no card.
+- **The newest track is never cleaned up** (`RadioHub.clean_up`). SQLite gives the ids above the highest one again, and an app that was closed for
+  some days still knows the old song by this id. It would show the new one with its name.
+
 ## 7. Bridge (`bridge/`)
 
 The server cannot reach the speakers, and the speakers know neither the login nor a VPN. The bridge runs at home, connects
@@ -693,6 +723,7 @@ one: it cannot check it first (the page may talk only to its own server), and an
 
 ## 11. Not yet tried on real devices
 
+- Explore page: on an iPhone, on a real Android phone, and how long it takes to make on the Raspberry Pi.
 - Search results that play at once: in Safari on an iPhone as the very first sound after opening the app, and in the iOS app.
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app, and whether they go on to the next track by

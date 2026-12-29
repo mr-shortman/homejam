@@ -151,7 +151,12 @@ def add_to_queue(state: QueueState, track_ids: list[int]) -> Changes:
     return _enqueue(state, state.queued_end, track_ids)
 
 
-def extend_context(state: QueueState, track_ids: list[int], instead_of: Collection[int] = ()) -> Changes:
+def extend_context(
+    state: QueueState,
+    track_ids: list[int],
+    instead_of: Collection[int] = (),
+    keep_played: int = KEEP_PLAYED,
+) -> Changes:
     """The context goes on with more tracks (radio), and what played long ago leaves. The new ones can take
     the place of tracks that have not played yet; what the user queued stays. Only the server does this, so
     the apps have no copy of this rule."""
@@ -162,7 +167,7 @@ def extend_context(state: QueueState, track_ids: list[int], instead_of: Collecti
         for position, (track_id, queued) in enumerate(state.entries)
         if position <= state.index or queued or track_id not in instead_of
     ]
-    dropped = max(0, state.index - KEEP_PLAYED)
+    dropped = max(0, state.index - keep_played)
     added: list[Entry] = [(track_id, False) for track_id in track_ids]
     changes = _changes(*_limit([*entries[dropped:], *added], state.index - dropped))
     if state.original_queue is not None:

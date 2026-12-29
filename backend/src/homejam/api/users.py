@@ -11,6 +11,7 @@ from homejam import catalog
 from homejam.db import get_db
 from homejam.errors import AppError
 from homejam.events import EventBus, publish_changed
+from homejam.follow import FollowHub
 from homejam.models import Invite, Track, User, UserSession
 from homejam.player import PlayerHub
 from homejam.radio import RadioHub
@@ -115,6 +116,8 @@ def delete_user(
     player.user_deleted(user_id)
     radio: RadioHub = request.app.state.radio
     radio.user_deleted(user_id)
+    follow: FollowHub = request.app.state.follow
+    follow.user_deleted(user_id)
     bus: EventBus = request.app.state.events
     bus.close_streams(user_id)
     publish_changed(request, "playlists")

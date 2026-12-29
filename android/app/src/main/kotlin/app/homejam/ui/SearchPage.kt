@@ -325,9 +325,19 @@ private fun LazyListScope.musicResults(result: YtMusicSearchResult?, error: IOEx
 
 /** A song that is not in the library yet: a tap plays it, the button imports it; swiping to the right does the same. */
 @Composable
-fun MusicTrackRow(song: YtMusicTrack, number: Int? = null) = ImportRow(
-    song.youtubeId?.let { InstantSong(youtubeUrl(it), song.title, song.artists, song.album, durationS = song.durationS) },
-    song.title, song.artists.joinToString(", "), song.thumbnailUrl, song.durationS, song.existingTrackId, number = number,
+fun MusicTrackRow(song: YtMusicTrack) = MusicRow(song, null, true, null)
+
+/** One of a list: after it the others play. In a row that moves to the side it cannot be swiped. */
+@Composable
+fun MusicTrackRow(songs: List<YtMusicTrack>, index: Int, numbered: Boolean = false, swipes: Boolean = true) {
+    val account = LocalAccount.current
+    MusicRow(songs[index], if (numbered) index + 1 else null, swipes) { account.playList(songs, index) }
+}
+
+@Composable
+private fun MusicRow(song: YtMusicTrack, number: Int?, swipes: Boolean, onPlay: (() -> Unit)?) = ImportRow(
+    InstantSong.of(song), song.title, song.artists.joinToString(", "), song.thumbnailUrl, song.durationS, song.existingTrackId,
+    number = number, swipes = swipes, onPlay = onPlay,
 )
 
 @Composable
@@ -340,6 +350,9 @@ private fun ImportRow(
     seconds: Int?,
     trackId: Long?,
     number: Int? = null,
+    swipes: Boolean = true,
+    /** Instead of the song alone. */
+    onPlay: (() -> Unit)? = null,
     /** A tap on the picture. */
     onOpen: (() -> Unit)? = null,
 ) {
@@ -347,7 +360,9 @@ private fun ImportRow(
     val link = song?.url
     val player = account.player
     val current = player.current?.let { song?.isSource(it) } == true
-    val play = song?.takeIf { player.role != PlayerRole.PARTY }?.let { { if (current) account.sync.toggle() else account.playNow(it) } }
+    val play = song?.takeIf { player.role != PlayerRole.PARTY }?.let {
+        { if (current) account.sync.toggle() else if (onPlay != null) onPlay() else account.playNow(it) }
+    }
     var requested by remember(link) { mutableStateOf(false) }
     val done = trackId != null || requested
     fun import() {
@@ -355,7 +370,7 @@ private fun ImportRow(
         requested = true
         account.importLink(link, "video", title) { requested = false }
     }
-    val action = SwipeAction(Icons.ArrowDownToLine, text(R.string.import_it), run = ::import).takeIf { link != null && !done }
+    val action = SwipeAction(Icons.ArrowDownToLine, text(R.string.import_it), run = ::import).takeIf { link != null && !done && swipes }
     SwipeRow(action, null) {
         ResultRow(title, second, enabled = link != null, current = current, onClick = play, trailing = {
             if (seconds != null) Label(duration(seconds * 1000L), style = Type.second.tabular, role = Role.MUTED)

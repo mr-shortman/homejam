@@ -418,6 +418,8 @@ struct MusicTrackRow: View {
     let song: YtMusicTrack
     /// Where a tap on the picture leads.
     var page: URL?
+    /// Instead of the song alone.
+    var onPlay: (() -> Void)?
     @Environment(\.openURL) private var openURL
     @Environment(Account.self) private var account
     @Environment(\.palette) private var palette
@@ -429,7 +431,7 @@ struct MusicTrackRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Button {
-                if isCurrent { account.sync.toggle() } else { account.playNow(song) }
+                if isCurrent { account.sync.toggle() } else if let onPlay { onPlay() } else { account.playNow(song) }
             } label: {
                 ResultRow(title: song.title, second: song.artists.joined(separator: ", "), isCurrent: isCurrent) { picture }
             }

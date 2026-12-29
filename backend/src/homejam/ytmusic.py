@@ -1,4 +1,4 @@
-"""YouTube Music catalog: search, albums, artist discographies and radios through the anonymous
+"""YouTube Music catalog: search, albums, artist discographies, radios and moods through the anonymous
 web client's JSON API (`/youtubei/v1`). Only catalog data is read here; the audio goes through
 `downloader.py`. Unofficial: when YouTube changes the format, calls fail with `ytmusic_unavailable`."""
 
@@ -25,9 +25,14 @@ ReleaseKind = Literal["album", "ep", "single"]
 
 ALBUM_ID_RE = re.compile(r"^MPREb_[A-Za-z0-9_-]{4,40}$")
 CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
+# A playlist that YouTube Music itself puts together, unlike those of its users.
+MIX_ID_RE = re.compile(r"^RDCLAK[A-Za-z0-9_-]{5,60}$")
+MOOD_ID_RE = re.compile(r"^[A-Za-z0-9_%=-]{4,200}$")
 MAX_RELEASES = 1000
 CACHE_TTL_S = 600
 CACHE_MAX_ENTRIES = 500
+# Every request for a mix brings other songs, and the list must not change while somebody listens to it.
+MIX_TTL_S = 12 * 3600
 # Limits of all catalog requests together. YouTube documents none, so these are cautious guesses.
 REQUEST_BURST = 60
 REQUESTS_PER_S = 4.0
@@ -47,6 +52,10 @@ _RETRY_DELAYS_S = (1.0, 2.0)
 _MAX_PAGES = 50
 # Asks for the radio that plays album recordings; without it there are more copies by others.
 _RADIO_PARAMS = "wAEB"
+# In front of the id of a playlist: the radio for it.
+_RADIO_OF_PLAYLIST = "RDAMPL"
+_MOODS_PAGE = "FEmusic_moods_and_genres"
+_MOOD_PAGE = "FEmusic_moods_and_genres_category"
 _RADIO_SONG = "MUSIC_VIDEO_TYPE_ATV"
 # Songs, official music videos and songs that a label uploaded. What users uploaded names them as the artist.
 _RADIO_TYPES = frozenset({_RADIO_SONG, "MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC"})
@@ -138,6 +147,47 @@ class YtmRadioPage:
     next: tuple[str, str | None] | None
 
 
+@dataclass(frozen=True)
+class YtmMood:
+    """A mood or a genre."""
+
+    mood_id: str
+    title: str
+
+
+@dataclass(frozen=True)
+class YtmMoodGroup:
+    title: str
+    moods: tuple[YtmMood, ...]
+
+
+@dataclass(frozen=True)
+class YtmMixRef:
+    mix_id: str
+    title: str
+    thumbnail_url: str | None
+
+
+@dataclass(frozen=True)
+class YtmMixGroup:
+    title: str
+    mixes: tuple[YtmMixRef, ...]
+
+
+@dataclass(frozen=True)
+class YtmMoodPage:
+    title: str
+    groups: tuple[YtmMixGroup, ...]
+
+
+@dataclass(frozen=True)
+class YtmMix:
+    title: str
+    description: str | None
+    thumbnail_url: str | None
+    songs: tuple[YtmTrack, ...]
+
+
 class YtMusicClient(Protocol):
     def search(self, query: str) -> YtmSearchResult: ...
 
@@ -154,6 +204,14 @@ class YtMusicClient(Protocol):
     def artist(self, channel_id: str) -> YtmArtist: ...
 
     def similar_artists(self, channel_id: str) -> YtmSimilarArtists: ...
+
+    def artist_songs(self, channel_id: str) -> tuple[YtmTrack, ...]: ...
+
+    def moods(self, language: str) -> tuple[YtmMoodGroup, ...]: ...
+
+    def mood(self, mood_id: str, language: str) -> YtmMoodPage: ...
+
+    def mix(self, mix_id: str, language: str) -> YtmMix: ...
 
     def published_at(self, video_id: str) -> datetime | None: ...
 
@@ -377,6 +435,70 @@ def _parse_artist_card(item: dict[str, Any]) -> YtmArtistRef | None:
     return YtmArtistRef(channel_id, name, _thumbnail(item.get("thumbnailRenderer")))
 
 
+def _parse_top_song(row: dict[str, Any]) -> YtmTrack | None:
+    """A row on the page of an artist: title, artists, number of plays, album; without a length."""
+    columns = _columns(row)
+    video_id = _row_video_id(row)
+    if video_id is None or len(columns) < 2 or next(_find(row, "musicVideoType"), None) != _RADIO_SONG:
+        return None
+    title = _joined(columns[0])
+    segments = _segments(columns[1])
+    if not title or not segments:
+        return None
+    artists = _names(segments[0])
+    album = next(
+        (
+            run["text"].strip()
+            for column in columns[2:]
+            for run in _runs(column)
+            if ALBUM_ID_RE.fullmatch(_browse_id(run))
+        ),
+        None,
+    )
+    return YtmTrack(
+        youtube_id=video_id,
+        title=title,
+        artists=artists,
+        album=album,
+        duration_s=None,
+        thumbnail_url=_thumbnail(row.get("thumbnail")),
+        artist_ids=_artist_ids(columns[1], artists),
+    )
+
+
+def _parse_mood(button: dict[str, Any]) -> YtmMood | None:
+    title = _joined(button.get("buttonText"))
+    endpoint = next(_find(button.get("clickCommand"), "browseEndpoint"), None)
+    if not title or not isinstance(endpoint, dict) or endpoint.get("browseId") != _MOOD_PAGE:
+        return None
+    mood_id = endpoint.get("params")
+    if not isinstance(mood_id, str) or not MOOD_ID_RE.fullmatch(mood_id):
+        return None
+    return YtmMood(mood_id, title)
+
+
+def _parse_mix_card(item: dict[str, Any]) -> YtmMixRef | None:
+    """A card on the page of a mood; many are albums, videos and playlists of users."""
+    mix_id = _browse_id(item).removeprefix("VL")
+    title = _joined(item.get("title"))
+    if not title or not MIX_ID_RE.fullmatch(mix_id):
+        return None
+    return YtmMixRef(mix_id, title, _thumbnail(item.get("thumbnailRenderer")))
+
+
+def _shelves(node: Any, *keys: str) -> Iterator[tuple[str, dict[str, Any]]]:
+    """The parts of a page with their headings, in its order."""
+    if isinstance(node, dict):
+        for name, value in node.items():
+            if name in keys and isinstance(value, dict):
+                yield _joined(next(_find(value.get("header"), "title"), None)), value
+            else:
+                yield from _shelves(value, *keys)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _shelves(value, *keys)
+
+
 def _name_key(name: str) -> str:
     return re.sub(r"[\W_]+", "", name.casefold())
 
@@ -480,7 +602,7 @@ class RequestThrottle:
 
 
 class WebYtMusicClient:
-    """Reads the public catalog without an account. Results are cached in memory for 10 minutes."""
+    """Reads the public catalog without an account. Results are cached in memory, most for 10 minutes."""
 
     def __init__(
         self,
@@ -558,6 +680,70 @@ class WebYtMusicClient:
             if isinstance(item, dict)
         )
         return YtmSimilarArtists(name, _parsed(cards, _parse_artist_card))
+
+    def artist_songs(self, channel_id: str) -> tuple[YtmTrack, ...]:
+        """The best-known songs of an artist, about five."""
+        return self._cached(("top songs", channel_id), lambda: self._fetch_artist_songs(channel_id))
+
+    def _fetch_artist_songs(self, channel_id: str) -> tuple[YtmTrack, ...]:
+        payload = self._post("browse", {"browseId": channel_id})
+        shelf = next(_find(payload.get("contents"), "musicShelfRenderer"), None)
+        return _parsed(_rows(shelf), _parse_top_song)
+
+    def moods(self, language: str) -> tuple[YtmMoodGroup, ...]:
+        def load() -> tuple[YtmMoodGroup, ...]:
+            payload = self._post("browse", {"browseId": _MOODS_PAGE}, language=language)
+            groups = tuple(
+                YtmMoodGroup(title, moods)
+                for title, grid in _shelves(payload.get("contents"), "gridRenderer")
+                if (moods := _parsed(_find(grid.get("items"), "musicNavigationButtonRenderer"), _parse_mood))
+            )
+            if not groups:
+                raise YtMusicError("ytmusic_unavailable", "YouTube Music returned no moods")
+            return groups
+
+        return self._cached(("moods", language), load)
+
+    def mood(self, mood_id: str, language: str) -> YtmMoodPage:
+        """The mixes for a mood or genre. What its users collected is left out."""
+
+        def load() -> YtmMoodPage:
+            body = {"browseId": _MOOD_PAGE, "params": mood_id}
+            payload = self._post("browse", body, language=language)
+            header = next(_find(payload.get("header"), "musicHeaderRenderer"), None)
+            groups = tuple(
+                YtmMixGroup(title, tuple(dict.fromkeys(mixes)))
+                for title, shelf in _shelves(
+                    payload.get("contents"), "musicCarouselShelfRenderer", "gridRenderer"
+                )
+                if (mixes := _parsed(_find(shelf, "musicTwoRowItemRenderer"), _parse_mix_card))
+            )
+            if not groups:
+                raise YtMusicError("ytmusic_not_found", f"YouTube Music has no mood {mood_id}")
+            return YtmMoodPage(_joined(header.get("title")) if isinstance(header, dict) else "", groups)
+
+        return self._cached((f"mood {language}", mood_id), load)
+
+    def mix(self, mix_id: str, language: str) -> YtmMix:
+        """About 50 songs of a mix and like it. The playlist itself would list music videos; its radio has the
+        recordings of the albums, and other ones every time."""
+
+        def load() -> YtmMix:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                radio = pool.submit(self._radio_page, {"playlistId": f"{_RADIO_OF_PLAYLIST}{mix_id}"})
+                page = pool.submit(self._post, "browse", {"browseId": f"VL{mix_id}"}, language=language)
+                header = next(_find(page.result().get("contents"), "musicResponsiveHeaderRenderer"), None)
+                songs = {
+                    song.track.youtube_id: song.track for song in radio.result().songs if not song.is_video
+                }
+            if not isinstance(header, dict) or not songs or not (title := _joined(header.get("title"))):
+                raise YtMusicError("ytmusic_not_found", f"YouTube Music has no mix {mix_id}")
+            description = _joined(next(_find(header.get("description"), "description"), None))
+            return YtmMix(
+                title, description or None, _thumbnail(header.get("thumbnail")), tuple(songs.values())
+            )
+
+        return self._cached((f"mix {language}", mix_id), load, MIX_TTL_S)
 
     def published_at(self, video_id: str) -> datetime | None:
         """When a song came out, in UTC. Releases themselves only name the year."""
@@ -693,30 +879,36 @@ class WebYtMusicClient:
         truncated = len(releases) > MAX_RELEASES or isinstance(token, str)
         return YtmArtist(channel_id=channel_id, name=name, releases=kept, truncated=truncated)
 
-    def _cached(self, key: tuple[str, str], load: Callable[[], T]) -> T:
+    def _cached(self, key: tuple[str, str], load: Callable[[], T], ttl_s: float = CACHE_TTL_S) -> T:
         now = self._clock()
         with self._lock:
-            entry = self._cache.get(key)
-            if entry is not None and now - entry[0] < CACHE_TTL_S:
-                return cast(T, entry[1])
+            until, known = self._cache.get(key, (float("-inf"), None))
+            if now < until:
+                return cast(T, known)
         value = load()
         with self._lock:
-            self._cache = {k: v for k, v in self._cache.items() if now - v[0] < CACHE_TTL_S}
+            self._cache = {k: v for k, v in self._cache.items() if now < v[0]}
             while len(self._cache) >= CACHE_MAX_ENTRIES:
                 del self._cache[next(iter(self._cache))]
-            self._cache[key] = (now, value)
+            self._cache[key] = (now + ttl_s, value)
         return value
 
     def _post(
-        self, endpoint: str, body: dict[str, Any], visitor_data: str | None = None, *, bulk: bool = False
+        self,
+        endpoint: str,
+        body: dict[str, Any],
+        visitor_data: str | None = None,
+        *,
+        bulk: bool = False,
+        language: str = "en",
     ) -> dict[str, Any]:
-        """One API call; network errors and 5xx are retried twice, a block by YouTube never. `hl` is fixed
-        to English because the parser reads words like "Album" and "Single"; the region stays that of the
+        """One API call; network errors and 5xx are retried twice, a block by YouTube never. The language is
+        English wherever the parser reads words like "Album" and "Single"; the region stays that of the
         server."""
         client = {
             "clientName": "WEB_REMIX",
             "clientVersion": time.strftime("1.%Y%m%d.01.00", time.gmtime()),
-            "hl": "en",
+            "hl": language,
         }
         headers = {
             "Content-Type": "application/json",

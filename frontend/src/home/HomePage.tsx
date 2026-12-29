@@ -17,6 +17,7 @@ import { coverId } from "../tracks/coverId";
 import { Button } from "../ui/Button";
 import { Logo } from "../ui/Logo";
 import { Row } from "../ui/Row";
+import { ExploreCard } from "../explore/ExploreCard";
 import { ForYou } from "./ForYou";
 import { greetingKey } from "./greeting";
 import { NewReleases } from "./NewReleases";
@@ -185,6 +186,7 @@ export function HomePage() {
             {t("findMusic")}
           </Button>
         )}
+        {online && data.explore_covers && <ExploreCard covers={data.explore_covers} />}
       </div>
     );
   }
@@ -204,6 +206,7 @@ export function HomePage() {
         <>
           <Shortcuts playlists={data.playlists} />
           <RecentRow items={data.recent} onPlay={playRow} />
+          {online && data.explore_covers && <ExploreCard covers={data.explore_covers} />}
           <NewReleases releases={data.new_releases} />
           {data.recently_added.length > 0 && (
             <Row title={t("recentlyAdded")} all={{ to: "/library/tracks", label: t("all") }}>

@@ -9,8 +9,8 @@ import { usePlayer } from "./store";
 import { artistsOf } from "../tracks/artists";
 
 const messages = defineMessages({
-  en: { liked: "Liked songs", library: "Library", search: "Search", radio: "Radio: {title}" },
-  de: { liked: "Lieblingssongs", library: "Bibliothek", search: "Suche", radio: "Radio: {title}" },
+  en: { liked: "Liked songs", library: "Library", search: "Search", explore: "Explore", radio: "Radio: {title}" },
+  de: { liked: "Lieblingssongs", library: "Bibliothek", search: "Suche", explore: "Entdecken", radio: "Radio: {title}" },
 });
 
 export function useContextLabel(): string | null {
@@ -39,6 +39,8 @@ export function useContextLabel(): string | null {
       return t("liked");
     case "search":
       return t("search");
+    case "explore":
+      return t("explore");
     case "radio":
       return radio.data ? t("radio", { title: radio.data.title }) : "Radio";
     case "tracks":

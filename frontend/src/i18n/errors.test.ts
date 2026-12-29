@@ -63,7 +63,7 @@ describe("errorMessage", () => {
       "YouTube Music is limiting requests right now. Try again in a few minutes.",
     );
     expect(errorMessage("ytmusic_not_found", "de")).toBe(
-      "YouTube Music kennt dieses Album oder diesen Künstler nicht.",
+      "Das gibt es auf YouTube Music nicht mehr.",
     );
   });
 

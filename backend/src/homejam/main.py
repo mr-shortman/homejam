@@ -22,9 +22,11 @@ from homejam.db import make_engine, make_sessionmaker
 from homejam.downloader import YtDlpDownloader
 from homejam.errors import install_error_handlers
 from homejam.events import EventBus, publish_on_commit
+from homejam.explore import ExploreHub
 from homejam.filing import Filer
 from homejam.folder_sizes import FolderSizes
 from homejam.folders import FolderScanner
+from homejam.follow import FollowHub
 from homejam.guests import GuestLookup
 from homejam.importer import PreviewCache
 from homejam.logging_setup import setup_logging
@@ -123,6 +125,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         player_task: asyncio.Task[None] | None = None
         party_task: asyncio.Task[None] | None = None
         radio_task: asyncio.Task[None] | None = None
+        follow_task: asyncio.Task[None] | None = None
         guests_task: asyncio.Task[None] | None = None
         if settings.run_background_tasks:
             worker: Worker = app.state.worker
@@ -135,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             player_task = asyncio.create_task(app.state.player.run())
             party_task = asyncio.create_task(app.state.player.party.run())
             radio_task = asyncio.create_task(app.state.radio.run())
+            follow_task = asyncio.create_task(app.state.follow.run())
             guests_task = asyncio.create_task(app.state.guests.run())
         yield
         app.state.transfer_sender.stop()
@@ -175,6 +179,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             radio_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await radio_task
+        if follow_task is not None:
+            follow_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await follow_task
         if guests_task is not None:
             guests_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -242,6 +250,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sound=app.state.sound,
         spotify=app.state.spotify_suggestions,
         wake_worker=lambda: app.state.worker.wake(),
+    )
+    app.state.follow = FollowHub(
+        app.state.sessionmaker, app.state.player, app.state.radio, lambda: app.state.worker
+    )
+    app.state.explore = ExploreHub(
+        app.state.sessionmaker,
+        app.state.events,
+        app.state.radio,
+        music=lambda: app.state.ytmusic,
+        spotify=app.state.spotify_suggestions,
     )
     app.state.guests = GuestLookup(
         settings, app.state.sessionmaker, app.state.events, music=lambda: app.state.ytmusic

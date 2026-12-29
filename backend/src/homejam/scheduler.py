@@ -17,6 +17,7 @@ from starlette.datastructures import State
 from homejam.backup import run_backup
 from homejam.cover_color import fill_missing_colors
 from homejam.events import EventBus, changed
+from homejam.explore import ExploreHub
 from homejam.jobs import archive_settled
 from homejam.models import Invite, UserSession, get_server_state, set_server_state, utcnow
 from homejam.player import PlayerHub
@@ -55,13 +56,15 @@ class Scheduler:
         self._events: EventBus = app_state.events
         self._radio: RadioHub = app_state.radio
         self._releases: ReleaseWatch = app_state.release_watch
+        self._explore: ExploreHub = app_state.explore
         self._restart: RestartController = app_state.restart
         self.upgrader: Callable[[], UpgradeResult] = upgrade_ytdlp
         self.now: Callable[[], datetime] = utcnow
 
     async def tick(self, now: datetime) -> None:
         """One tick: backup and yt-dlp check when due, then outdated rows are deleted, covers without
-        a color are measured, and artists are asked for new releases."""
+        a color are measured, artists are asked for new releases, and the explore pages of the day are
+        made."""
         await self._maybe_backup(now)
         if self._settings.ytdlp_updates:
             await self._maybe_check_ytdlp(now)
@@ -70,6 +73,7 @@ class Scheduler:
         if await asyncio.to_thread(fill_missing_colors, self._sessionmaker, self._settings):
             self._events.publish(changed("library"))
         await asyncio.to_thread(self._releases.check, now)
+        await asyncio.to_thread(self._explore.prepare)
 
     async def run(self) -> None:
         """Tick at startup, then every hour until cancelled; a failing tick is logged and the loop

@@ -867,10 +867,12 @@ class PlayerHub:
         session: PlayerSession,
         track_ids: list[int],
         instead_of: Collection[int] = (),
+        *,
+        keep_played: int = queue_rules.KEEP_PLAYED,
     ) -> None:
         """The radio has more songs, some of them in the place of others that have not played yet. When the
         music waits for them, it goes on. Called with the lock held; commits."""
-        changes = queue_rules.extend_context(self._queue_state(session), track_ids, instead_of)
+        changes = queue_rules.extend_context(self._queue_state(session), track_ids, instead_of, keep_played)
         if not changes:
             return
         now = self.clock()

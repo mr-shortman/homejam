@@ -384,6 +384,20 @@ class RadioFeedback(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class ExplorePage(Base):
+    """What a user can discover today (`explore.py`)."""
+
+    __tablename__ = "explore_pages"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    made_at: Mapped[datetime] = mapped_column(DateTime)
+    # The last time the user looked at a new one: for others nothing is prepared.
+    opened_at: Mapped[datetime] = mapped_column(DateTime)
+    data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # Videos and channels of this page and of those before it, the newest last.
+    shown: Mapped[list[str]] = mapped_column(JSON)
+
+
 class Bridge(Base):
     __tablename__ = "bridges"
     __table_args__ = (Index("ix_bridges_owner_id", "owner_id"),)

@@ -55,6 +55,16 @@ sealed interface Route {
     @Serializable
     data class MusicArtist(val id: String) : Route
 
+    /** What is not in the library: songs and artists for today, moods and genres. */
+    @Serializable
+    data object Explore : Route
+
+    @Serializable
+    data class Mood(val id: String) : Route
+
+    @Serializable
+    data class Mix(val id: String) : Route
+
     @Serializable
     data object Imports : Route
 

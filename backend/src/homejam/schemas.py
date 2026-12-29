@@ -44,6 +44,8 @@ class MeOut(UserOut):
     show_radios: bool
     smart_shuffle_every: int
     analyze_private: bool
+    # The apps may be newer than the server: this one has the explore page and goes on with lists.
+    can_explore: bool = True
 
 
 class InviteOut(ApiModel):
