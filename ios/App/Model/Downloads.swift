@@ -229,7 +229,7 @@ final class Downloads: NSObject {
                 load("cover:\(cover)", MediaPath.cover(cover, large: true), running)
             }
             for track in plan.missing(stored: Set(stored.keys)) where !failed.contains(track.youtubeId) {
-                load("audio:\(track.youtubeId)", MediaPath.stream(track), running)
+                load("audio:\(track.youtubeId)", MediaPath.download(track), running)
             }
         }
     }

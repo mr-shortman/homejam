@@ -9,14 +9,17 @@ import os
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import asdict
+from functools import partial
 from typing import Any
 
 import httpx
 
 from homejam_node import __version__
 from homejam_node.config import Config
+from homejam_node.delivery import Delivery
 from homejam_node.loading import OPS, Loader, ytdlp_version
-from homejam_node.store import Store, StoreError
+from homejam_node.music import MusicStore, SongWriter
+from homejam_node.store import Store, StoreError, Writer
 
 logger = logging.getLogger(__name__)
 
@@ -55,10 +58,16 @@ class Link:
         store: Store | None,
         transport: httpx.AsyncBaseTransport | None = None,
         loader: Loader | None = None,
+        music: MusicStore | None = None,
+        delivery: Delivery | None = None,
     ) -> None:
+        self._config = config
         self._store = store
+        self._music = music
+        self._delivery = delivery
         self._loader = loader
         self._slots = asyncio.Semaphore(PARALLEL)
+        self._music_slots = asyncio.Semaphore(PARALLEL)
         self._tasks: set[asyncio.Task[None]] = set()
         self._measured: dict[str, float] = {}
         self._last: dict[str, float] = {}
@@ -128,7 +137,8 @@ class Link:
     async def _serve(self, request: dict[str, Any]) -> None:
         loader = self._loader if request["op"] in OPS else None
         # A backup and the music never wait for each other: the loader has slots of its own.
-        async with self._slots if loader is None else contextlib.nullcontext():
+        slots = self._music_slots if request["op"].startswith("music_") else self._slots
+        async with slots if loader is None else contextlib.nullcontext():
             try:
                 if loader is None:
                     await self._answer(request)
@@ -146,6 +156,9 @@ class Link:
         if op in OPS:
             # Whoever runs this node does not want it.
             await self._send(exchange, 403)
+            return
+        if op.startswith("music_"):
+            await self._answer_music(exchange, op, request)
             return
         store = self._store
         if store is None:
@@ -181,8 +194,52 @@ class Link:
                 logger.warning("%s of %s refused: %s", op, kind, error)
             await self._send(exchange, error.status)
 
+    async def _answer_music(self, exchange: str, op: str, request: dict[str, Any]) -> None:
+        music = self._music
+        if music is None:
+            # Whoever runs this node does not want it.
+            await self._send(exchange, 403)
+            return
+        kind, name = request.get("kind", ""), request.get("name", "")
+        try:
+            if op in ("music_list", "music_find"):
+                found = (
+                    await asyncio.to_thread(music.listing)
+                    if op == "music_list"
+                    else await asyncio.to_thread(music.known, _texts(request.get("ids")))
+                )
+                body = json.dumps(found).encode()
+                await self._send(exchange, 200, len(body), _once(body))
+            elif op == "music_get":
+                size, chunks = await asyncio.to_thread(
+                    music.read, name, kind, request.get("offset") or 0, request.get("length")
+                )
+                await self._send(exchange, 200, size, _in_thread(chunks))
+            elif op == "music_put":
+                path, sha256 = _texts([request.get("path"), request.get("sha256")])
+                writer = await asyncio.to_thread(
+                    music.writer, name, kind, path, request.get("size") or 0, sha256
+                )
+                await self._receive(exchange, writer)
+                await self._send(exchange, 200)
+            elif op == "music_drop":
+                forget = request.get("forget") is True
+                await asyncio.to_thread(partial(music.delete, name, kind, forget=forget))
+                await self._send(exchange, 200)
+            elif op == "music_key" and self._delivery is not None:
+                (self._delivery.key,) = _texts([request.get("key")])
+                await self._send(exchange, 200)
+            else:
+                await self._send(exchange, 501)
+        except StoreError as error:
+            if error.status != 404:
+                logger.warning("%s refused: %s", op, error)
+            await self._send(exchange, error.status)
+
     async def _store_file(self, store: Store, exchange: str, kind: str, name: str, size: int | None) -> None:
-        writer = await asyncio.to_thread(store.writer, kind, name, size)
+        await self._receive(exchange, await asyncio.to_thread(store.writer, kind, name, size))
+
+    async def _receive(self, exchange: str, writer: Writer | SongWriter) -> None:
         try:
             async with self._http.stream("GET", f"/requests/{exchange}/body") as response:
                 response.raise_for_status()
@@ -224,6 +281,8 @@ class Link:
                 if self._due("expire", EXPIRE_S):
                     await asyncio.to_thread(self._store.expire)
                 state["storage"] = asdict(await asyncio.to_thread(self._store.usage))
+        if self._music is not None:
+            state["music"] = await self._music_state(self._music)
         # Busy: the values would say more about the backup than about the line and the disk.
         if not self._tasks:
             state["rtt_ms"] = await self._ping()
@@ -234,6 +293,20 @@ class Link:
                 state["disk_ms"], state["disk_mb_s"] = measured
         if not self._tasks and self._due("speed", SPEED_S):
             state["up_mbit"], state["down_mbit"] = await self._speed()
+        return state
+
+    async def _music_state(self, music: MusicStore) -> dict[str, Any]:
+        state: dict[str, Any] = {
+            "takes": self._config.keep_music,
+            "library": self._config.library is not None,
+            "url": self._config.public_url if self._delivery is not None else None,
+            "problem": await asyncio.to_thread(music.problem),
+        }
+        if state["problem"] is None:
+            if self._due("expire_music", EXPIRE_S):
+                await asyncio.to_thread(music.expire)
+            usage = await asyncio.to_thread(music.usage)
+            state["storage"] = asdict(usage) if usage is not None else None
         return state
 
     def _due(self, what: str, interval: float) -> bool:
@@ -278,6 +351,12 @@ def parse_request(data: str) -> dict[str, Any]:
         raise Nonsense("a request that cannot be read")
     checked: dict[str, Any] = request
     return checked
+
+
+def _texts(values: Any) -> list[str]:
+    if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+        raise StoreError(400, "a request that cannot be read")
+    return values
 
 
 async def _once(body: bytes) -> AsyncIterator[bytes]:

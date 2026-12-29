@@ -24,6 +24,20 @@ const messages = defineMessages({
     loadsResting: "Loads no music for some minutes, because it did not answer. The others go on loading.",
     loadsOff: "Loads no music",
     loadsRefused: "Loads no music: LOAD_MUSIC is not true on the node.",
+    songs: "{count} songs · {size}",
+    songsWaiting: "{count} to come ({size})",
+    songsLeaving: "Is being emptied: {count} songs still come back.",
+    songsEmpty: "Emptied. You can remove it now.",
+    songsLibrary: "from the folder of another server",
+    songsRefused: "Keeps no songs that can be played: KEEP_MUSIC is not set on the node.",
+    songsOff: "Gets no songs",
+    songsProblem: "The folder for the songs cannot be used.",
+    reach_ok: "Sends songs directly to listeners",
+    listeners: "{count} listening",
+    reach_no_answer: "Listeners cannot reach it: {url} does not answer from outside. Songs come from the server.",
+    reach_wrong_answer: "Something else answers at {url}. Songs come from the server.",
+    reach_only_ipv6: "{url} can only be reached over IPv6, which not every phone has. Songs come from the server.",
+    reach_at_home: "It stands where the server does and shares its line, so songs come from the server.",
     edit: "Change {name}",
     renew: "New token for {name}",
     remove: "Remove {name}",
@@ -60,6 +74,20 @@ const messages = defineMessages({
     loadsResting: "Lädt ein paar Minuten keine Musik, weil sie nicht geantwortet hat. Die anderen laden weiter.",
     loadsOff: "Lädt keine Musik",
     loadsRefused: "Lädt keine Musik: Auf der Node steht LOAD_MUSIC nicht auf true.",
+    songs: "{count} Songs · {size}",
+    songsWaiting: "{count} kommen noch ({size})",
+    songsLeaving: "Wird geleert: {count} Songs kommen noch zurück.",
+    songsEmpty: "Geleert. Du kannst sie jetzt entfernen.",
+    songsLibrary: "aus dem Ordner eines anderen Servers",
+    songsRefused: "Bewahrt keine abspielbaren Songs auf: Auf der Node ist KEEP_MUSIC nicht gesetzt.",
+    songsOff: "Bekommt keine Songs",
+    songsProblem: "Der Ordner für die Songs lässt sich nicht benutzen.",
+    reach_ok: "Schickt Songs direkt an die Hörer",
+    listeners: "{count} hören gerade",
+    reach_no_answer: "Hörer erreichen sie nicht: {url} antwortet von außen nicht. Songs kommen vom Server.",
+    reach_wrong_answer: "Unter {url} antwortet etwas anderes. Songs kommen vom Server.",
+    reach_only_ipv6: "{url} ist nur über IPv6 erreichbar, und das hat nicht jedes Handy. Songs kommen vom Server.",
+    reach_at_home: "Sie steht beim Server und teilt sich seine Leitung, darum kommen Songs vom Server.",
     edit: "{name} ändern",
     renew: "Neuer Token für {name}",
     remove: "{name} entfernen",
@@ -144,6 +172,7 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
         </IconButton>
       </div>
       {node.online && <Load load={node.load} />}
+      {node.online && <Songs node={node} />}
 
       {node.problems.length > 0 && (
         <ul className="space-y-1 text-sm text-danger">
@@ -258,6 +287,44 @@ function Load({ load }: { load: MusicLoad }) {
     refused: t("loadsRefused"),
   };
   return <p className="text-xs text-text-muted tabular-nums">{texts[load.state]}</p>;
+}
+
+/** Copies of songs that can be played, and whether listeners get them from there. */
+function Songs({ node }: { node: BackupNode }) {
+  const t = useT(messages);
+  const locale = useLocale((state) => state.locale);
+  const { music } = node;
+  // An older node, or one that only keeps backups.
+  if (music === null) return null;
+  const count = (value: number) => value.toLocaleString(locale);
+  const size = (bytes: number) => formatBytes(bytes, locale);
+  const lines: string[] = [];
+  if (node.leaving) lines.push(music.waiting > 0 ? t("songsLeaving", { count: count(music.waiting) }) : t("songsEmpty"));
+  else if (music.problem !== null) lines.push(t("songsProblem"));
+  else if (music.takes === null && !music.library) lines.push(t("songsRefused"));
+  else {
+    const facts = [
+      music.songs > 0 && t("songs", { count: count(music.songs), size: size(music.bytes) }),
+      music.library && music.songs > 0 && t("songsLibrary"),
+      music.waiting > 0 && t("songsWaiting", { count: count(music.waiting), size: size(music.waiting_bytes) }),
+      music.songs === 0 && !node.keeps_music && t("songsOff"),
+    ].filter(Boolean);
+    if (facts.length > 0) lines.push(facts.join(" · "));
+  }
+  if (music.reach === "ok") {
+    lines.push([t("reach_ok"), music.listeners > 0 && t("listeners", { count: count(music.listeners) })].filter(Boolean).join(" · "));
+  } else if (music.url !== null && music.reach !== "off" && music.reach !== "unknown") {
+    lines.push(t(`reach_${music.reach}`, { url: music.url }));
+  }
+  return (
+    <div className="space-y-0.5 text-xs text-text-muted tabular-nums">
+      {lines.map((line) => (
+        <p key={line} className="wrap-anywhere">
+          {line}
+        </p>
+      ))}
+    </div>
+  );
 }
 
 function Progress({ current }: { current: CurrentBackup }) {

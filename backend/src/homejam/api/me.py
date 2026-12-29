@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from homejam.api.auth import me_out
 from homejam.db import begin_write, get_db
 from homejam.errors import AppError
 from homejam.events import EventBus, publish_changed
@@ -104,7 +105,7 @@ def patch_me(
         background.add_task(request.app.state.smart_shuffle.refresh, user.id)
     db.commit()
     publish_changed(request, "me", user.id)
-    return MeOut.model_validate(user)
+    return me_out(request, user)
 
 
 @router.post("/password", status_code=204, max_body_size=8 * 1024)

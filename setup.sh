@@ -26,6 +26,7 @@ HOMEJAM_DATA HOMEJAM_MEDIA HOMEJAM_PORT HOMEJAM_VERSION HOMEJAM_ANDROID MAX_PARA
 MUSIC_FOLDER MUSIC_FOLDER_2 MUSIC_FOLDER_3 MUSIC_FOLDER_4 MUSIC_FOLDER_5 LIBRARY_FOLDER
 IMPORT_FOLDER IMPORT_USER IMPORT_USER_ID IMPORT_PRIVATE ADMIN_USER ADMIN_PASSWORD
 NODE_NAME NODE_PLACE NODE_TOKEN NODE_FOLDER NODE_SERVER_URL BACKUP_MAX_GB BACKUP_KEY RESTORE_NODE LOAD_MUSIC
+KEEP_MUSIC MUSIC_MAX_GB NODE_PUBLIC_URL NODE_PORT NODE_PROXY EXISTING_MUSIC
 SERVER_URL ANALYZER_SERVER_URL BRIDGE_NAME BRIDGE_TOKEN LOCAL_OUTPUT LOCAL_NAME SNAPSERVER SNAPSERVER_BUFFER SNAPSERVER_FIFO SNAPSERVER_FIFO_HOST LAN_IP HTTP_PORT
 ANALYZER_NAME ANALYZER_TOKEN DEVICE THREADS DESCRIPTIONS BACKUP_FOLDER RESTIC_REPOSITORY $UNASKED"
 
@@ -1664,6 +1665,7 @@ cmd_node() {
     env_set LOAD_MUSIC false
   fi
   add_part compose.node.yaml
+  ask_songs
   get_images missing
   # Only the folder itself: what is in it was written by the node.
   in_node_folder "$folder" "chown $APP_ID:$APP_ID /backup && chmod 700 /backup" || die "The node cannot use $folder." "Die Node kann $folder nicht benutzen."
@@ -1671,6 +1673,57 @@ cmd_node() {
   wait_for_part node
   ok "The node runs" "Die Node läuft"
   say "Everything else is in the app: Settings → Admin → Nodes and backups. The first backup begins when the key of the backups is stored there." "Alles Weitere steht in der App: Einstellungen → Verwaltung → Nodes und Backups. Das erste Backup beginnt, wenn dort der Schlüssel der Backups gespeichert ist."
+}
+
+# Copies of songs that can be played, and whether listeners get them from here.
+ask_songs() {
+  local kept url proxy port
+  kept=$(env_get KEEP_MUSIC)
+  if given KEEP_MUSIC; then
+    case $PRE_KEEP_MUSIC in all | own | false) kept=$PRE_KEEP_MUSIC ;; *) die "KEEP_MUSIC has to be all, own or false" "KEEP_MUSIC muss all, own oder false sein" ;; esac
+  elif confirm "Also keep songs that can be played, as ordinary files next to the backups? The server gets back from there what it loses. Private songs are not among them." "Auch abspielbare Songs aufbewahren, als normale Dateien neben den Backups? Was dem Server verloren geht, holt er sich von dort zurück. Private Songs sind nicht dabei." "$([[ $kept == all || $kept == own ]] && printf yes || printf no)"; then
+    if [[ $kept != own ]]; then kept=all; fi
+  else
+    kept=false
+  fi
+  env_set KEEP_MUSIC "$kept"
+  if [[ $kept != false ]]; then
+    ask_env MUSIC_MAX_GB "Use at most this many GB for songs (empty: as much as is free)" "Höchstens so viele GB für Songs benutzen (leer: so viel, wie frei ist)" ""
+  fi
+
+  ask_folder EXISTING_MUSIC "Data folder of another Homejam server on this computer whose songs the node may offer (empty: none, - removes it)" "Datenordner eines anderen Homejam-Servers auf diesem Rechner, dessen Songs die Node anbieten darf (leer: keiner, - entfernt ihn)" "$(env_get EXISTING_MUSIC)"
+  env_set EXISTING_MUSIC "$REPLY_VALUE"
+  if [[ -n $REPLY_VALUE ]]; then
+    [[ -d $REPLY_VALUE/audio ]] || die "$REPLY_VALUE is not the data folder of a Homejam server: it has no folder audio." "$REPLY_VALUE ist nicht der Datenordner eines Homejam-Servers: Darin fehlt der Ordner audio."
+    add_part compose.node-library.yaml
+  else
+    drop_part compose.node-library.yaml
+  fi
+
+  drop_part compose.node-caddy.yaml
+  drop_part compose.node-port.yaml
+  if [[ $kept == false && -z $(env_get EXISTING_MUSIC) ]]; then env_set NODE_PUBLIC_URL ""; return; fi
+  say "With an address of its own the node sends songs directly to the listeners, over its own internet line. For that the router has to pass the ports 80 and 443 on to this computer, and a domain has to lead to its public IPv4 address." "Mit einer eigenen Adresse schickt die Node Songs direkt an die Hörer, über ihre eigene Internetleitung. Dafür muss der Router die Ports 80 und 443 an diesen Rechner weiterleiten, und eine Domain muss auf seine öffentliche IPv4-Adresse zeigen."
+  ask NODE_PUBLIC_URL "Address of the node, for example https://songs.example.com (empty: listeners get everything from the server)" "Adresse der Node, zum Beispiel https://songs.example.com (leer: Hörer bekommen alles vom Server)" "$(env_get NODE_PUBLIC_URL)"
+  url=${REPLY_VALUE%/}
+  if [[ $url == - ]]; then url=""; fi
+  if [[ -n $url && $url != *://* ]]; then url=https://$url; fi
+  if [[ -n $url && ! $url =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then die "This is no address like https://songs.example.com: $url" "Das ist keine Adresse wie https://songs.example.com: $url"; fi
+  env_set NODE_PUBLIC_URL "$url"
+  if [[ -z $url ]]; then return; fi
+  proxy=$(env_get NODE_PROXY)
+  if given NODE_PROXY; then proxy=$PRE_NODE_PROXY; fi
+  if [[ -z $proxy ]] && { port_busy 80 || port_busy 443; } && ! running node-caddy; then proxy=own; fi
+  if [[ $proxy == own ]]; then
+    env_set NODE_PROXY own
+    add_part compose.node-port.yaml
+    port=$(env_get NODE_PORT)
+    port=${port:-8090}
+    warn "The ports 80 and 443 belong to a proxy of your own. Let it pass $url on to http://127.0.0.1:$port." "Die Ports 80 und 443 gehören einem eigenen Proxy. Er muss $url an http://127.0.0.1:$port weiterreichen."
+  else
+    env_set NODE_PROXY ""
+    add_part compose.node-caddy.yaml
+  fi
 }
 
 in_node_folder() {

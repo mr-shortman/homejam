@@ -12,9 +12,11 @@ import asyncio
 import contextlib
 import logging
 import os
+import secrets
+import shutil
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,9 +25,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from homejam import media, originals, paths
-from homejam.config import Settings
+from homejam.config import Settings, has_audio_dir
+from homejam.downloader import Downloader, DownloadError
 from homejam.errors import AppError
-from homejam.models import FolderFile, Track, get_server_state, set_server_state
+from homejam.folder_sizes import folder_bytes
+from homejam.models import FolderFile, LibraryFile, Track, get_server_state, set_server_state
+from homejam.node_music import MAX_SONG_BYTES, NodeMusic, copies_by_place
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +39,7 @@ COPY_KBPS = 256
 _AHEAD = "music_copies_ahead"
 # One that was used this recently may still be playing.
 KEEP_S = 3600
+_LIMIT = "music_limit_gb"
 INTERVAL_S = 3600
 # Look for old copies again after so many new bytes, not only every hour: a long playlist may be downloaded.
 TRIM_AFTER_BYTES = 512 * 1024**2
@@ -71,6 +77,9 @@ class Copies:
         self._places = threading.BoundedSemaphore(MAX_WAITING)
         self._pool = ThreadPoolExecutor(max(1, settings.max_parallel_uploads), thread_name_prefix="copies")
         self._new_bytes = 0
+        # Songs that nodes keep (`node_music.py`), and the way to load one again; set by the app.
+        self.nodes: NodeMusic | None = None
+        self.downloader: Callable[[], Downloader] | None = None
         self._stop = threading.Event()
         self._wakeup = asyncio.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -80,12 +89,18 @@ class Copies:
     def path(self, audio_id: str) -> Path:
         """The AAC file of this audio. Makes it when it is not there, which takes seconds: the caller gives
         its database connection back before."""
-        target = self._target(audio_id)
+        return self._wait_for(audio_id, self._target(audio_id))
+
+    def flac(self, audio_id: str) -> Path:
+        """The lossless file, brought back from a node. Only for a song whose file is not here any more."""
+        return self._wait_for(audio_id, paths.absolute(self.settings, paths.flac_rel_path(audio_id)))
+
+    def _wait_for(self, audio_id: str, target: Path) -> Path:
         if _use(target):
             return target
         with self._place():
             try:
-                return self._start(audio_id).result()
+                return self._start(audio_id, target).result()
             except media.MediaError as exc:
                 logger.warning("No AAC copy of %s: ffmpeg failed", audio_id)
                 raise AppError(422, "processing_failed", "Could not process the media file") from exc
@@ -93,7 +108,7 @@ class Copies:
     def prepare(self, audio_id: str) -> None:
         """Somebody will need it soon. Does not wait."""
         with contextlib.suppress(RuntimeError):  # The server is stopping.
-            self._start(audio_id)
+            self._start(audio_id, self._target(audio_id))
 
     @contextmanager
     def _place(self) -> Iterator[None]:
@@ -107,29 +122,25 @@ class Copies:
     def _target(self, audio_id: str) -> Path:
         return paths.absolute(self.settings, paths.audio_rel_path(audio_id))
 
-    def _start(self, audio_id: str) -> Future[Path]:
+    def _start(self, audio_id: str, target: Path) -> Future[Path]:
         with self._lock:
-            running = self._making.get(audio_id)
+            running = self._making.get(target.name)
             if running is None:
-                running = self._pool.submit(self._make, audio_id)
-                self._making[audio_id] = running
+                running = self._pool.submit(self._make, audio_id, target)
+                self._making[target.name] = running
             return running
 
-    def _make(self, audio_id: str) -> Path:
+    def _make(self, audio_id: str, target: Path) -> Path:
         try:
-            target = self._target(audio_id)
             if _use(target):
                 return target
             with self._sessions() as db:
                 original = originals.locate(db, self.settings, audio_id)
-            if original is None:
-                logger.error("The audio file %s is missing", audio_id)
-                raise AppError(404, "track_not_found", "Track file not found")
-            if not paths.has_space(self.settings, original.path.stat().st_size):
-                self.trim(0)
-                if not paths.has_space(self.settings, original.path.stat().st_size):
-                    raise AppError(507, "storage_full", "No space for the AAC file")
-            media.to_m4a(original.path, target, COPY_KBPS, fast=True)
+            if original is None or target.suffix == ".flac":
+                self._bring_back(audio_id, target)
+            else:
+                self._require_space(original.path.stat().st_size)
+                media.to_m4a(original.path, target, COPY_KBPS, fast=True)
             with self._sessions() as db:
                 needed = select(Track.id).where(
                     or_(Track.youtube_id == audio_id, Track.source_id == audio_id)
@@ -143,7 +154,57 @@ class Copies:
             raise AppError(404, "track_not_found", "Track file not found") from exc
         finally:
             with self._lock:
-                self._making.pop(audio_id, None)
+                self._making.pop(target.name, None)
+
+    def _require_space(self, size: int) -> None:
+        if not paths.has_space(self.settings, size):
+            self.trim(0)
+            if not paths.has_space(self.settings, size):
+                raise AppError(507, "storage_full", "No space for the audio file")
+
+    def _bring_back(self, audio_id: str, target: Path) -> None:
+        """The server has nothing of this song any more: a node may have it, or it can be loaded again."""
+        if not has_audio_dir(self.settings):
+            logger.error("The folder of the audio is gone. Is the disk connected?")
+            raise AppError(404, "track_not_found", "Track file not found")
+        self._require_space(MAX_SONG_BYTES // 2)
+        if self.nodes is not None:
+            if self.nodes.fetch(audio_id, "flac" if target.suffix == ".flac" else "aac", target):
+                return
+            lossless = paths.absolute(self.settings, paths.flac_rel_path(audio_id))
+            if target != lossless and (lossless.is_file() or self.nodes.fetch(audio_id, "flac", lossless)):
+                media.to_m4a(lossless, target, COPY_KBPS, fast=True)
+                return
+        if target.suffix == ".flac" or not self._load_again(audio_id, target):
+            logger.error("The audio file %s is missing", audio_id)
+            raise AppError(404, "track_not_found", "Track file not found")
+
+    def _load_again(self, audio_id: str, target: Path) -> bool:
+        with self._sessions() as db:
+            track = db.scalar(
+                select(Track)
+                .where(Track.youtube_id == audio_id, Track.source_id.is_(None), ~Track.uploaded)
+                .limit(1)
+            )
+            url = track.soundcloud_url if track is not None else None
+        if track is None or self.downloader is None:
+            return False
+        logger.warning("The audio file %s is missing and is loaded again", audio_id)
+        work_dir = paths.tmp_dir(self.settings) / f"again-{secrets.token_hex(8)}"
+        work_dir.mkdir(parents=True)
+        try:
+            downloader = self.downloader()
+            if url is not None:
+                result = downloader.download_url(url, work_dir, lambda _: None, urgent=True)
+            else:
+                result = downloader.download(audio_id, work_dir, lambda _: None, urgent=True)
+            media.to_m4a(result.audio_path, target)
+            return True
+        except DownloadError as exc:
+            logger.warning("It could not be loaded: %s", exc.code)
+            return False
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
 
     def _count(self, size: int) -> None:
         with self._lock:
@@ -191,6 +252,10 @@ class Copies:
             self._make_all()
         else:
             self.trim(self.settings.music_copies_gb * 1024**3)
+        with self._sessions() as db:
+            limit = music_limit(db)
+        if limit is not None:
+            self.make_room(limit * 1024**3)
 
     def _make_all(self) -> None:
         with self._sessions() as db:
@@ -205,7 +270,7 @@ class Copies:
                 logger.warning("Not enough free space to go on with the AAC copies")
                 return
             try:
-                self._start(audio_id).result()
+                self._start(audio_id, self._target(audio_id)).result()
             except (AppError, media.MediaError):
                 logger.warning("No AAC copy of %s in advance", audio_id)
 
@@ -230,6 +295,65 @@ class Copies:
                     continue
             self._target(audio_id).unlink(missing_ok=True)
             size -= own_size
+
+    def make_room(self, limit: float) -> int:
+        """Delete songs that nodes keep, those that nobody played for the longest time first, until all music
+        fits in `limit` bytes. A file of a user has to be in two other places, anything else in one: it can
+        be loaded again. Returns how many bytes were freed."""
+        settings = self.settings
+        size = start = folder_bytes(settings.audio_dir) + folder_bytes(settings.library_dir)
+        if size <= limit:
+            return 0
+        with self._sessions() as db:
+            copies = copies_by_place(db)
+            filed = {row.source_id: row.path for row in db.scalars(select(LibraryFile))}
+            cut = set(db.scalars(select(Track.source_id).where(Track.source_id.is_not(None))))
+            private = set(db.scalars(select(Track.youtube_id).where(Track.private_to.is_not(None))))
+            rows = db.execute(
+                select(Track.youtube_id, Track.uploaded, Track.source_audio).where(
+                    Track.private_to.is_(None),
+                    Track.temporary_until.is_(None),
+                    Track.source_id.is_(None),
+                    Track.status == "ready",
+                )
+            ).all()
+        found: list[tuple[float, int, str, list[Path]]] = []
+        for audio_id, uploaded, audio in rows:
+            kind = "flac" if audio and audio["flac"] else "aac"
+            if copies.get((audio_id, kind), 0) < (2 if uploaded else 1) or audio_id in cut | private:
+                continue
+            files = [
+                paths.absolute(settings, make(audio_id))
+                for make in (paths.audio_rel_path, paths.flac_rel_path, paths.original_rel_path)
+            ]
+            if audio_id in filed:
+                files.append(settings.library_dir / filed[audio_id])
+            infos = []
+            for file in files:
+                with contextlib.suppress(FileNotFoundError):
+                    infos.append((file, file.stat()))
+            if infos:
+                used_at = max(max(info.st_atime, info.st_mtime) for _, info in infos)
+                own_size = sum(info.st_size for _, info in infos)
+                found.append((used_at, own_size, audio_id, [file for file, _ in infos]))
+        newest = time.time() - KEEP_S
+        for used_at, own_size, _, files in sorted(found, key=lambda entry: entry[:3]):
+            if size <= limit or used_at > newest or self._stop.is_set():
+                break
+            for file in files:
+                file.unlink(missing_ok=True)
+            size -= own_size
+        return start - size
+
+
+def music_limit(db: Session) -> float | None:
+    """So many GB of music stay on the server; None = all."""
+    value = get_server_state(db, _LIMIT)
+    return float(value) if value else None
+
+
+def set_music_limit(db: Session, limit: float | None) -> None:
+    set_server_state(db, _LIMIT, str(limit) if limit is not None else "")
 
 
 def _use(file: Path) -> bool:

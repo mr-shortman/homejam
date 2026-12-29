@@ -1,0 +1,29 @@
+# Lets listeners get songs directly from a node, with HTTPS (docs/nodes.md). Append to COMPOSE_FILE behind compose.node.yaml, and set
+# NODE_PUBLIC_URL. The ports 80 and 443 have to be open in the router.
+services:
+  node-caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    depends_on:
+      - node
+    environment:
+      NODE_PUBLIC_URL: ${NODE_PUBLIC_URL:?Set NODE_PUBLIC_URL in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile.node:/etc/caddy/Caddyfile:ro
+      # The certificates. Without them every start asks for new ones, and there is a limit for that.
+      - node_caddy_data:/data
+      - node_caddy_config:/config
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: local
+
+volumes:
+  node_caddy_data:
+  node_caddy_config:

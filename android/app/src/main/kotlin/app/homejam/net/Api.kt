@@ -77,6 +77,9 @@ object MediaPath {
         return "/api/tracks/$trackId/$path?v=${escaped(youtubeId)}"
     }
 
+    /** A download is in no hurry: listeners go first on the line of the server. */
+    fun download(trackId: Long, youtubeId: String) = stream(trackId, youtubeId) + "&offline=1"
+
     fun cover(coverId: String, size: Int) = "/api/covers/${escaped(coverId)}?size=$size"
 
     /** To choose one: also what came with the audio of a track that shows another one. */
@@ -91,6 +94,8 @@ class Api(
     private val origin: () -> String?,
     private val token: () -> String?,
     val clientId: String,
+    /** Whether the server knows a node that sends songs, see [DirectSongs]. */
+    directSongs: () -> Boolean = { false },
     private val offline: () -> Boolean = { false },
 ) : Transport {
     private val login = Interceptor { chain ->
@@ -104,6 +109,8 @@ class Api(
     }
 
     val client: OkHttpClient = OkHttpClient.Builder()
+        // First, so that its requests go through the other one: the login never leaves for a node.
+        .addInterceptor(DirectSongs(origin, directSongs))
         .addInterceptor(login)
         .followRedirects(false)
         .connectTimeout(10, TimeUnit.SECONDS)

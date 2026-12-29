@@ -160,7 +160,8 @@ class Store:
             unfinished = _size(self.root / UNFINISHED)
             # Some bytes that change all the time.
             age = sum(file.stat().st_size for file in self.root.glob(f"{AGE_FILE}*"))
-            self._used = _size(self.root) - unfinished - age
+            # The songs have a limit of their own (`music.py`).
+            self._used = _size(self.root) - unfinished - age - _size(self.root / "music")
             self._counted_at = self._clock()
 
     def usage(self) -> Usage:
@@ -261,7 +262,7 @@ class Store:
                 self._used -= size
                 return
             target = self._inside(self._folder(DELETED, kind) / name)
-            age = self._grow_older()
+            age = self.grow_older()
             if target.exists():
                 # It was deleted before and came again. Of two equal files one is enough, and it waits anew.
                 before = target.stat().st_size
@@ -281,7 +282,7 @@ class Store:
 
     # --- what was deleted -----------------------------------------------------------------------------------
 
-    def _grow_older(self) -> float:
+    def grow_older(self) -> float:
         """The seconds this program has run with this folder. The time without it does not count: then deleted
         files wait longer, never shorter."""
         now = self._clock()
@@ -303,7 +304,7 @@ class Store:
             return 0
         count = 0
         with self._lock:
-            age = self._grow_older()
+            age = self.grow_older()
             with _errors():
                 new = self.root / f"{AGE_FILE}.new"
                 with new.open("w") as file:

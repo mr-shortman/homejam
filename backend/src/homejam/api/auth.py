@@ -13,6 +13,7 @@ from homejam.db import begin_write, get_db
 from homejam.errors import AppError
 from homejam.events import CLIENT_ID_HEADER, EventBus
 from homejam.models import Invite, User, UserSession, utcnow
+from homejam.node_music import NodeMusic
 from homejam.player import PlayerHub
 from homejam.ratelimit import RateLimiter, login_rate_limit
 from homejam.schemas import MeOut, UtcDateTime
@@ -60,6 +61,11 @@ class InviteInfo(BaseModel):
     expires_at: UtcDateTime
 
 
+def me_out(request: Request, user: User) -> MeOut:
+    nodes: NodeMusic = request.app.state.node_music
+    return MeOut.model_validate(user).model_copy(update={"direct_songs": bool(nodes.hosts())})
+
+
 def _settings(request: Request) -> Settings:
     settings: Settings = request.app.state.settings
     return settings
@@ -105,7 +111,7 @@ def setup(
     db.flush()
     token = create_session(db, _settings(request), user, _user_agent(request))
     set_session_cookie(response, _settings(request), token)
-    return MeOut.model_validate(user)
+    return me_out(request, user)
 
 
 def _check_credentials(request: Request, db: Session, credentials: Credentials) -> User:
@@ -139,7 +145,7 @@ def login(
     user = _check_credentials(request, db, credentials)
     token = create_session(db, _settings(request), user, _user_agent(request))
     set_session_cookie(response, _settings(request), token)
-    return MeOut.model_validate(user)
+    return me_out(request, user)
 
 
 @router.post("/app-login", response_model=AppLoginOut)
@@ -153,7 +159,7 @@ def app_login(
     user = _check_credentials(request, db, credentials)
     name = f"Homejam app ({credentials.device_name.strip()})"
     token = create_session(db, _settings(request), user, name, prefix=APP_TOKEN_PREFIX)
-    return AppLoginOut(token=token, user=MeOut.model_validate(user))
+    return AppLoginOut(token=token, user=me_out(request, user))
 
 
 def _valid_invite(db: Session, token: str) -> Invite:
@@ -218,7 +224,7 @@ def register(
         raise AppError(404, "invite_invalid", "Invalid or expired invite")
     session_token = create_session(db, settings, user, _user_agent(request))
     set_session_cookie(response, settings, session_token)
-    return MeOut.model_validate(user)
+    return me_out(request, user)
 
 
 @router.post("/logout", status_code=204)
@@ -241,5 +247,5 @@ def logout(
 
 
 @router.get("/me", response_model=MeOut)
-def me(user: User = Depends(current_user)) -> MeOut:
-    return MeOut.model_validate(user)
+def me(request: Request, user: User = Depends(current_user)) -> MeOut:
+    return me_out(request, user)

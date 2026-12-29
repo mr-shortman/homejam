@@ -793,6 +793,30 @@ Decided on 2026-12-29: a family of twelve people should not wait for one interne
   and the one in the admin area.
 - **Songs above 100 MB are loaded by the server,** because on the node they lie in memory until they are sent.
 
+### Songs on nodes (`node_music.py`, `uplink.py`, `music.py` and `delivery.py` in `node/`)
+
+Decided on 2026-12-29: friends share disks and lines, and the server stays the only one who decides. Its upload is 13 Mbit/s, enough for eleven lossless
+listeners. Moving the server to a faster line was no option.
+
+- **The same file is backup and source.** restic packs cannot be played, so songs lie on nodes a second time, as they are sent. The admin can leave
+  them out of the encrypted backup, which then has what nobody else keeps: private songs, the database, covers.
+- **Not encrypted.** A node should be easy to use with another server, and the files without Homejam. So private songs never go there, and whoever runs a
+  node decides what it takes. The id is in the name of the file: the folder needs no index that could be lost.
+- **Byte by byte what the server sends,** without tags. A player may get one part of a song from a node and the next one from the server.
+- **Copies count by place,** and only of nodes that were there in the last seven days. A copy only makes room for a more important one
+  (`node_music.plan`), so files do not wander with every play. A list of songs that is empty deletes nothing: that is a server set up anew.
+- **`Copies.path` is the only way to an AAC file,** and it knows all ways to one: here, made of the original, from a node, from YouTube again.
+- **The way to a node is a redirect with a signed address** (`direct=1`), and the players come back to the server when it breaks. The address is the
+  same for six hours, so that a browser may keep what it has. The key for it is made by the server and lives in both databases and nowhere else.
+- **The login never reaches a node.** Browsers and OkHttp leave it out at another host. Nobody could tell for the player of iOS, so that app
+  asks for the address before (`/direct`) and opens it without the login. Background downloads of iOS follow redirects by themselves, so they do not ask for one.
+- **The server itself tests the address of a node,** over IPv4 and only at public addresses: whoever runs the node chose it, and it must not lead
+  into the network of the server.
+- **Listeners reserve, everything else waits** (`Uplink`). Measuring would not work: a player takes a whole song in seconds and is quiet afterwards.
+  A lossless song that finds no room is refused, which all players answer by asking for AAC. That rule was there before.
+- **At home nothing counts.** Whoever has a private address does not use the line.
+- **`/api/auth/me` says whether there is a node that delivers** (`direct_songs`). Without one no player asks for it, and nothing is different.
+
 ## 12. Not yet tried on real devices
 
 - Explore page: on an iPhone, on a real Android phone, and how long it takes to make on the Raspberry Pi.
@@ -801,6 +825,7 @@ Decided on 2026-12-29: a family of twelve people should not wait for one interne
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app, and whether they go on to the next track by
   themselves. Snapcast and the local output were measured with a real snapserver and mpv, not on a Raspberry Pi.
 - Offline mode: Android and iOS, especially switching it on while a song that is not downloaded plays.
+- Nodes that send songs: a real node behind a router with its own domain, over mobile data, and iOS with its player.
 - Android phone: everything beyond the emulator, especially how the gestures and their vibration feel, Bluetooth, crossfade, and switching
   between Wi-Fi and mobile data.
 - Several Snapcast speakers at once and the question before taking one, on phones. The bridge was tried with a real snapserver and three clients.

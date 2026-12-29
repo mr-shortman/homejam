@@ -1,4 +1,5 @@
 import { waitFor } from "@testing-library/react";
+import { DIRECT_WAIT_MS, resetDirect, setDirectAvailable } from "./direct";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkConnection, useConnection } from "../lib/connection";
 import type { PlayerContext, Track } from "../lib/types";
@@ -158,6 +159,48 @@ describe("AudioEngine", () => {
     usePlayer.getState().playContext([track(2, { source_audio })], 0, ctx);
     expect(audio.src).toContain("/stream?v=vid00000002");
     engine.stop();
+  });
+
+  describe("with a node that sends songs", () => {
+    beforeEach(() => {
+      resetDirect();
+      setDirectAvailable(true);
+    });
+    afterEach(() => setDirectAvailable(false));
+
+    it("goes on from the server at the same position when the way to the node breaks", () => {
+      const { audios, engine } = setupEngine();
+      const audio = audios[0]!;
+      usePlayer.getState().playContext([track(1)], 0, ctx);
+      expect(audio.src).toContain("/stream?v=vid00000001&direct=1");
+      usePlayer.getState().setPosition(15000);
+      audio.dispatch("error");
+      expect(audio.src).toContain("/stream?v=vid00000001");
+      expect(audio.src).not.toContain("direct");
+      audio.dispatch("loadedmetadata");
+      expect(audio.currentTime).toBe(15);
+      // The next song gets its chance, until it fails again and again.
+      for (const id of [2, 3]) {
+        usePlayer.getState().playContext([track(id)], 0, ctx);
+        expect(audio.src).toContain("&direct=1");
+        audio.dispatch("error");
+      }
+      usePlayer.getState().playContext([track(4)], 0, ctx);
+      expect(audio.src).not.toContain("direct");
+      engine.stop();
+    });
+
+    it("does not wait for a node that is gone", () => {
+      vi.useFakeTimers();
+      const { audios, engine } = setupEngine();
+      const audio = audios[0]!;
+      audio.readyState = 0;
+      usePlayer.getState().playContext([track(1)], 0, ctx);
+      vi.advanceTimersByTime(DIRECT_WAIT_MS + 1);
+      expect(audio.src).not.toContain("direct");
+      engine.stop();
+      vi.useRealTimers();
+    });
   });
 
   describe("when the next track cannot be loaded ahead", () => {

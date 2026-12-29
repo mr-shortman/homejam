@@ -19,7 +19,7 @@ from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
 from concurrent.futures import CancelledError
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from homejam.events import Event, EventBus, changed
 from homejam.models import BackupRun, Node, NodeSample, utcnow
+from homejam.uplink import Budget
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,19 @@ class Storage(BaseModel):
     deleted_bytes: int = Field(default=0, ge=0, le=MAX_NUMBER)
 
 
+class MusicReport(BaseModel):
+    """What the node does with songs that can be played (`node_music.py`)."""
+
+    # Which songs it takes: whoever runs it decides. null: it stores none.
+    takes: Literal["all", "own"] | None = None
+    storage: Storage | None = None
+    problem: str | None = Field(default=None, max_length=50)
+    # It also reads the folder of another Homejam server.
+    library: bool = False
+    # Where listeners reach it.
+    url: str | None = Field(default=None, max_length=300, pattern=r"^https://[A-Za-z0-9.-]+(:\d{1,5})?$")
+
+
 class Report(BaseModel):
     """What a node says about itself every minute. Values are null while it is busy or has none yet."""
 
@@ -88,6 +102,8 @@ class Report(BaseModel):
     disk_mb_s: float | None = Field(default=None, ge=0, le=MAX_NUMBER)
     # The version of its yt-dlp. null: whoever runs it does not want that it loads music.
     ytdlp: str | None = Field(default=None, max_length=50)
+    # null: it has nothing to do with songs, or is too old for that.
+    music: MusicReport | None = None
 
 
 @dataclass
@@ -152,6 +168,10 @@ class NodeHub:
         # Bytes per second for backups to a node. Counts at once, also for one that runs.
         self.limits: dict[int, float] = {}
         self._next_at: dict[int, float] = {}
+        # The line of the server, for what goes to nodes in other places. Listeners come first.
+        self.uplink = Budget()
+        # Nodes next to the server.
+        self.near: set[int] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
 
     # --- connection -----------------------------------------------------------------------------------------
@@ -190,6 +210,10 @@ class NodeHub:
         self._reports.pop(node_id, None)
         self._sampled_at.pop(node_id, None)
 
+    def connection_of(self, node_id: int) -> object | None:
+        """Another one after every interruption."""
+        return self._connections.get(node_id)
+
     def online(self, node_id: int) -> bool:
         return node_id in self._connections
 
@@ -202,6 +226,10 @@ class NodeHub:
         """Tells the admins, and nobody else, that something about the nodes changed. Thread-safe."""
         self.wake()
         self._events.publish(replace(changed("devices"), user_id=0))
+
+    def tell_listeners(self) -> None:
+        """Whether a node can send them songs is a part of what an app knows about its user. Thread-safe."""
+        self._events.publish(changed("me"))
 
     # --- requests -------------------------------------------------------------------------------------------
 
@@ -299,7 +327,8 @@ class NodeHub:
                 async for chunk in body:
                     await self._pace(node_id, len(chunk))
                     exchange.touched = time.monotonic()
-                    self.moved[node_id] += len(chunk)
+                    if exchange.backup:
+                        self.moved[node_id] += len(chunk)
                     yield chunk
             except NodeError as exc:
                 # restic ended, for example because of a pause. The node gets a file that is too short.
@@ -308,6 +337,8 @@ class NodeHub:
         return chunks()
 
     async def _pace(self, node_id: int, size: int) -> None:
+        if node_id not in self.near:
+            await self.uplink.pace(size)
         limit = self.limits.get(node_id)
         if limit is None:
             return
@@ -364,6 +395,7 @@ class NodeHub:
             before is None
             or (before.storage is None) != (report.storage is None)
             or before.ytdlp != report.ytdlp
+            or (before.music is None) != (report.music is None)
         ):
             self.publish()
         measured = report.up_mbit is not None or report.disk_mb_s is not None

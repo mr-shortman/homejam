@@ -5,6 +5,7 @@ import type { Track } from "../lib/types";
 import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import { crossfadeMs, fadeGains, useCrossfade } from "./crossfade";
+import { DIRECT_WAIT_MS, directFailed, directWorked, isDirect, resetDirect } from "./direct";
 import { JOIN_AHEAD_MS, StartDelay } from "./gapless";
 import { effectiveVolume, useNormalization } from "./normalization";
 import type { PlayerStoreState } from "./store";
@@ -90,6 +91,7 @@ export class AudioEngine {
 
   /** Songs whose FLAC stream could not be played: they come as AAC until the connection is back. */
   private readonly failedFlac = new Set<string>();
+  private directTimer: ReturnType<typeof setTimeout> | undefined;
 
   private url(track: Track): string {
     const native = track.source_audio?.flac && !this.failedFlac.has(track.youtube_id) &&
@@ -132,6 +134,7 @@ export class AudioEngine {
     this.endFade();
     this.cancelJoin();
     this.startDelay.cancel();
+    clearTimeout(this.directTimer);
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.unsubscribeNormalization?.();
@@ -200,8 +203,7 @@ export class AudioEngine {
           this.restoredSeekFor = trackId;
           if (state.isPlaying) this.startDelay.measure(this.current);
         } else {
-          this.current.src = url;
-          this.current.currentTime = 0;
+          this.load(url);
           this.trackChangePending = true;
         }
       }
@@ -392,13 +394,29 @@ export class AudioEngine {
     this.resumeAtMs = state.positionMs;
     this.needsReload = false;
     if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });
-    this.current.src = this.url(track);
-    this.current.currentTime = 0;
+    this.load(this.url(track));
     if (state.isPlaying) this.startPlay();
+  }
+
+  private load(url: string): void {
+    this.current.src = url;
+    this.current.currentTime = 0;
+    clearTimeout(this.directTimer);
+    if (!isDirect(url)) return;
+    // Browsers wait for minutes for a node that is gone.
+    const element = this.current;
+    this.directTimer = setTimeout(() => {
+      const track = currentTrack(usePlayer.getState());
+      if (!track || element !== this.current || !element.src.endsWith(url) || element.readyState > 0) return;
+      if (!useConnection.getState().online) return;
+      directFailed(track.youtube_id);
+      this.reload();
+    }, DIRECT_WAIT_MS);
   }
 
   private handleOnline(): void {
     this.failedFlac.clear();
+    resetDirect();
     const state = usePlayer.getState();
     if (!state.isPlaying || state.role !== "local") return;
     if (this.needsReload || this.current.readyState < 3) this.reload();
@@ -499,6 +517,7 @@ export class AudioEngine {
   private handlePlaying = (event: Event): void => {
     if (this.ignores(event)) return;
     this.primed = true;
+    if (isDirect(this.current.src)) directWorked();
     if (!this.current.paused && !usePlayer.getState().isPlaying) {
       usePlayer.getState().play();
     }
@@ -515,6 +534,11 @@ export class AudioEngine {
   private handlePreloadError(): void {
     const next = nextPlayable(usePlayer.getState());
     const track = next === null ? undefined : usePlayer.getState().queue[next];
+    if (track && this.preload && isDirect(this.preload.src)) {
+      directFailed(track.youtube_id);
+      this.preloadRequestedFor = null;
+      return;
+    }
     if (!track || !this.preload?.src.includes("/stream.flac?") || !this.preload.src.endsWith(this.url(track))) return;
     this.failedFlac.add(track.youtube_id);
     this.preloadRequestedFor = null;
@@ -533,6 +557,12 @@ export class AudioEngine {
     const trackId = this.lastTrackId;
     const index = state.index;
     const track = currentTrack(state);
+    if (track && isDirect(this.current.src)) {
+      // The node is gone or out of reach. The server has the song as well.
+      directFailed(track.youtube_id);
+      this.reload();
+      return;
+    }
     if (track && this.current.src.includes("/stream.flac?") && !this.failedFlac.has(track.youtube_id)) {
       this.failedFlac.add(track.youtube_id);
       this.reload();

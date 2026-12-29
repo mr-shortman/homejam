@@ -164,6 +164,7 @@ class Sources:
 
     def adopt(self, node: Node) -> None:
         """A node connects, or an admin changed it."""
+        (self._hub.near.discard if node.place else self._hub.near.add)(node.id)
         with self._lock:
             place = node.place.casefold()
             line = self._lines.setdefault(place, Line(self._settings, self._clock, place))

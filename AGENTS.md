@@ -27,6 +27,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 - Never edit a merged Alembic migration, add a new one. `data/` and `.env` are real user data.
 - Colors only through the roles of `index.css` (`bg-surface`, `text-accent`, …): the whole app changes its hue with the cover.
 - Dialogs, menus and buttons come from `frontend/src/ui/`; no `alert`, `confirm` or `prompt`.
+- The AAC file of a track may be missing: get it through `Copies.path` (`copies.py`), never by its path.
 - Tracks can be private: every query for a user goes through `visibility.py`, every track event through `events.track_event`.
 - Every endpoint that changes something others can see calls `publish_changed` (or publishes `track`, `job`, …) after the commit.
 - TanStack Query keys start with the resource name, because server events invalidate by prefix (`events/topics.ts`).
@@ -56,7 +57,9 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Names of the tags of a CD: `TAGS` in `desktop/src/cd.ts` | `CdTags` in `frontend/src/desktop/shell.ts` |
 | Models of the search by sound, or how they are used: `sound.MODELS` | `analyzer/…/models.py`: a new key in both, all songs are then analyzed again; `mood_axes.json` with `scripts/mood-axes.py` |
 | Protocol of the analyzer: `api/analyzer.py` | `analyzer/…/server.py` and `FakeServer` in its tests |
-| Protocol of the nodes: `api/node.py`, `nodes.py` | `link.py` in `node/`; old and new versions have to fit together |
+| Protocol of the nodes: `api/node.py`, `nodes.py`, `node_music.py` | `link.py` in `node/`; old and new versions have to fit together |
+| Signed addresses of songs: `node_music.link` | `delivery.py` in `node/` |
+| Songs from a node: `player/direct.ts` | `DirectSongs.kt` and `DirectSongs.swift` |
 | How yt-dlp is asked: `YtDlpDownloader.build_options`, `_FAST_CLIENT`, `_SoundcloudSearch` in `downloader.py`; hosts and headers of catalog requests | `loading.py` in `node/`, which allows nothing else |
 | What a backup contains: `node_backup.sources` and `excludes` | `scripts/backup.sh`, `backup_now` in `setup.sh`, `restore.py` |
 | Problems, steps and errors of nodes and backups | `admin/nodes/messages.ts` |

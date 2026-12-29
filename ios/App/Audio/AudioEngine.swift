@@ -11,6 +11,8 @@ final class AudioEngine {
         let track: Track
         let isLocal: Bool
         let lossless: Bool
+        /// From a node and not from the server.
+        let isDirect: Bool
         /// In the second player, for a crossfade.
         let isSpare: Bool
 
@@ -214,8 +216,9 @@ final class AudioEngine {
 
     private func makeSlot(_ track: Track, isSpare: Bool = false) -> Slot {
         let lossless = prefersFlac(track)
-        let (item, isLocal) = account.playerItem(track, lossless: lossless)
-        return Slot(item: item, track: track, isLocal: isLocal, lossless: lossless && !isLocal, isSpare: isSpare)
+        let (item, isLocal, isDirect) = account.playerItem(track, lossless: lossless)
+        return Slot(
+            item: item, track: track, isLocal: isLocal, lossless: lossless && !isLocal, isDirect: isDirect, isSpare: isSpare)
     }
 
     /// Nothing waits behind the current track any more.
@@ -323,7 +326,8 @@ final class AudioEngine {
         if let next, wanted.map(next.matches) != true || next.isSpare != (fadeMs > 0) { dropNext() }
         if wanted == nil { account.recent.cancel() }
         if next == nil, let wanted, let current, player.currentItem === current.item, fade == nil,
-            isReady(wanted, fadeMs: fadeMs)
+            isReady(wanted, fadeMs: fadeMs),
+            account.knowsWay(to: wanted, lossless: prefersFlac(wanted), ready: { [weak self] in self?.prepareNext() })
         {
             let slot = makeSlot(wanted, isSpare: fadeMs > 0)
             if slot.isSpare {
@@ -452,6 +456,7 @@ final class AudioEngine {
         guard model.role == .local, model.isPlaying else { return }
         switch player.timeControlStatus {
         case .playing:
+            if current?.isDirect == true { account.directWorked() }
             sync.setWaiting(false)
             nowPlaying.update()
             Task { await sync.report() }
@@ -476,12 +481,18 @@ final class AudioEngine {
 
     private func failed(_ item: AVPlayerItem) {
         if let next, item === next.item {
-            if next.lossless { failedFlac.insert(next.track.youtubeId) }
+            if next.isDirect { account.directFailed(next.track) }
+            else if next.lossless { failedFlac.insert(next.track.youtubeId) }
             else if !next.isLocal { _ = account.recent.remove(next.track.youtubeId) }
             dropNext()
             return
         }
         guard item === current?.item, model.role == .local, let slot = current else { return }
+        if slot.isDirect {
+            account.directFailed(slot.track)
+            reload()
+            return
+        }
         if slot.lossless {
             failedFlac.insert(slot.track.youtubeId)
             reload()
@@ -526,6 +537,7 @@ final class AudioEngine {
 
     func connectionIsBack() {
         failedFlac.removeAll()
+        account.directAgain()
         guard model.role == .local, model.isPlaying, needsReload || model.waitingForNetwork else { return }
         sync.setWaiting(false)
         reload()

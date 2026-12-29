@@ -202,6 +202,8 @@ class Worker:
         self._running: set[int] = set()
         # Tracks that somebody waits for right now. After a restart nobody does.
         self._urgent: set[int] = set()
+        # A song that a node has from another server (`node_music.py`); set by the app.
+        self.already_there: Callable[[str, Path], DownloadResult | None] = lambda _id, _folder: None
         self._pool = ThreadPoolExecutor(MAX_HELPERS, thread_name_prefix="media")
 
     async def run(self) -> None:
@@ -617,8 +619,12 @@ class Worker:
                 self._check_brake()
             report(value)
 
-        self._check_brake()
         video_id = track.source_id if track is not None and track.source_id is not None else item.youtube_id
+        if track is not None and track.private_to is None and not track.needs_metadata:
+            found = self.already_there(video_id, work_dir)
+            if found is not None:
+                return found
+        self._check_brake()
         result = downloader.download(video_id, work_dir, progress, urgent=urgent)
         self.brake.loaded()
         return result

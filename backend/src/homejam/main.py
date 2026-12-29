@@ -41,6 +41,7 @@ from homejam.middleware import (
 from homejam.migrate import upgrade_to_head
 from homejam.musicbrainz import MusicBrainz
 from homejam.node_backup import BackupManager
+from homejam.node_music import NodeMusic
 from homejam.node_repository import NodeRepository
 from homejam.nodes import NodeHub
 from homejam.old_name import adopt_old_data
@@ -61,6 +62,7 @@ from homejam.spotify_suggestions import SpotifySuggestions
 from homejam.text_encoder import TextEncoder
 from homejam.transfer_receiver import TransferReceiver
 from homejam.transfer_sender import TransferSender
+from homejam.uplink import Uplink
 from homejam.worker import Worker
 from homejam.ytdlp_admin import RestartController
 from homejam.ytmusic import WebYtMusicClient
@@ -107,6 +109,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.node_events.bind_loop(asyncio.get_running_loop())
         upgrade_to_head(app.state.engine)
         app.state.setup_code.announce(app.state.sessionmaker, settings.public_url)
+        with app.state.sessionmaker() as db:
+            app.state.uplink.load(db)
         app.state.player.start()
         app.state.radio.load()
         app.state.worker.recover()
@@ -129,6 +133,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         folders_task: asyncio.Task[None] | None = None
         filer_task: asyncio.Task[None] | None = None
         copies_task: asyncio.Task[None] | None = None
+        songs_task: asyncio.Task[None] | None = None
         scheduler_task: asyncio.Task[None] | None = None
         player_task: asyncio.Task[None] | None = None
         party_task: asyncio.Task[None] | None = None
@@ -144,6 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             folders_task = asyncio.create_task(app.state.folders.run())
             filer_task = asyncio.create_task(app.state.filer.run())
             copies_task = asyncio.create_task(app.state.copies.run())
+            songs_task = asyncio.create_task(app.state.node_music.run())
             scheduler_task = asyncio.create_task(app.state.scheduler.run())
             player_task = asyncio.create_task(app.state.player.run())
             party_task = asyncio.create_task(app.state.player.party.run())
@@ -174,6 +180,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with contextlib.suppress(asyncio.CancelledError):
                 await filer_task
         app.state.copies.stop()
+        if songs_task is not None:
+            songs_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await songs_task
         if copies_task is not None:
             copies_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -240,6 +250,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.player = PlayerHub(app.state.sessionmaker, app.state.events, app.state.bridge_events)
     app.state.player.party.measure = lambda track: measured_ms(settings, track)
     app.state.copies = Copies(settings, app.state.sessionmaker)
+    app.state.uplink = Uplink()
+    app.state.nodes.uplink = app.state.uplink
+    app.state.node_music = NodeMusic(settings, app.state.sessionmaker, app.state.nodes, app.state.uplink)
+    app.state.copies.nodes = app.state.node_music
+    app.state.copies.downloader = lambda: app.state.downloader
     app.state.player.prepare_audio = app.state.copies.prepare
     # High: the guests of a party share the address of its Wi-Fi, and the links cannot be guessed.
     app.state.party_limiter = RateLimiter(limit=300)
@@ -267,6 +282,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         restart=app.state.restart,
         more_downloads=app.state.sources.extra_slots,
     )
+    app.state.worker.already_there = app.state.node_music.already_there
     app.state.matcher = SpotifyMatcher(
         app.state.sessionmaker,
         lambda: app.state.downloader,
@@ -321,7 +337,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
     app.add_middleware(BodyTimeoutMiddleware)
     app.add_middleware(OriginCheckMiddleware, allowed_origin=origin_of(settings.public_url))
-    app.add_middleware(SecurityHeadersMiddleware, https=settings.secure_cookies)
+    app.add_middleware(
+        SecurityHeadersMiddleware, https=settings.secure_cookies, music_hosts=app.state.node_music.hosts
+    )
     _include_routers(app)
     if settings.frontend_dist is not None and (settings.frontend_dist / "index.html").is_file():
         _mount_frontend(app, settings.frontend_dist)

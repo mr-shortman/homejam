@@ -411,7 +411,7 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
 
     private suspend fun load(track: Download) {
         if (!files.has(track.youtubeId)) {
-            fetch(MediaPath.stream(track.id, track.youtubeId)) { write ->
+            fetch(MediaPath.download(track.id, track.youtubeId)) { write ->
                 files.saveAudio(track.youtubeId, write)
             }
         }

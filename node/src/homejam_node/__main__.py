@@ -8,8 +8,10 @@ import signal
 import sys
 
 from homejam_node.config import ConfigError, backup_folder, load_config
+from homejam_node.delivery import Delivery
 from homejam_node.link import Link
 from homejam_node.loading import Loader
+from homejam_node.music import MusicStore
 from homejam_node.store import DELETED, Store
 
 
@@ -35,12 +37,25 @@ async def serve() -> None:
         if problem is not None:
             logging.getLogger(__name__).error("The backup folder cannot be used: %s", problem)
     loader = Loader(config.cookies) if config.load_music else None
-    running = asyncio.create_task(Link(config, store, loader=loader).run())
+    music = delivery = None
+    if config.keep_music is not None or config.library is not None:
+        music = MusicStore(
+            store if config.keep_music is not None else None,
+            config.music_max_bytes,
+            config.keep_deleted_days,
+            config.library,
+        )
+        if config.public_url is not None:
+            delivery = Delivery(music)
+            delivery.start(config.delivery_port)
+    running = asyncio.create_task(Link(config, store, loader=loader, music=music, delivery=delivery).run())
     loop = asyncio.get_running_loop()
     for wanted in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(wanted, running.cancel)
     with contextlib.suppress(asyncio.CancelledError):
         await running
+    if delivery is not None:
+        await asyncio.to_thread(delivery.stop)
 
 
 def main() -> None:

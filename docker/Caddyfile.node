@@ -1,0 +1,12 @@
+# HTTPS for the songs of a node, with a certificate that Caddy gets and renews itself (compose.node-caddy.yaml).
+{
+	servers {
+		timeouts {
+			read_header 10s
+		}
+	}
+}
+
+{$NODE_PUBLIC_URL} {
+	reverse_proxy node:8080
+}
