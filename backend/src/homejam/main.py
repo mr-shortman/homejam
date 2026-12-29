@@ -49,6 +49,7 @@ from homejam.smart_shuffle import SmartShuffle
 from homejam.sound import SoundHub
 from homejam.spotify import WebPlayerSpotifyClient, urllib_fetch
 from homejam.spotify_matcher import SpotifyMatcher
+from homejam.spotify_suggestions import SpotifySuggestions
 from homejam.text_encoder import TextEncoder
 from homejam.transfer_receiver import TransferReceiver
 from homejam.transfer_sender import TransferSender
@@ -228,6 +229,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.events,
     )
 
+    app.state.spotify_suggestions = SpotifySuggestions(
+        settings, lambda: app.state.spotify_client, lambda: app.state.ytmusic
+    )
     app.state.radio = RadioHub(
         settings,
         app.state.sessionmaker,
@@ -236,6 +240,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         music=lambda: app.state.ytmusic,
         downloader=lambda: app.state.downloader,
         sound=app.state.sound,
+        spotify=app.state.spotify_suggestions,
         wake_worker=lambda: app.state.worker.wake(),
     )
     app.state.guests = GuestLookup(

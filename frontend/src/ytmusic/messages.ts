@@ -33,6 +33,7 @@ export const messages = defineMessages({
     limit: "At most {max} releases can be downloaded at once.",
     truncated: "Only the first {count} releases are shown.",
     backToSearch: "Back to search",
+    similarArtists: "Similar artists",
   },
   de: {
     songs: "Songs",
@@ -65,5 +66,6 @@ export const messages = defineMessages({
     limit: "Es können höchstens {max} Veröffentlichungen auf einmal heruntergeladen werden.",
     truncated: "Es werden nur die ersten {count} Veröffentlichungen angezeigt.",
     backToSearch: "Zurück zur Suche",
+    similarArtists: "Ähnliche Künstler",
   },
 });

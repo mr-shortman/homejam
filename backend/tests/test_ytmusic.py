@@ -509,3 +509,29 @@ def test_radio_goes_on_with_the_same_visitor() -> None:
 def test_radio_reports_a_block_and_a_changed_format() -> None:
     assert error_code(lambda: client_for(FakeApi(lambda *_: 429)).radio("x")) == "ytmusic_rate_limited"
     assert error_code(lambda: client_for(FakeApi(lambda *_: {})).radio("x")) == "ytmusic_unavailable"
+
+
+def test_similar_artists_are_the_artist_cards_of_the_page() -> None:
+    def card(title: str, browse_id: str) -> dict[str, Any]:
+        return {
+            "musicTwoRowItemRenderer": {
+                "title": runs(title),
+                "navigationEndpoint": {"browseEndpoint": {"browseId": browse_id}},
+                "thumbnailRenderer": thumbnail(60, 226),
+            }
+        }
+
+    page = {
+        "header": {"musicImmersiveHeaderRenderer": {"title": runs("Daft Punk")}},
+        "contents": [card("Discovery", ALBUM_ID), card("Justice", "UC" + "j" * 22), card("A video", "")],
+    }
+    api = FakeApi(lambda endpoint, body: page)
+    client = client_for(api)
+
+    similar = client.similar_artists(ARTIST_ID)
+
+    assert similar.name == "Daft Punk"
+    assert [(artist.name, artist.channel_id) for artist in similar.artists] == [("Justice", "UC" + "j" * 22)]
+    assert similar.artists[0].thumbnail_url is not None
+    client.similar_artists(ARTIST_ID)
+    assert len(api.requests) == 1

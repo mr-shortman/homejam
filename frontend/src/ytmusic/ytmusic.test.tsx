@@ -294,4 +294,34 @@ describe("YtMusicArtistPage", () => {
     const list = screen.getByRole("heading", { name: "Albums" }).closest("section")!;
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
   });
+
+  it("leads to similar artists", async () => {
+    mockFetch({
+      [`GET /api/ytmusic/artists/${ARTIST_ID}`]: () => artist(),
+      [`GET /api/ytmusic/artists/${ARTIST_ID}/similar`]: () => [
+        { channel_id: "UCjustice", name: "Justice", thumbnail_url: null },
+      ],
+    });
+    renderAt(`/ytmusic/artists/${ARTIST_ID}`);
+    const link = await screen.findByRole("link", { name: "Justice" });
+    screen.getByRole("heading", { name: "Similar artists" });
+    fireEvent.click(link);
+    expect(screen.getByTestId("location").textContent).toBe("/ytmusic/artists/UCjustice");
+  });
+
+  it.each([
+    ["an error", () => new Response("{}", { status: 502 })],
+    ["none", () => []],
+  ])("is complete without similar artists: %s", async (_, similar) => {
+    const asked = vi.fn(similar);
+    mockFetch({
+      [`GET /api/ytmusic/artists/${ARTIST_ID}`]: () => artist(),
+      [`GET /api/ytmusic/artists/${ARTIST_ID}/similar`]: asked,
+    });
+    renderAt(`/ytmusic/artists/${ARTIST_ID}`);
+    await screen.findByRole("button", { name: "Download selection (3)" });
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Similar artists" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

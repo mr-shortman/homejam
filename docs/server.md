@@ -290,6 +290,7 @@ Environment variables of the server, in `.env`:
 | `SEARCH_PAUSE_S` | `3` | Minimum seconds between two searches of a Spotify import, `0` = no pause |
 | `SOUND_SEARCH` | `true` | `false` switches off the search by a description of the sound. It needs up to 2 GB of memory while somebody uses it, too much for a Raspberry Pi with 2 GB. "Sounds similar" works without it |
 | `SPOTIFY_PLAYLIST_QUERY_HASH`, `SPOTIFY_ARTIST_QUERY_HASH` | in `config.py` | Query hashes of Spotify's web player. Update them when Spotify imports fail with `spotify_unavailable` |
+| `SPOTIFY_SEARCH_QUERY_HASH` | in `config.py` | The same for the songs and artists Spotify suggests next to YouTube Music. Update it when the log says "No suggestions from Spotify" for days. Empty: Spotify is only asked for imports |
 | `FRONTEND_DIST` | unset (image: `/app/frontend`) | Built web app to serve |
 | `LOG_LEVEL` | `INFO` | |
 

@@ -309,6 +309,10 @@ All of these are unofficial and change without notice.
 - **Spotify** is read with the anonymous token of its embed page and persisted queries of the web player. When imports answer
   `spotify_unavailable`, a new query hash in the environment repairs it without a release. The official API is no option: since February
   2026 it returns playlist items only to their owner, with Premium. Private playlists come in as CSV.
+  An account would not help the suggestions either: the recommendations of the API are closed to new apps, and it could be blocked.
+- **Similar artists** stand on the page of an artist of YouTube Music. They are those its page names, together with those of Spotify; those
+  both name come first. If the two have nobody in common, Spotify probably means somebody else with this name, and only YouTube Music
+  counts. They are a request of their own, and the page is complete without an answer.
 
 ## 4. Playback on several devices
 
@@ -499,6 +503,13 @@ shows it.
   a sad techno edit was full of party remixes. So it is also asked for the radios of three songs of the library that go with the
   first one, and of the last two that the user heard in this radio. What several of them suggest comes first. The first song counts most,
   but little if it has no album (then YouTube Music hardly knows it) or if the user chose another mood.
+- **Spotify is one more source, never a condition** (`spotify_suggestions.py`, since 2026-12-28). Its radios are asked for the first song, the
+  song of the library that goes with it best, and the one heard last. What YouTube Music suggests as well only gets a better place, because
+  the names are compared without a request. Of the others the best ten per page are searched for on YouTube Music, where all songs come from.
+- **A song only counts as the same with the same version** (`radio_rules.is_same_recording`): the first hit for the techno remix of a piano
+  piece is the piano piece, and its radio would be classical music. Without a sure match Spotify is left out.
+- **When Spotify does not answer, nobody notices.** After an error it is not asked for ten minutes, then for twice as long each time, so
+  a radio never waits for it again and again. Only the log says so. Nothing in the apps names it as the source.
 - **Sound alone is not enough for that.** The fingerprints of MuQ-MuLan hear the genre: next to sad techno they put party techno, too. Two
   directions among the same fingerprints, happy to sad and calm to hard, tell the mood apart. They are made of texts once
   (`scripts/mood-axes.py`) and are part of the code, so the server loads no model for them. The genre stays first, because with more

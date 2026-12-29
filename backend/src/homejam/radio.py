@@ -42,6 +42,7 @@ from homejam.models import (
     PlaylistTrack,
     Radio,
     RadioFeedback,
+    SpotifyTrackMatch,
     Track,
     User,
     utcnow,
@@ -59,6 +60,7 @@ from homejam.radio_rules import (
     artist_key,
     fuse,
     is_left,
+    is_same_recording,
     is_unloaded,
     plan,
     sort_waiting,
@@ -66,6 +68,7 @@ from homejam.radio_rules import (
 from homejam.radio_rules import select as select_songs
 from homejam.schemas import ApiModel, TrackOut, track_outs
 from homejam.sound import SoundHub
+from homejam.spotify_suggestions import SpotifySuggestions
 from homejam.uploads import LibrarySongs, Song
 from homejam.visibility import in_library, keep_track, remember_radio_song, usable_tracks, visible_to
 from homejam.ytmusic import YtmRadioSong, YtMusicClient, YtMusicError
@@ -102,6 +105,8 @@ SEED_WEIGHT = 1.0
 # YouTube Music knows little about an upload without an album, and nothing about the mood the user wants.
 WEAK_SEED_WEIGHT = 0.3
 OTHER_WEIGHT = 0.5
+# Songs per page that only Spotify suggests: each of them has to be searched for.
+MAX_FROM_SPOTIFY = 10
 
 Notice = Literal["youtube_blocked", "youtube_unavailable", "no_match", "no_songs"]
 
@@ -162,6 +167,16 @@ class RadioState(BaseModel):
     started_at: datetime = datetime.min
     # The user does not want to see it among the playlists.
     hidden: bool = False
+
+
+@dataclass(frozen=True)
+class SpotifyRadio:
+    """What Spotify plays after a song, with made-up ids instead of videos."""
+
+    # Stands among the sources of an entry, so that skipping works through it as well.
+    source: str
+    weight: float
+    songs: list[RadioEntry]
 
 
 @dataclass
@@ -232,6 +247,7 @@ class RadioHub:
         music: Callable[[], YtMusicClient],
         downloader: Callable[[], Downloader],
         sound: SoundHub,
+        spotify: SpotifySuggestions,
         wake_worker: Callable[[], None],
     ) -> None:
         self._settings = settings
@@ -242,6 +258,7 @@ class RadioHub:
         self._music = music
         self._downloader = downloader
         self._sound = sound
+        self._spotify = spotify
         self._wake_worker = wake_worker
         # Per user and track it began with, the last one started at the end.
         self.radios: dict[int, dict[int, RunningRadio]] = {}
@@ -655,11 +672,12 @@ class RadioHub:
                 if seed.youtube_id is None:
                     seed.youtube_id = self._search_seed(seed)
                 state.sources = _sources(state, fitting)
-                if not state.sources:
+                spotify = self._ask_spotify(db, user_id, state)
+                if not state.sources and not spotify:
                     notice = "no_match"
                 else:
                     for _ in range(pages):
-                        candidates = self._suggestions(db, user_id, state, fitting)
+                        candidates = self._suggestions(db, user_id, state, fitting, spotify, [*used, *found])
                         found += select_songs(
                             seed.entry, candidates, [*used, *found], recent, size=size - len(found)
                         )
@@ -716,8 +734,55 @@ class RadioHub:
             self._save(db, radio)
             db.commit()
 
+    def _ask_spotify(self, db: Session, user_id: int, state: RadioState) -> list[SpotifyRadio]:
+        """What Spotify plays after the first song, the song of the library that goes with it best, and the
+        one heard last. Empty when Spotify does not answer or knows none of them."""
+        seed = state.seed
+        entries = [(seed.entry, SEED_WEIGHT if state.mood == "same" else WEAK_SEED_WEIGHT)]
+        others = [source for source in state.sources if source.youtube_id != seed.youtube_id]
+        for source in dict.fromkeys(s.youtube_id for s in (*others[:1], *others[-1:])):
+            entry = self._song_of(db, user_id, state, source)
+            if entry is not None:
+                entries.append((entry, OTHER_WEIGHT))
+        found: dict[str, SpotifyRadio] = {}
+        for entry, weight in entries:
+            # Somebody imported it from there.
+            remembered = select(SpotifyTrackMatch.spotify_track_id).where(
+                SpotifyTrackMatch.youtube_id == entry.youtube_id
+            )
+            spotify_id = (db.scalar(remembered.limit(1)) if entry.youtube_id else None) or self._spotify.find(
+                entry
+            )
+            if spotify_id is not None and spotify_id not in found:
+                songs = self._spotify.radio(spotify_id)
+                if songs:
+                    found[spotify_id] = SpotifyRadio(f"spotify:{spotify_id}", weight, songs)
+        return list(found.values())
+
+    def _song_of(self, db: Session, user_id: int, state: RadioState, video_id: str) -> RadioEntry | None:
+        """The name of a source, which is a song of the radio or of the library."""
+        entry = next((entry for entry in state.entries if entry.youtube_id == video_id), None)
+        if entry is not None:
+            return entry
+        track = db.scalar(
+            select(Track)
+            .where(
+                or_(Track.youtube_id == video_id, Track.source_id == video_id),
+                Track.uploaded.is_(False),
+                in_library(user_id),
+            )
+            .limit(1)
+        )
+        return _track_entry(track) if track is not None else None
+
     def _suggestions(
-        self, db: Session, user_id: int, state: RadioState, fitting: Companions | None
+        self,
+        db: Session,
+        user_id: int,
+        state: RadioState,
+        fitting: Companions | None,
+        spotify: Sequence[SpotifyRadio],
+        used: Sequence[RadioEntry],
     ) -> list[RadioEntry]:
         """One more page of every source as one list, without songs of the library that sound like something
         else. A source that YouTube has nothing for is left out, unless it is the last one."""
@@ -730,7 +795,7 @@ class RadioHub:
                     music.radio(source.youtube_id) if source.next is None else music.radio_page(source.next)
                 )
             except YtMusicError as exc:
-                if exc.code == "ytmusic_rate_limited" or len(state.sources) == 1:
+                if exc.code == "ytmusic_rate_limited" or (len(state.sources) == 1 and not spotify):
                     raise
                 logger.info("No suggestions for %s: %s", source.youtube_id, exc.detail)
                 state.sources.remove(source)
@@ -747,11 +812,50 @@ class RadioHub:
             source.youtube_id: source.weight * opinions.of_source(source.youtube_id)
             for source in state.sources
         }
+        for radio in spotify:
+            weights[radio.source] = radio.weight * opinions.of_source(radio.source)
+        self._add_spotify(state.seed, songs, ranks, weights, spotify, used)
         entries = self._entries(db, user_id, [songs[video_id] for video_id in fuse(ranks, weights)])
         for entry in entries:
             entry.sources = [source for source, videos in ranks.items() if entry.youtube_id in videos]
         unfit = fitting.unfit if fitting is not None else frozenset()
         return [entry for entry in entries if entry.track_id not in unfit]
+
+    def _add_spotify(
+        self,
+        seed: RadioSeed,
+        songs: dict[str, YtmRadioSong],
+        ranks: dict[str, dict[str, int]],
+        weights: dict[str, float],
+        spotify: Sequence[SpotifyRadio],
+        used: Sequence[RadioEntry],
+    ) -> None:
+        """Add the songs and ranks of Spotify. What YouTube suggests as well only gets a better place; of the
+        others the best few are searched for, because every search takes time."""
+        if not spotify:
+            return
+        ours = {video_id: _suggested(song) for video_id, song in songs.items()}
+        theirs: dict[str, RadioEntry] = {}
+        for radio in spotify:
+            videos = ranks[radio.source] = {}
+            for rank, song in enumerate(radio.songs):
+                video_id = next((id_ for id_, other in ours.items() if is_same_recording(song, other)), None)
+                if video_id is None:
+                    video_id = song.youtube_id
+                    theirs.setdefault(video_id, song)
+                videos.setdefault(video_id, rank)
+        order = [theirs[id_] for id_ in fuse(ranks, weights) if id_ in theirs]
+        wanted = select_songs(seed.entry, order, used, size=MAX_FROM_SPOTIFY, mostly_new=False)
+        found = self._spotify.videos(wanted)
+        for track in found.values():
+            songs.setdefault(track.youtube_id or "", YtmRadioSong(track, is_video=False))
+        for radio in spotify:
+            videos = {}
+            for id_, rank in ranks[radio.source].items():
+                video_id = (found[id_].youtube_id or "") if id_ in found else id_
+                if video_id in songs:
+                    videos.setdefault(video_id, rank)
+            ranks[radio.source] = videos
 
     def _drop_waiting(self, db: Session, radio: RunningRadio) -> None:
         """Before other songs come: only what has played stays. What is in the queue already goes when the
@@ -785,18 +889,7 @@ class RadioHub:
 
     def _entries(self, db: Session, user_id: int, songs: Iterable[YtmRadioSong]) -> list[RadioEntry]:
         """The suggestions, with the tracks for those that are there already."""
-        entries = [
-            RadioEntry(
-                youtube_id=song.track.youtube_id or "",
-                title=song.track.title,
-                artists=list(song.track.artists),
-                album=song.track.album,
-                duration_s=song.track.duration_s,
-                thumbnail_url=song.track.thumbnail_url,
-                is_video=song.is_video,
-            )
-            for song in songs
-        ]
+        entries = [_suggested(song) for song in songs]
         there = usable_tracks(db, user_id, [entry.youtube_id for entry in entries], private=True, keep=False)
         wanted = {
             entry.youtube_id: Song(entry.title, entry.artists[0], entry.duration_s, entry.youtube_id)
@@ -843,18 +936,7 @@ class RadioHub:
             .options(selectinload(Track.artist), selectinload(Track.guests))
         )
         tracks = {track.id: track for track in rows}
-        return [
-            RadioEntry(
-                youtube_id=track.youtube_id,
-                title=track.title,
-                artists=[artist.name for artist in (track.artist, *track.guests)],
-                duration_s=track.duration_s,
-                known=True,
-                track_id=track.id,
-            )
-            for track_id in ids
-            if (track := tracks.get(track_id)) is not None
-        ]
+        return [_track_entry(track) for track_id in ids if (track := tracks.get(track_id)) is not None]
 
     # --- loading and playing ------------------------------------------------------------------------------
 
@@ -1219,6 +1301,30 @@ def _add_items(db: Session, job: ImportJob, songs: Sequence[tuple[RadioEntry, Tr
         )
     db.flush()
     refresh_job(job)
+
+
+def _suggested(song: YtmRadioSong) -> RadioEntry:
+    return RadioEntry(
+        youtube_id=song.track.youtube_id or "",
+        title=song.track.title,
+        artists=list(song.track.artists),
+        album=song.track.album,
+        duration_s=song.track.duration_s,
+        thumbnail_url=song.track.thumbnail_url,
+        is_video=song.is_video,
+    )
+
+
+def _track_entry(track: Track) -> RadioEntry:
+    """A song of the library."""
+    return RadioEntry(
+        youtube_id=track.youtube_id,
+        title=track.title,
+        artists=[artist.name for artist in (track.artist, *track.guests)],
+        duration_s=track.duration_s,
+        known=True,
+        track_id=track.id,
+    )
 
 
 def _is_shown(entry: RadioEntry, there: Collection[int]) -> bool:

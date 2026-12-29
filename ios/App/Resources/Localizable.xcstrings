@@ -3071,6 +3071,16 @@
         }
       }
     },
+    "Similar artists": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ähnliche Künstler"
+          }
+        }
+      }
+    },
     "Single": {
       "localizations": {
         "de": {

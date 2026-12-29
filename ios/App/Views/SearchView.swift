@@ -353,8 +353,8 @@ private struct MusicResults: View {
     }
 }
 
-/// The artists of a search in one line; each of them can be imported as a whole.
-private struct MusicArtists: View {
+/// Artists of YouTube Music in one line; each of them can be imported as a whole.
+struct MusicArtists: View {
     let artists: [YtMusicArtistRef]
     @Environment(\.palette) private var palette
 
