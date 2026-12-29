@@ -1,8 +1,9 @@
-"""AAC copies of lossless songs in music folders, made when somebody needs them.
+"""The AAC audio of every song, and the copies that lossless ones need for it, made when somebody needs them.
 
-Most devices play the FLAC file of the folder. Offline files, parties, speakers and browsers without FLAC need
-AAC, but only of the songs they play. So a song gets its copy with the first request for it, and of all copies
-only those that were used last stay. An admin can choose to have all of them in advance instead.
+A song that is AAC has one file, which is sent without its tags (`originals.playable`). Of a lossless one most
+devices play the FLAC file. Offline files, parties, speakers and browsers without FLAC need AAC, but only of
+the songs they play. So a song gets its copy with the first request for it, and of all copies only those that
+were used last stay. An admin can choose to have all of them in advance instead.
 
 A copy is whole before it is sent: players ask for parts of the file and have to know its size. It lies where
 the AAC file of every other song lies, so nobody else has to know about it. Copies are only deleted while the
@@ -27,9 +28,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from homejam import media, originals, paths
 from homejam.config import Settings, has_audio_dir
 from homejam.downloader import Downloader, DownloadError
+from homejam.duplicates import remove_duplicates
 from homejam.errors import AppError
+from homejam.file_view import FileView
 from homejam.folder_sizes import folder_bytes
-from homejam.models import FolderFile, LibraryFile, Track, get_server_state, set_server_state
+from homejam.models import LibraryFile, Track, get_server_state, set_server_state
 from homejam.node_music import MAX_SONG_BYTES, NodeMusic, copies_by_place
 
 logger = logging.getLogger(__name__)
@@ -51,13 +54,12 @@ def is_ahead(db: Session) -> bool:
     return get_server_state(db, _AHEAD) == "1"
 
 
-def _folder_songs(db: Session) -> dict[str, int]:
-    """The lossless songs from music folders by the id of their whole audio, with their length in seconds."""
+def _lossless_songs(db: Session) -> dict[str, int]:
+    """By the id of their whole audio, with their length in seconds."""
     whole = func.coalesce(Track.source_id, Track.youtube_id)
-    in_folders = select(FolderFile.source_id).where(FolderFile.source_id.is_not(None), ~FolderFile.missing)
     rows = db.execute(
         select(whole, Track.source_audio, Track.duration_s)
-        .where(whole.in_(in_folders), Track.status == "ready")
+        .where(Track.source_audio.is_not(None), Track.status == "ready")
         .order_by(Track.id)
     )
     return {audio_id: duration_s or 0 for audio_id, audio, duration_s in rows if audio and audio["flac"]}
@@ -65,7 +67,7 @@ def _folder_songs(db: Session) -> dict[str, int]:
 
 def expected_bytes(db: Session) -> int:
     """What the copies of all songs need."""
-    return sum(_folder_songs(db).values()) * COPY_KBPS * 1000 // 8
+    return sum(_lossless_songs(db).values()) * COPY_KBPS * 1000 // 8
 
 
 class Copies:
@@ -73,7 +75,7 @@ class Copies:
         self.settings = settings
         self._sessions = sessions
         self._lock = threading.Lock()
-        self._making: dict[str, Future[Path]] = {}
+        self._making: dict[str, Future[Path | FileView]] = {}
         self._places = threading.BoundedSemaphore(MAX_WAITING)
         self._pool = ThreadPoolExecutor(max(1, settings.max_parallel_uploads), thread_name_prefix="copies")
         self._new_bytes = 0
@@ -86,21 +88,48 @@ class Copies:
 
     # --- for the players ----------------------------------------------------------------------------------
 
-    def path(self, audio_id: str) -> Path:
-        """The AAC file of this audio. Makes it when it is not there, which takes seconds: the caller gives
-        its database connection back before."""
+    def audio(self, audio_id: str) -> Path | FileView:
+        """The AAC audio as a listener may get it. Makes a copy when there is none, which takes seconds: the
+        caller gives its database connection back before."""
         return self._wait_for(audio_id, self._target(audio_id))
 
-    def flac(self, audio_id: str) -> Path:
+    def path(self, audio_id: str) -> Path:
+        """The same for ffmpeg. The file may have tags, so nobody gets it."""
+        found = self.audio(audio_id)
+        return found if isinstance(found, Path) else found.path
+
+    def flac(self, audio_id: str) -> Path | FileView:
         """The lossless file, brought back from a node. Only for a song whose file is not here any more."""
         return self._wait_for(audio_id, paths.absolute(self.settings, paths.flac_rel_path(audio_id)))
 
-    def _wait_for(self, audio_id: str, target: Path) -> Path:
-        if _use(target):
-            return target
+    def _look(self, audio_id: str, target: Path) -> Path | FileView | None:
+        """What is here."""
+        look = originals.lossless if target.suffix == ".flac" else originals.playable
+        with self._sessions() as db:
+            found = look(db, self.settings, audio_id)
+        if found is None:
+            # It may just have got another name.
+            with originals.MOVING, self._sessions() as db:
+                found = look(db, self.settings, audio_id)
+        if found is not None:
+            self._note_use(found if isinstance(found, Path) else found.path)
+        return found
+
+    def _note_use(self, file: Path) -> None:
+        """Most systems do not note every reading. Nothing is written in the music folders."""
+        if any(file.is_relative_to(own) for own in (self.settings.audio_dir, self.settings.library_dir)):
+            # It may belong to another user, or be on a disk that is only readable now.
+            with contextlib.suppress(OSError):
+                os.utime(file, ns=(time.time_ns(), file.stat().st_mtime_ns))
+
+    def _wait_for(self, audio_id: str, target: Path) -> Path | FileView:
+        found = self._look(audio_id, target)
+        if found is not None:
+            return found
         with self._place():
             try:
-                return self._start(audio_id, target).result()
+                made = self._start(audio_id, target).result()
+                return self._look(audio_id, target) or made
             except media.MediaError as exc:
                 logger.warning("No AAC copy of %s: ffmpeg failed", audio_id)
                 raise AppError(422, "processing_failed", "Could not process the media file") from exc
@@ -122,7 +151,7 @@ class Copies:
     def _target(self, audio_id: str) -> Path:
         return paths.absolute(self.settings, paths.audio_rel_path(audio_id))
 
-    def _start(self, audio_id: str, target: Path) -> Future[Path]:
+    def _start(self, audio_id: str, target: Path) -> Future[Path | FileView]:
         with self._lock:
             running = self._making.get(target.name)
             if running is None:
@@ -130,10 +159,11 @@ class Copies:
                 self._making[target.name] = running
             return running
 
-    def _make(self, audio_id: str, target: Path) -> Path:
+    def _make(self, audio_id: str, target: Path) -> Path | FileView:
         try:
-            if _use(target):
-                return target
+            found = self._look(audio_id, target)
+            if found is not None:
+                return found
             with self._sessions() as db:
                 original = originals.locate(db, self.settings, audio_id)
             if original is None or target.suffix == ".flac":
@@ -166,6 +196,12 @@ class Copies:
         """The server has nothing of this song any more: a node may have it, or it can be loaded again."""
         if not has_audio_dir(self.settings):
             logger.error("The folder of the audio is gone. Is the disk connected?")
+            raise AppError(404, "track_not_found", "Track file not found")
+        with self._sessions() as db:
+            is_filed = db.get(LibraryFile, audio_id) is not None
+        if is_filed and originals.is_library_away(self.settings):
+            # Everything in it would be loaded again, song by song.
+            logger.error("The library folder is empty. Is the disk connected?")
             raise AppError(404, "track_not_found", "Track file not found")
         self._require_space(MAX_SONG_BYTES // 2)
         if self.nodes is not None:
@@ -256,10 +292,11 @@ class Copies:
             limit = music_limit(db)
         if limit is not None:
             self.make_room(limit * 1024**3)
+        remove_duplicates(self.settings, self._sessions, self._stop.is_set, unused_for_s=KEEP_S)
 
     def _make_all(self) -> None:
         with self._sessions() as db:
-            songs = list(_folder_songs(db))
+            songs = list(_lossless_songs(db))
         for audio_id in songs:
             if self._target(audio_id).is_file():
                 continue
@@ -279,7 +316,7 @@ class Copies:
         with self._lock:
             self._new_bytes = 0
         with self._sessions() as db:
-            songs = list(_folder_songs(db))
+            songs = list(_lossless_songs(db))
         found: list[tuple[float, int, str]] = []
         for audio_id in songs:
             with contextlib.suppress(FileNotFoundError):
@@ -358,16 +395,3 @@ def music_limit(db: Session) -> float | None:
 
 def set_music_limit(db: Session, limit: float | None) -> None:
     set_server_state(db, _LIMIT, str(limit) if limit is not None else "")
-
-
-def _use(file: Path) -> bool:
-    """Whether it is there. Notes that it is used: most systems do not do that with every reading."""
-    try:
-        modified = file.stat().st_mtime_ns
-        os.utime(file, ns=(time.time_ns(), modified))
-    except FileNotFoundError:
-        return False
-    except OSError:
-        # Of another user, or on a disk that is only readable now. It can be played all the same.
-        return file.is_file()
-    return True

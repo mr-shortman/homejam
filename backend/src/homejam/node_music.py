@@ -37,7 +37,7 @@ from homejam import media, originals, paths
 from homejam.config import Settings
 from homejam.db import begin_write
 from homejam.downloader import DownloadResult, VideoInfo
-from homejam.flac import FlacView
+from homejam.file_view import FileView
 from homejam.models import Album, LibraryFile, Node, NodeSong, PlayHistory, Track, utcnow
 from homejam.node_loading import Body, NodeFailed, TooSlow
 from homejam.nodes import NodeError, NodeHub, Report
@@ -365,11 +365,16 @@ class NodeMusic:
             plays[track_id] = count
         here = _sizes(self.settings)
         rows = db.execute(
-            _shared(select(Track.id, Track.youtube_id, Track.uploaded, Track.source_audio)).order_by(Track.id)
+            _shared(
+                select(Track.id, Track.youtube_id, Track.uploaded, Track.source_audio, Track.file_size)
+            ).order_by(Track.id)
         )
         found = []
-        for track_id, audio_id, uploaded, audio in rows:
+        for track_id, audio_id, uploaded, audio, file_size in rows:
             size = here.get(f"{audio_id}.m4a")
+            if size is None and not (audio and audio["flac"]):
+                # It is sent from the file with its name.
+                size = file_size
             if size is not None:
                 # Of a lossless song the FLAC file is what must not be lost.
                 own = uploaded and not (audio and audio["flac"])
@@ -568,11 +573,9 @@ class NodeMusic:
             db.commit()
         return 200
 
-    def _source(self, db: Session, audio_id: str, kind: str) -> Path | FlacView | None:
-        if kind == "flac":
-            return originals.lossless(db, self.settings, audio_id)
-        file = paths.absolute(self.settings, paths.audio_rel_path(audio_id))
-        return file if file.is_file() else None
+    def _source(self, db: Session, audio_id: str, kind: str) -> Path | FileView | None:
+        look = originals.lossless if kind == "flac" else originals.playable
+        return look(db, self.settings, audio_id)
 
     def _is_here(self, db: Session, audio_id: str) -> bool:
         """The server can play it by itself: the AAC file can be made of the others."""
@@ -857,8 +860,8 @@ def _place_of(db: Session, audio_id: str) -> str | None:
     return "/".join(part.replace("/", "_")[:200] for part in parts)
 
 
-def _pieces(source: Path | FlacView) -> Iterator[bytes]:
-    if isinstance(source, FlacView):
+def _pieces(source: Path | FileView) -> Iterator[bytes]:
+    if isinstance(source, FileView):
         yield from source.read(0, source.size)
         return
     with source.open("rb") as file:
@@ -866,7 +869,7 @@ def _pieces(source: Path | FlacView) -> Iterator[bytes]:
             yield chunk
 
 
-def _measure(source: Path | FlacView) -> tuple[int, str]:
+def _measure(source: Path | FileView) -> tuple[int, str]:
     size, digest = 0, hashlib.sha256()
     for chunk in _pieces(source):
         size += len(chunk)

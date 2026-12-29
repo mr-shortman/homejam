@@ -355,11 +355,15 @@ in_folder() {
   $DOCKER run --rm -i --network none --user "$2" --entrypoint sh -v "$1:/folder" -w /folder "$(image)" -c "$3" sh $MEDIA_PARTS
 }
 
-# The same with the data folder at /data, and the one of the audio at /media when it is another one.
+# Where the songs have readable names, when that is a folder of its own.
+library_folder() { if has_part compose.library.yaml; then env_get LIBRARY_FOLDER; fi; }
+
+# The same with the data folder at /data, and the one of the audio at /media and /library when they are others.
 in_data() {
   local mounts
   mounts=(-v "$(absolute "$(data_folder)"):/data")
   if is_split; then mounts=("${mounts[@]}" -v "$(absolute "$(media_folder)"):/media"); fi
+  if [[ -n $(library_folder) ]]; then mounts=("${mounts[@]}" -v "$(library_folder):/library"); fi
   # shellcheck disable=SC2086
   $DOCKER run --rm -i --network none --user "$1" --entrypoint sh "${mounts[@]}" "$(image)" -c "$2" sh $MEDIA_PARTS
 }
@@ -1951,7 +1955,8 @@ backup_now() {
   (umask 077; mkdir -p "$folder")
   folder=$(cd "$folder" && pwd)
   case $folder/ in "$(absolute "$(data_folder)")"/* | "$(absolute "$(media_folder)")"/*) die "This folder is part of the backup itself." "Dieser Ordner gehört selbst zum Backup." ;; esac
-  size=$(in_data 0:0 'cd /media && for part; do shift; [ ! -e "$part" ] || set -- "$@" "$part"; done; du -smc /data "$@" | tail -n 1 | cut -f1' </dev/null)
+  if [[ -n $(library_folder) ]]; then case $folder/ in "$(library_folder)"/*) die "This folder is part of the backup itself." "Dieser Ordner gehört selbst zum Backup." ;; esac; fi
+  size=$(in_data 0:0 '[ ! -d /library ] || lib=/library; cd /media 2>/dev/null && for part; do shift; [ ! -e "$part" ] || set -- "$@" "$part"; done; du -smc /data $lib "$@" | tail -n 1 | cut -f1' </dev/null)
   free=$(free_mb "$folder")
   if ((size + 100 > free)); then die "The backup needs up to $size MB, only $free MB are free." "Das Backup braucht bis zu $size MB, frei sind nur $free MB."; fi
   file=$folder/homejam-$(date +%Y-%m-%d-%H%M%S).tar
@@ -1967,6 +1972,11 @@ backup_now() {
       # Old copies from before a move.
       skip=("${skip[@]}" "--exclude=data/$part")
     done
+  fi
+  # Most songs have no other file than the one with the readable name.
+  if [[ -n $(library_folder) ]]; then
+    mounts=("${mounts[@]}" -v "$(library_folder):/homejam/library:ro")
+    names=("${names[@]}" library)
   fi
   (
     umask 077
@@ -2101,7 +2111,7 @@ is_node_folder() {
 }
 
 cmd_restore() {
-  local file=${1:-} folder old now secret places
+  local file=${1:-} folder old now secret places names library
   if [[ $file == node ]] || is_node_folder "$file"; then restore_node "$file"; return; fi
   [[ -n $file ]] || die "Usage: ./setup.sh restore FILE | node | FOLDER OF A NODE" "Aufruf: ./setup.sh restore DATEI | node | ORDNER EINER NODE"
   if [[ -d $file ]]; then die "This folder has no backups of a node: $file" "In diesem Ordner sind keine Backups einer Node: $file"; fi
@@ -2113,6 +2123,8 @@ cmd_restore() {
     (umask 077; cp "$TMP/env" .env)
     # On a new computer the data goes next to these files.
     set_folders ./data ./data
+    env_set LIBRARY_FOLDER ""
+    drop_part compose.library.yaml
   fi
   has_server || add_part compose.yaml
   folder=$(absolute "$(data_folder)")
@@ -2126,9 +2138,12 @@ cmd_restore() {
   fi
   make_folder "$folder"
   # Where the audio goes is decided by this installation, not by the one of the backup.
+  library=$(library_folder)
   places='s,^media/,data/,'
+  names='s,^library\(/\|$\),data/music\1,'
   if is_split; then
     places='s,^data/\(audio\|music\|uploads\)\(/\|$\),media/\1\2,'
+    names='s,^library\(/\|$\),media/music\1,'
     folder=$(absolute "$(media_folder)")
     make_folder "$folder"
     if [[ -n $(in_folder "$folder" 0:0 'ls -d "$@" 2>/dev/null' </dev/null) ]]; then
@@ -2138,9 +2153,19 @@ cmd_restore() {
         die "The music in $folder cannot be set aside." "Die Musik in $folder lässt sich nicht beiseitelegen."
     fi
   fi
+  if [[ -n $library ]]; then
+    names='s,^\(data\|media\)/music\(/\|$\),library\2,'
+    if [[ -n $(in_folder "$library" 0:0 'ls -A' </dev/null) ]]; then
+      $YES || confirm "The present songs go to $library/$now. Go on?" "Die jetzigen Songs kommen nach $library/$now. Weiter?" no || exit 1
+      dc stop homejam
+      in_folder "$library" 0:0 "mkdir $now && chown $APP_ID:$APP_ID $now && find . -mindepth 1 -maxdepth 1 ! -name 'before-*' -exec mv {} $now/ ';'" </dev/null ||
+        die "The songs in $library cannot be set aside." "Die Songs in $library lassen sich nicht beiseitelegen."
+    fi
+  fi
   say "Unpacking …" "Packe aus …"
-  in_data 0:0 "tar -xf - -C / --exclude=.env --transform='$places' && cp /data/backups/latest.db /data/homejam.db && chown -R $APP_ID:$APP_ID /data && chmod 700 /data && chmod 600 /data/homejam.db" <"$file"
+  in_data 0:0 "tar -xf - -C / --exclude=.env --transform='$places;$names' && cp /data/backups/latest.db /data/homejam.db && chown -R $APP_ID:$APP_ID /data && chmod 700 /data && chmod 600 /data/homejam.db" <"$file"
   if is_split; then own_media "$folder"; fi
+  if [[ -n $library ]]; then in_folder "$library" 0:0 "chown -R $APP_ID:$APP_ID ." </dev/null; fi
   # The tokens of bridges and analyzers count only with the secret they were made with.
   secret=$(sed -n 's/^SESSION_SECRET=//p' "$TMP/env" | tail -n 1)
   env_set SESSION_SECRET "$secret"

@@ -27,7 +27,8 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 - Never edit a merged Alembic migration, add a new one. `data/` and `.env` are real user data.
 - Colors only through the roles of `index.css` (`bg-surface`, `text-accent`, …): the whole app changes its hue with the cover.
 - Dialogs, menus and buttons come from `frontend/src/ui/`; no `alert`, `confirm` or `prompt`.
-- The AAC file of a track may be missing: get it through `Copies.path` (`copies.py`), never by its path.
+- The AAC file of a track may be missing, and its only file has tags that listeners must not get: send `Copies.audio` (`copies.py`), give ffmpeg
+  `Copies.path`, never the path of the track.
 - Tracks can be private: every query for a user goes through `visibility.py`, every track event through `events.track_event`.
 - Every endpoint that changes something others can see calls `publish_changed` (or publishes `track`, `job`, …) after the commit.
 - TanStack Query keys start with the resource name, because server events invalidate by prefix (`events/topics.ts`).

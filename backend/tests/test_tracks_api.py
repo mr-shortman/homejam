@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -373,13 +373,18 @@ def test_files_are_sent_without_a_database_connection(
     track = create_track(db, app.state.settings, yid(1))
     db.close()
     in_use: list[int] = []
-    send = FileResponse.__call__
 
-    async def watched(self: FileResponse, *args: Any) -> None:
-        in_use.append(app.state.engine.pool.checkedout())
-        await send(self, *args)
+    def watch(kind: type[Response]) -> None:
+        send = kind.__call__
 
-    monkeypatch.setattr(FileResponse, "__call__", watched)
+        async def watched(self: Response, *args: Any) -> None:
+            in_use.append(app.state.engine.pool.checkedout())
+            await send(self, *args)
+
+        monkeypatch.setattr(kind, "__call__", watched)
+
+    watch(FileResponse)
+    watch(StreamingResponse)
     assert admin_client.get(f"/api/tracks/{track.id}/stream").status_code == 200
     assert admin_client.get(f"/api/covers/{yid(1)}").status_code == 200
     assert in_use == [0, 0]

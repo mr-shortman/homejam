@@ -24,7 +24,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session, object_session, sessionmaker
 
-from homejam import media, originals, paths
+from homejam import m4a, media, originals, paths
 from homejam.catalog import (
     delete_fingerprints,
     delete_orphans,
@@ -49,6 +49,7 @@ from homejam.downloader import (
     ServerBlocked,
 )
 from homejam.events import Event, EventPublisher, track_event
+from homejam.file_view import FileView
 from homejam.importer import JobItemOut, job_event, move_spotify_matches, refresh_job
 from homejam.metadata import extract_metadata
 from homejam.models import (
@@ -499,12 +500,15 @@ class Worker:
             self._publish_track(track)
 
         quality = start(partial(source_info.source, source))
-        # Of a lossless file in a music folder `copies.py` makes the AAC file when somebody needs it.
+        # A file of a user that can be sent as it is, only without its tags, needs no other one. Of a lossless
+        # one `copies.py` makes the AAC file when somebody needs it.
         later = False
+        aac: FileView | None = None
         source_audio: SourceAudio | None = None
-        if result is None and not source.is_relative_to(self._settings.uploads_dir) and not is_ahead(db):
+        if result is None:
             source_audio = quality()
-            later = source_audio.flac
+            aac = m4a.view(source) if source_audio.codec == "aac" else None
+            later = aac is not None or (source_audio.flac and not is_ahead(db))
         covers = start(partial(self._make_covers, item.youtube_id, thumbnail))
         loudness: Callable[[], float] | None = None
         known_loudness: float | None = None
@@ -512,17 +516,22 @@ class Worker:
         final_audio = paths.absolute(self._settings, audio_rel)
         audio_path = final_audio
         restoring = track is not None and restores_original(track, item.youtube_id)
-        if (restoring or self._is_in_use(db, item, track, cuts=True)) and audio_path.is_file():
+        known: Path | None = None
+        if restoring or self._is_in_use(db, item, track, cuts=True):
+            known = self._find_aac(db, item.youtube_id)
+        if known is not None:
             # Keep a playable AAC file and its stable URL during a restoration or shared import.
-            later = False
+            later, aac = False, None
+            audio_path = known
         elif later:
             audio_path = source
         elif result is None:
             audio_path = work_dir / "compatibility.m4a"
             media.to_m4a(source, audio_path, UPLOAD_BITRATE_KBPS, info=source_info)
         elif track is not None and track.source_id is not None:
-            whole = paths.absolute(self._settings, paths.audio_rel_path(track.source_id))
-            if not whole.is_file():
+            whole = self._find_aac(db, track.source_id)
+            if whole is None:
+                whole = paths.absolute(self._settings, paths.audio_rel_path(track.source_id))
                 media.to_m4a(source, whole, info=source_info)
             media.cut_audio(whole, audio_path, track.cut_start_ms or 0, track.cut_end_ms)
         else:
@@ -543,17 +552,23 @@ class Worker:
         if result is not None and track is not None and track.source_id:
             source_id = track.source_id
             cut = Cut(start_ms=track.cut_start_ms or 0, end_ms=track.cut_end_ms)
-        prepared = originals.prepare(
-            db,
-            self._settings,
-            source,
-            source_id,
-            source_audio or quality(),
-            work_dir,
-            item.youtube_id,
-            cut,
-        )
-        if audio_path != final_audio and not later:
+        source_audio = source_audio or quality()
+        if result is not None and source_audio.codec == "aac":
+            # Its packets were only copied, so there is nothing more in the file that was loaded.
+            prepared = originals.PreparedSource(source_audio, [])
+        else:
+            prepared = originals.prepare(
+                db,
+                self._settings,
+                source,
+                source_id,
+                source_audio,
+                work_dir,
+                item.youtube_id,
+                cut,
+                keeps_bytes=result is None,
+            )
+        if audio_path not in (final_audio, known) and not later:
             prepared.files.append((audio_path, final_audio))
         has_cover = covers()
         # Recheck after the conversions. Only install complete files while we own the job.
@@ -566,13 +581,13 @@ class Worker:
         if track is not None:
             track.status = "ready"
             track.file_path = audio_rel
-            track.file_size = None if later else info.size_bytes
+            track.file_size = aac.size if aac is not None else None if later else info.size_bytes
             track.source_audio = prepared.audio.model_dump()
             track.recording_id = recording_id or track.recording_id
             track.isrc = isrc or track.isrc
             # What `/stream` sends, also when that file does not exist yet.
             track.codec = "aac" if later else info.codec
-            track.bitrate = COPY_KBPS if later else info.bitrate_kbps
+            track.bitrate = COPY_KBPS if later and aac is None else info.bitrate_kbps
             track.duration_s = info.duration_s
             track.loudness_lufs = lufs
             track.gain_db = media.gain_for(lufs)
@@ -665,6 +680,11 @@ class Worker:
             logger.warning("Unreadable cover in the file of item %s", item.id, exc_info=True)
             return source, beside, uploaded
         return source, cover, uploaded
+
+    def _find_aac(self, db: Session, audio_id: str) -> Path | None:
+        """The file of the AAC audio, maybe with tags."""
+        found = originals.playable(db, self._settings, audio_id)
+        return found.path if isinstance(found, FileView) else found
 
     def _is_in_use(
         self, db: Session, item: ImportJobItem, track: Track | None, *, cuts: bool = False

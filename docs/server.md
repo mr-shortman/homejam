@@ -159,7 +159,7 @@ The database is small and wants a fast disk, the music is large. `./setup.sh ser
 | Folder | Contents |
 |---|---|
 | `HOMEJAM_DATA`, for example on an SSD | database, covers, database backups, models, `cookies.txt` |
-| `HOMEJAM_MEDIA`, for example on an HDD | `music/` originals as `Artist/Album/01 - Title.flac`, `audio/` the copies for playback, `uploads/`, unfinished files |
+| `HOMEJAM_MEDIA`, for example on an HDD | `music/` the songs as `Artist/Album/01 - Title.flac`, `audio/` what has no readable name and copies for playback, `uploads/`, unfinished files |
 
 **With a library that is there already** run `./setup.sh move`, or without questions:
 
@@ -288,7 +288,7 @@ Environment variables of the server, in `.env`:
 | `MUSIC_FOLDER`, `MUSIC_FOLDER_2` to `_5` | unset | Host folders for `compose.folders.yaml`, see [Music folders](#music-folders) |
 | `MUSIC_FOLDERS` | unset | The same without Docker: absolute paths with `;` between them |
 | `MUSIC_SCAN_MINUTES` | `15` | Time between two searches for changes in the music folders |
-| `MUSIC_COPIES_GB` | `5` | AAC files of lossless songs in music folders that stay for the next time. About 130 songs per GB |
+| `MUSIC_COPIES_GB` | `5` | AAC copies of lossless songs that stay for the next time. About 130 songs per GB |
 | `LIBRARY_FOLDER` | `music` next to `audio` | Where originals get readable names. With Compose, the host path for `compose.library.yaml` |
 | `IMPORT_USER` | unset | Name of the account that owns the automatic imports. Required with `IMPORT_FOLDER` |
 | `IMPORT_FOLDER` | unset | Absolute music directory outside the data directory. With Compose, the host path for `compose.music.yaml` |
@@ -326,8 +326,10 @@ there is no ISRC or MusicBrainz does not know it.
 Check the results and link the appropriate recording. You can remove a link later. The server reads embedded recording IDs
 without a network request. Audio stays on the server during identification.
 
-New imports keep the original file, a compatibility AAC copy, and a tag-free FLAC stream for supported lossless sources.
-Allow space for all three plus temporary files. With FLAC inputs the original and the stream are typically similar in size.
+A song has one file where that is possible: FLAC and AAC files are played as they are, without the tags in them. Other lossless formats such as
+WAV and ALAC also get a FLAC file, and MP3, Opus and the like an AAC file. Of lossless songs Homejam makes an AAC copy when a device needs
+one, and keeps the copies that were used last (`MUSIC_COPIES_GB`). Second files from older versions are deleted by the server, as soon as it has checked that both
+have the same audio.
 Web, desktop, Android and iOS prefer FLAC for regular online playback when supported. Downloaded copies take priority.
 Offline downloads, party playback and speakers continue to use the compatibility stream. The daily snapshots of the database do not
 contain the audio, see [Backups](#backups).
@@ -360,8 +362,8 @@ appear as they are read. Homejam looks for changes every 15 minutes and when you
 - The files have to be readable for the user 1000 of the container (`chmod -R o+rX`).
 - Tags count first. What they do not say comes from the place of the file, `Artist/Album/01 - Title.flac`, also with `CD 1` in between or a year
   as in `Album (1999)`. `cover.jpg`, `folder.jpg` and the like are used when a file has no picture of its own.
-- `data/` gets the cover of every song. Lossy formats such as MP3 also get an AAC copy, lossless formats other than FLAC a FLAC copy.
-- FLAC files are played as they are. Offline downloads, parties, speakers and devices without FLAC need AAC: Homejam converts a lossless song when
+- `data/` gets the cover of every song. MP3, Opus and the like also get an AAC copy, lossless formats other than FLAC a FLAC copy.
+- FLAC and AAC files are played as they are. Offline downloads, parties, speakers and devices without FLAC need AAC: Homejam converts a lossless song when
   somebody needs it for the first time, which takes about 2 seconds on a PC and 10 on a Raspberry Pi 4. The copies that were used last stay, about
   5 GB (`MUSIC_COPIES_GB`).
 - **Admin → Music folders → Convert all songs in advance** makes the copies of all songs at once instead, so nobody ever waits. That needs about 2 MB
@@ -374,15 +376,18 @@ Without Docker set `MUSIC_FOLDERS=/data/music;/mnt/nas/flac`.
 
 ## Files with readable names
 
-The originals of downloads, uploads and CDs lie in `data/music`, or in `HOMEJAM_MEDIA/music`, as `Artist/Album/01 - Title.flac`. Downloads carry title, artist, album and cover as
+Downloads, uploads and CDs lie in `data/music`, or in `HOMEJAM_MEDIA/music`, as `Artist/Album/01 - Title.flac`. Downloads carry title, artist, album and cover as
 tags (Opus files without the cover), so other programs can use them as well. Files that you uploaded are not changed. Homejam moves a
-file when you change its song. Do not change files there yourself; use a music folder for your own collection.
+file when you change its song. Do not change or delete files there yourself, most songs have no other one; use a music folder for your own collection.
 
-Private songs, the whole recording of cut songs and the copies for playback stay in `data/audio` under their ids. Songs that were downloaded
-before 2026-12-24 have no original.
+Private songs, the whole recording of cut songs and copies for playback stay in `data/audio` under their ids, and so do files that you uploaded
+before 2026-12-24: of those only a copy was kept.
+
+After an update from a version before 2026-12-29 the server goes through all downloads once and gives them their names, which takes about an hour for
+thousands of songs on a Raspberry Pi. The music plays on. **Make a backup before that update:** an older version does not find the songs afterwards.
 
 For another place, append `:compose.library.yaml` to `COMPOSE_FILE` and set `LIBRARY_FOLDER=/srv/homejam-music`. It has to belong to the
-user 1000, must not be one of the music folders, and is then not part of the backups of `setup.sh`.
+user 1000 and must not be one of the music folders. The backups contain it as well.
 
 ## Automatic folder imports
 

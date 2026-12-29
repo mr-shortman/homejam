@@ -124,7 +124,8 @@ def test_import_refuses_impossible_times(admin_client: TestClient) -> None:
 
 def test_cut_change_and_take_back(admin_client: TestClient, settings: Settings) -> None:
     track_id = library_track(admin_client, settings)
-    original = hashlib.sha256(audio(settings, VIDEO_ID).read_bytes()).digest()
+    original = hashlib.sha256(admin_client.get(f"/api/tracks/{track_id}/stream").content).digest()
+    on_disk = audio(settings, VIDEO_ID).read_bytes()
     with db_session(admin_client) as db:
         db.add(SpotifyTrackMatch(spotify_track_id="spotify1", youtube_id=VIDEO_ID, updated_at=utcnow()))
         db.commit()
@@ -154,7 +155,7 @@ def test_cut_change_and_take_back(admin_client: TestClient, settings: Settings) 
     assert back["cut"] is None
     assert back["duration_s"] == 3
     assert covers(settings, VIDEO_ID) == [True, True]
-    assert hashlib.sha256(audio(settings, VIDEO_ID).read_bytes()).digest() == original
+    assert audio(settings, VIDEO_ID).read_bytes() == on_disk
     assert len(list(settings.audio_dir.rglob("*.m4a"))) == 1
 
 
