@@ -333,6 +333,9 @@ final class Account {
 
     private var playsHere: Bool { makesSound && player.isPlaying }
 
+    /// Seconds a stream is loaded ahead: enough for a tunnel or a change of network.
+    static let streamAhead = 120.0
+
     /// A track for a player: the downloaded file, the copy of a song heard before, or the stream with the login. `isLocal`
     /// says that it is a download.
     func playerItem(_ track: Track, lossless: Bool = false) -> (item: AVPlayerItem, isLocal: Bool) {
@@ -341,8 +344,7 @@ final class Account {
         let asset = AVURLAsset(
             url: api.url(MediaPath.stream(track, lossless: lossless)), options: ["AVURLAssetHTTPHeaderFieldsKey": api.headers])
         let item = AVPlayerItem(asset: asset)
-        // Enough for a tunnel or a change of network.
-        item.preferredForwardBufferDuration = 120
+        item.preferredForwardBufferDuration = Self.streamAhead
         return (item, false)
     }
 

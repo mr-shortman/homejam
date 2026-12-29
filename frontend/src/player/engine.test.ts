@@ -53,6 +53,11 @@ class FakeAudio {
   pauseCalls = 0;
   playResult: () => Promise<void> = () => Promise.resolve();
   readyState = 4;
+  readonly NETWORK_IDLE = 1;
+  readonly HAVE_ENOUGH_DATA = 4;
+  networkState = 2;
+  /** In one piece from the beginning. */
+  bufferedTo = 0;
   listeners = new Map<string, Set<EventListener>>();
 
   get src(): string {
@@ -62,6 +67,10 @@ class FakeAudio {
   set src(value: string) {
     this.source = value;
     this.srcHistory.push(value);
+  }
+
+  get buffered() {
+    return { length: this.bufferedTo > 0 ? 1 : 0, start: () => 0, end: () => this.bufferedTo };
   }
 
   play(): Promise<void> {
@@ -250,6 +259,81 @@ describe("AudioEngine", () => {
     expect(audios[1]!.playCalls).toBe(1);
     expect(audios[0]!.pauseCalls).toBeGreaterThan(0);
     engine.stop();
+  });
+
+  describe("early in a track", () => {
+    function early(state: Partial<FakeAudio>) {
+      const { audios, engine } = setupEngine();
+      const [current, spare] = audios as [FakeAudio, FakeAudio];
+      usePlayer.getState().playContext([track(1), track(2), track(3)], 0, ctx);
+      Object.assign(current, { duration: 180, currentTime: 2, ...state });
+      current.dispatch("timeupdate");
+      return { current, spare, engine };
+    }
+
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, "connection");
+    });
+
+    it("loads the next track for a skip once the current one has a reserve", () => {
+      const { current, spare, engine } = early({ bufferedTo: 15 });
+      expect(spare.srcHistory).toHaveLength(0);
+      current.bufferedTo = 22;
+      current.dispatch("timeupdate");
+      expect(spare.src).toContain("/2/stream?");
+      expect(spare.preload).toBe("auto");
+
+      usePlayer.getState().next();
+      expect(spare.playCalls).toBe(1);
+      // The one after it waits until this one has its reserve.
+      expect(current.src).toContain("/1/stream?");
+      Object.assign(spare, { duration: 180, currentTime: 1, bufferedTo: 60 });
+      spare.dispatch("timeupdate");
+      expect(current.src).toContain("/3/stream?");
+      engine.stop();
+    });
+
+    it("takes the browser's word that it has loaded enough", () => {
+      const { spare, engine } = early({ bufferedTo: 14, networkState: 1 });
+      expect(spare.src).toContain("/2/stream?");
+      engine.stop();
+    });
+
+    it("counts a track that is loaded to its end", () => {
+      const { spare, engine } = early({ duration: 12, currentTime: 1, bufferedTo: 11.9 });
+      expect(spare.src).toContain("/2/stream?");
+      engine.stop();
+    });
+
+    it("loads another track when the queue changes", () => {
+      const { current, spare, engine } = early({ bufferedTo: 60 });
+      usePlayer.getState().playNext([track(4)]);
+      current.dispatch("timeupdate");
+      expect(spare.src).toContain("/4/stream?");
+      engine.stop();
+    });
+
+    it("loads only the beginning with a data plan, and the rest shortly before it begins", () => {
+      Object.defineProperty(navigator, "connection", { value: { type: "cellular" }, configurable: true });
+      const { current, spare, engine } = early({ bufferedTo: 60 });
+      expect(spare.src).toContain("/2/stream?");
+      expect(spare.preload).toBe("metadata");
+      current.currentTime = 170;
+      current.dispatch("timeupdate");
+      expect(spare.preload).toBe("auto");
+      expect(spare.srcHistory).toHaveLength(1);
+      engine.stop();
+    });
+
+    it("loads the rest of a beginning when the track is skipped to", () => {
+      Object.defineProperty(navigator, "connection", { value: { saveData: true }, configurable: true });
+      const { spare, engine } = early({ bufferedTo: 60 });
+      expect(spare.preload).toBe("metadata");
+      usePlayer.getState().next();
+      expect(spare.preload).toBe("auto");
+      expect(spare.playCalls).toBe(1);
+      engine.stop();
+    });
   });
 
   it("moves to the next track on ended and error events", async () => {

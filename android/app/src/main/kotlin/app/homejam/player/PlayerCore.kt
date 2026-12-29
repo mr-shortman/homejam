@@ -21,7 +21,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import app.homejam.R
 import app.homejam.net.Api
 import app.homejam.net.MediaPath
@@ -85,16 +85,21 @@ class PlayerCore(
 
     private fun createPlayer(): ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(
-            DefaultMediaSourceFactory(
+            ProgressiveMediaSource.Factory(
                 ResolvingDataSource.Factory(
-                    DefaultDataSource.Factory(context, streams.over(OkHttpDataSource.Factory(api.client))),
+                    DefaultDataSource.Factory(
+                        context,
+                        streams.over(PieceDataSource.over(OkHttpDataSource.Factory(api.client))),
+                    ),
                     ::locate,
                 ),
-            ),
+            ).setContinueLoadingCheckIntervalBytes(PieceDataSource.PIECE_BYTES.toInt()),
         )
         .setPlaybackLooper(playback.looper)
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
+        // For a skip. Only when the current track has all the buffer it wants; what is loaded stays in [streams].
+        .apply { preloadConfiguration = ExoPlayer.PreloadConfiguration(BEGINNING_US) }
 
     private val counter = PlayCounter(SystemClock::elapsedRealtime)
     private val awake = context.getSystemService(PowerManager::class.java)
@@ -115,6 +120,9 @@ class PlayerCore(
     /** The song whose copy in [streams] was given up last. */
     private var loadedAgain: String? = null
     private val useAac = mutableSetOf<String>()
+
+    /** The current track got its second chance after an error of the network. */
+    private var askedAgain = false
     var waiting = false
         private set
     private var errors = 0
@@ -265,6 +273,7 @@ class PlayerCore(
     private fun begin() {
         endFade()
         endWaiting()
+        askedAgain = false
         applyVolume()
         entry.let { counter.start(it?.id, it?.durationMs ?: 0) }
         // The speakers of a party start together, so the track has to be there before.
@@ -530,6 +539,12 @@ class PlayerCore(
         val reachable = isReachable()
         if (entry?.id != broken.id || !exo.playWhenReady) return
         if (reachable) {
+            // The error may be minutes old, from when the beginning was loaded ahead.
+            if (error.errorCode in NETWORK_ERRORS && !askedAgain) {
+                askedAgain = true
+                exo.prepare()
+                return
+            }
             errors += 1
             if (errors >= MAX_ERRORS) {
                 errors = 0
@@ -583,6 +598,7 @@ class PlayerCore(
         /** With less than this left, for example after a seek, the track simply ends. */
         private const val MIN_FADE_MS = 300L
         private const val PREPARE_AHEAD_MS = 15_000L
+        private const val BEGINNING_US = 10_000_000L
         private const val RESTART_MS = 2000L
         private const val RETRY_MS = 5000L
         private const val MAX_WAIT_MS = 600_000L
@@ -590,6 +606,12 @@ class PlayerCore(
 
         private val MUSIC: AudioAttributes =
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
+
+        private val NETWORK_ERRORS = setOf(
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+        )
 
         /** The content is wrong, not the way to it. */
         private val FORMAT_ERRORS = setOf(
