@@ -2,6 +2,7 @@ package app.homejam.net
 
 import java.io.IOException
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -21,6 +22,11 @@ class DirectSongs(
 ) : Interceptor {
     private val failed: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
+    private class Way(val url: HttpUrl, val until: Long)
+
+    /** The player asks for a song in many pieces, and all of them come the same way. By the address on the server. */
+    private val ways = ConcurrentHashMap<HttpUrl, Way>()
+
     @Volatile private var inARow = 0
 
     @Volatile private var restsUntil = 0L
@@ -31,16 +37,20 @@ class DirectSongs(
         if (song == null || !available() || !isStream(request.url) || song in failed || now() < restsUntil) {
             return chain.proceed(request)
         }
-        val asked = request.newBuilder().url(request.url.newBuilder().addQueryParameter("direct", "1").build()).build()
-        val answer = chain.proceed(asked)
-        if (answer.code != REDIRECT) return answer
-        val target = answer.header("Location")?.toHttpUrlOrNull()
-        answer.close()
+        var target = ways[request.url]?.takeIf { now() < it.until }?.url
+        if (target == null) {
+            val asked = request.newBuilder().url(request.url.newBuilder().addQueryParameter("direct", "1").build()).build()
+            val answer = chain.proceed(asked)
+            if (answer.code != REDIRECT) return answer
+            target = answer.header("Location")?.toHttpUrlOrNull()
+            answer.close()
+        }
         if (target != null && (target.isHttps || !request.url.isHttps)) {
             try {
                 val sent = chain.withConnectTimeout(CONNECT_S, TimeUnit.SECONDS).proceed(songRequest(request, target))
                 if (sent.isSuccessful) {
                     inARow = 0
+                    remember(request.url, target)
                     return sent
                 }
                 sent.close()
@@ -48,8 +58,15 @@ class DirectSongs(
                 if (chain.call().isCanceled()) throw error
             }
         }
+        ways.remove(request.url)
         hasFailed(song)
         return chain.proceed(request)
+    }
+
+    private fun remember(song: HttpUrl, target: HttpUrl) {
+        if (ways[song]?.url == target) return
+        ways.values.removeAll { now() >= it.until }
+        ways[song] = Way(target, now() + KEPT_MS)
     }
 
     private fun isStream(url: HttpUrl): Boolean =
@@ -76,5 +93,8 @@ class DirectSongs(
         const val CONNECT_S = 5
         const val FAILURES = 3
         const val REST_MS = 10 * 60_000L
+
+        /** The address works for at least six hours. */
+        const val KEPT_MS = 60 * 60_000L
     }
 }

@@ -111,12 +111,14 @@ class ApiTest {
         assertEquals("bytes=5-", seen.headers["Range"])
         assertNull(seen.headers["Authorization"])
         assertNull(seen.headers["X-Client-Id"])
+        // The next piece goes there without asking the server.
+        other.enqueue(MockResponse(body = "node"))
+        assertEquals("node", song(direct, "bytes=9-"))
+        assertEquals("bytes=9-", other.takeRequest().headers["Range"])
         // The node is gone: the same request gets the song from the server, and does not try that way again.
-        server.enqueue(way)
         server.enqueue(MockResponse(body = "server"))
         other.enqueue(MockResponse(code = 404))
         assertEquals("server", song(direct))
-        server.takeRequest()
         assertEquals("/api/tracks/7/stream?v=song", server.takeRequest().target)
         server.enqueue(MockResponse(body = "server"))
         song(direct)

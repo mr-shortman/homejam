@@ -388,6 +388,11 @@ One session per user, one device that makes the sound, all others control it, li
 - **No gaps between tracks.** A browser needs up to 100 ms from `play()` to the first sound, and `ended` comes after the last one. So the
   web app starts the next track that much earlier in its second element and learns the time from every start (`player/gapless.ts`). Media3 and
   the `AVQueuePlayer` do it by themselves. Speakers of a bridge get the next track in advance (§7). The PWA on an iPhone (one element) still has a gap.
+- **A skip is heard at once, because the beginning of the next track is loaded** (since 2026-12-29) as soon as the current one has its reserve, so it
+  never takes the connection away from what is heard. Only one track, and only about ten seconds of it: whoever skips a lot should not
+  pay with whole songs. Android uses the preloading of Media3, iOS the second player that the crossfade has anyway. A browser cannot be told
+  how much to load: it takes only the start (`preload="metadata"`) when it says that the connection costs by the amount, otherwise what it likes.
+- **An error of the beginning is old when its track is skipped to.** It must not count as a broken song: the apps load it again first.
 - **A crossfade needs two players,** also in the native apps. When it begins the two change places and the session is at the next track already, so
   the end of a track that fades out belongs to nobody any more.
 
@@ -444,7 +449,7 @@ One session per user, one device that makes the sound, all others control it, li
   the system may delete it, and the offline mode does not use it. It holds private songs too, despite their `no-store`, because the folder
   belongs to the app, and logging out empties it.
 - **On iOS the cache keeps only the next AAC song in the queue.** `AVPlayer` does not hand out what it streams. The next
-  AAC song is loaded as a file in the second half of the current one and then played from it. FLAC streams use the native player directly. Reading along with a resource loader would put
+  AAC song is loaded as a file in the second half of the current one and then played from it; its ten seconds for a skip come twice. FLAC streams use the native player directly. Reading along with a resource loader would put
   every start of a song at risk.
 - **Without a connection the downloads answer the requests of the pages** (`offline/answers.ts`, `OfflineLibrary.swift`, `OfflineLibrary.kt`), so pages need no
   second way to load. Lists contain only what is here; playlists and albums stay complete, with the missing songs grayed out. One failed request
@@ -665,6 +670,8 @@ the browser for them.
 - **The player has the whole queue** (`PlayerCore`), so that Media3 changes tracks without a gap and also while the phone sleeps.
   `PlayerEngine` keeps it and the session the same: a change of the session is played, and "the track is over" becomes an action of the session.
   Which track comes next is decided only by `QueueRules`. When that is another one than Media3 took, the player follows.
+- **Songs are asked for in pieces of 256 KB** (`PieceDataSource`). The player stops reading when it has enough, but the rest of an open answer comes in
+  anyway, with HTTP/2 up to 16 MB. Every skipped song cost all of its data that way. In a test with five songs it was 28.6 MB before and 9.1 MB after.
 - **The buttons of the notification and of headphones are actions of the session,** so they also work in a party. What the system does (a
   call, another app, unplugged headphones) is told apart from them: after a call the music goes on by itself.
 - **In a party** the player also has the whole queue and changes tracks by itself; `PartyPlayer` compares its position with the clock of the server

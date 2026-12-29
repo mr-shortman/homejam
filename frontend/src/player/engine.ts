@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { checkConnection, useConnection } from "../lib/connection";
-import { isIos } from "../lib/platform";
+import { hasDataPlan, isIos } from "../lib/platform";
 import type { Track } from "../lib/types";
 import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
 import { useOffline } from "../offline/store";
@@ -15,8 +15,10 @@ import { automatically, currentTrack, usePlayer } from "./store";
 type AudioFactory = () => HTMLAudioElement;
 type Unsubscribe = () => void;
 
-/** The next track is loaded at least this long before it begins. */
+/** The next track is loaded at least this long before it begins, however slow the connection is. */
 const PRELOAD_AHEAD_MS = 15_000;
+/** Usually much earlier, for a skip: as soon as the current track is loaded this far ahead. */
+const RESERVE_S = 20;
 /** With less than this left, for example after a seek, the track simply ends. */
 const MIN_FADE_MS = 300;
 const FADE_STEP_MS = 50;
@@ -28,6 +30,18 @@ const JOIN_SLACK_MS = 8;
 /** Gets its sound from the server and not from this device. */
 function isStream(element: HTMLAudioElement): boolean {
   return element.src.includes("/api/tracks/");
+}
+
+/** The current track is loaded far enough that the next one may share the connection. */
+function hasReserve(audio: HTMLAudioElement): boolean {
+  // The browser has loaded as much as it wants to: of a FLAC that is less than the reserve.
+  if (audio.networkState === audio.NETWORK_IDLE && audio.readyState === audio.HAVE_ENOUGH_DATA) return true;
+  for (let range = 0; range < audio.buffered.length; range += 1) {
+    const end = audio.buffered.end(range);
+    if (audio.buffered.start(range) > audio.currentTime || end < audio.currentTime) continue;
+    return end - audio.currentTime >= RESERVE_S || end >= audio.duration - 0.5;
+  }
+  return false;
 }
 
 /** Also stops what the browser loads ahead. */
@@ -195,6 +209,8 @@ export class AudioEngine {
           const oldCurrent = this.current;
           this.current = this.preload;
           this.preload = oldCurrent;
+          this.current.preload = "auto";
+          this.watchDirect(url);
           if (this.upcomingFade !== null) this.beginFade(this.upcomingFade);
           else oldCurrent.pause();
           if (this.current.currentTime > 0) this.current.currentTime = 0;
@@ -401,9 +417,13 @@ export class AudioEngine {
   private load(url: string): void {
     this.current.src = url;
     this.current.currentTime = 0;
+    this.watchDirect(url);
+  }
+
+  /** Browsers wait for minutes for a node that is gone. */
+  private watchDirect(url: string): void {
     clearTimeout(this.directTimer);
     if (!isDirect(url)) return;
-    // Browsers wait for minutes for a node that is gone.
     const element = this.current;
     this.directTimer = setTimeout(() => {
       const track = currentTrack(usePlayer.getState());
@@ -422,7 +442,9 @@ export class AudioEngine {
     if (this.needsReload || this.current.readyState < 3) this.reload();
   }
 
-  private maybePreload(): void {
+  /** `soon`: the next track is about to begin. Before that it is only for a skip, and does not cost a data plan more than its
+   * beginning. */
+  private maybePreload(soon: boolean): void {
     // During a crossfade the spare element still plays.
     if (!this.preload || this.fade !== null) return;
     const state = usePlayer.getState();
@@ -431,6 +453,8 @@ export class AudioEngine {
     const nextTrack = state.queue[next];
     if (!nextTrack) return;
     const url = this.url(nextTrack);
+    const amount = soon || !hasDataPlan() ? "auto" : "metadata";
+    if (this.preload.preload !== amount && (soon || this.preloadRequestedFor !== url)) this.preload.preload = amount;
     if (this.preloadRequestedFor === url) return;
     this.preloadRequestedFor = url;
     if (!this.preload.src.endsWith(url)) this.preload.src = url;
@@ -457,7 +481,8 @@ export class AudioEngine {
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
       const leftMs = (audio.duration - audio.currentTime) * 1000;
       const fadeMs = this.crossfadeLength(audio.duration * 1000);
-      if (audio.currentTime / audio.duration >= 0.8 || leftMs <= fadeMs + PRELOAD_AHEAD_MS) this.maybePreload();
+      const soon = audio.currentTime / audio.duration >= 0.8 || leftMs <= fadeMs + PRELOAD_AHEAD_MS;
+      if (soon || hasReserve(audio)) this.maybePreload(soon);
       if (fadeMs > 0 && leftMs <= fadeMs && leftMs >= MIN_FADE_MS) this.overlap(leftMs, false);
       else if (fadeMs === 0 || leftMs < MIN_FADE_MS) this.joinAt(leftMs);
     }

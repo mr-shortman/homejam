@@ -567,7 +567,8 @@ class BackupManager:
         """Patterns of restic: `[` and the like have a meaning there, but not in the name of the folder."""
         settings = self._settings
         data, media = settings.data_dir.resolve(), settings.media_root.resolve()
-        inside = ["tmp", "transfer", "transfer-library", "restore", "before-*", "homejam.db*", CACHE_DIR, "backups/homejam-*.db"]
+        inside = ["tmp", "transfer", "transfer-library", "restore", "before-*"]
+        inside += ["homejam.db*", CACHE_DIR, "backups/homejam-*.db"]
         if media != data:
             # What is left there from before a move.
             inside += ["audio", "music", "uploads"]

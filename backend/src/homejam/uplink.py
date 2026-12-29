@@ -39,6 +39,8 @@ class _Listener:
     song: str
     rate: float
     until: float
+    # Players load the beginning of the next song while this one still comes in.
+    other_song: str | None = None
 
 
 def kbps(value: float) -> float:
@@ -75,11 +77,14 @@ class Budget:
         with self._lock:
             others = self._others(who)
             before = self._listeners.get(who)
-            goes_on = before is not None and before.song == song
+            goes_on = before is not None and song in (before.song, before.other_song)
+            other_song = None
+            if before is not None:
+                other_song = before.other_song if before.song == song else before.song
             fits = self.limit is None or others + rate <= self.limit * SHARE
             if not (must or goes_on or fits):
                 return False
-            self._listeners[who] = _Listener(song, rate, self._clock() + seconds + GRACE_S)
+            self._listeners[who] = _Listener(song, rate, self._clock() + seconds + GRACE_S, other_song)
             return True
 
     def room(self) -> float | None:

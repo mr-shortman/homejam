@@ -36,6 +36,17 @@ def test_lossless_only_while_there_is_room() -> None:
     assert budget.listeners() == 0 and budget.listen(who[11], "song", kbps(1000), 200, must=False)
 
 
+def test_the_next_song_loads_while_this_one_goes_on() -> None:
+    budget = Budget(kbps(2000), Clock())
+    assert budget.listen("a", "this", kbps(1000), 200, must=False)
+    budget.listen("a", "next", kbps(160), 200)
+    budget.listen("b", "song", kbps(1000), 200)
+    # Both come in pieces, and neither of them ends in the middle because of somebody who came later.
+    assert budget.listen("a", "this", kbps(1000), 200, must=False)
+    assert budget.listen("a", "next", kbps(1000), 200, must=False)
+    assert not budget.listen("a", "third", kbps(1000), 200, must=False)
+
+
 def test_everything_else_gets_what_is_left() -> None:
     clock = Clock()
     budget = Budget(1000, clock)

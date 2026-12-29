@@ -14,3 +14,9 @@ export function isTouchDevice(): boolean {
     typeof window.matchMedia === "function" && window.matchMedia("(hover: none)").matches
   );
 }
+
+/** The connection costs by the amount, as far as the browser tells: only Chromium does, and the kind of network only on phones. */
+export function hasDataPlan(nav: Navigator = navigator): boolean {
+  const { connection } = nav as Navigator & { connection?: { saveData?: boolean; type?: string } };
+  return connection?.saveData === true || connection?.type === "cellular";
+}

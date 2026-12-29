@@ -283,6 +283,7 @@ def test_what_is_backed_up(tmp_path: Path) -> None:
         assert backups.sources() == (parts, [str(folder)])
         excluded = backups.excludes()
         assert f"{data}/homejam.db*" in excluded and f"{data}/audio" in excluded
+        assert f"{data}/transfer-library" in excluded
 
 
 # --- everything together --------------------------------------------------------------------------------
