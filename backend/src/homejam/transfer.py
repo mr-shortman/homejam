@@ -294,6 +294,14 @@ def _has(settings: Settings, files: Mapping[str, int], path: str) -> bool:
     return path in files or paths.absolute(settings, path).is_file()
 
 
+def _is_playable(settings: Settings, files: Mapping[str, int], song: Track) -> bool:
+    """Of a lossless song from a music folder the original is enough (`copies.py`)."""
+    if _has(settings, files, paths.audio_rel_path(song.youtube_id)):
+        return True
+    is_whole_flac = song.source_id is None and bool(song.source_audio and song.source_audio.get("flac"))
+    return is_whole_flac and _has(settings, files, paths.original_rel_path(song.youtube_id))
+
+
 def compare(
     db: Session, source: Session, settings: Settings, choices: Choices, files: Mapping[str, int]
 ) -> Plan:
@@ -321,7 +329,7 @@ def compare(
         owner = plan.accounts.get(song.private_to) if song.private_to is not None else None
         if song.private_to is not None and owner is None:
             plan.left_out += 1
-        elif song.status != "ready" or not _has(settings, files, paths.audio_rel_path(song.youtube_id)):
+        elif song.status != "ready" or not _is_playable(settings, files, song):
             plan.without_audio += 1
         else:
             by_owner.setdefault(owner, []).append(song)
@@ -645,7 +653,7 @@ def merge(
     check_choices(db, source, choices)
     plan = compare(db, source, settings, choices, files)
     for song in plan.songs:
-        if song.files and not paths.absolute(settings, song.files[0]).is_file():
+        if song.files and not _is_playable(settings, {}, song.song):
             raise NotReadyError
     return _Merge(db, source, settings, plan, staged).run(choices)
 
@@ -795,7 +803,9 @@ class _Merge:
             return paths.absolute(self.settings, path).is_file()
 
         track.file_path = paths.audio_rel_path(track.youtube_id)
-        track.file_size = paths.absolute(self.settings, track.file_path).stat().st_size
+        track.file_size = (
+            paths.absolute(self.settings, track.file_path).stat().st_size if exists(track.file_path) else None
+        )
         audio = track.source_audio
         # One from a music folder comes only as the original, which is enough for the streams.
         original = paths.absolute(self.settings, paths.original_rel_path(track.youtube_id))

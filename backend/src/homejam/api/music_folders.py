@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from homejam.copies import Copies, expected_bytes, is_ahead
 from homejam.db import get_db
 from homejam.errors import AppError
 from homejam.events import EventBus, publish_changed, track_deleted_event
@@ -39,7 +40,7 @@ class MusicFolderOut(BaseModel):
     scanning: bool = False
     last_scan_at: UtcDateTime | None = None
     songs: int = 0
-    # Songs whose file is gone. They still play, only not lossless.
+    # Songs whose file is gone. Those with an AAC file still play.
     missing: int = 0
     unreadable: int = 0
 
@@ -51,6 +52,18 @@ class MusicFolderIn(BaseModel):
 
 class MusicFolderPatch(BaseModel):
     private_to: int | None
+
+
+class CopiesOut(BaseModel):
+    # Every lossless song gets its AAC copy in advance, not only when somebody needs it.
+    ahead: bool
+    # The copies that stay otherwise, and about what all of them need.
+    limit_bytes: int
+    all_bytes: int
+
+
+class CopiesIn(BaseModel):
+    ahead: bool
 
 
 def _scanner(request: Request) -> FolderScanner:
@@ -141,6 +154,35 @@ def add_folder(
     scanner.wake()
     publish_changed(request, "uploads")
     return _list(request, db)
+
+
+def _copies_out(request: Request, db: Session) -> CopiesOut:
+    copies: Copies = request.app.state.copies
+    return CopiesOut(
+        ahead=is_ahead(db),
+        limit_bytes=round(copies.settings.music_copies_gb * 1024**3),
+        all_bytes=expected_bytes(db),
+    )
+
+
+@router.get("/copies", response_model=CopiesOut)
+def get_copies(
+    request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+) -> CopiesOut:
+    return _copies_out(request, db)
+
+
+@router.put("/copies", response_model=CopiesOut)
+def set_copies(
+    body: CopiesIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> CopiesOut:
+    begin_admin_write(db, admin)
+    request.app.state.copies.set_ahead(db, body.ahead)
+    publish_changed(request, "uploads")
+    return _copies_out(request, db)
 
 
 @router.post("/scan", status_code=204)

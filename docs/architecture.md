@@ -164,12 +164,19 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 - **Music folders are only read** (`folders.py`). The songs are played from there, nothing in them is ever written, moved or deleted, and
   they can be mounted read-only. The configuration names them, an admin puts them into use and decides for each whether everybody or
   one account sees the songs. A path never comes from a client. The older `IMPORT_FOLDER` is something else: an inbox that is copied.
-- **The data folder still gets an AAC file and the cover of every song,** because offline files, parties and speakers need them. The FLAC
-  stream comes from the file itself without a copy: `flac.py` replaces the blocks with tags and pictures while it is sent.
+- **The FLAC stream comes from the file itself without a copy:** `flac.py` replaces the blocks with tags and pictures while it is sent.
+- **A lossless song gets its AAC file when somebody needs it** (`copies.py`, decided 2026-12-29): the files for all songs took a quarter of
+  the space of the collection, and most of them were never played. An admin can have them made in advance. Such a track is `ready` without
+  the file, so whatever needs AAC goes through `Copies.path`, never to the path of the file. The import only measures and makes the cover.
+- **An AAC file is finished before its first byte is sent.** Players ask for ranges and need the size. Waiting costs 2 seconds on a PC and
+  10 on a Raspberry Pi 4, so parties and bridges have the next song made early. Lossy songs keep a file, because every device needs it.
+- **Only the files used last stay** (`MUSIC_COPIES_GB`), by the access time that `Copies` sets itself. None goes while its original cannot
+  be read. The files of cuts stay as well.
+- **Analyzers get an AAC file that is deleted afterwards.** They hear the whole library once, and FLAC files would fill the upload of a home for days.
 - **Tags count first, the place fills the gaps** (`uploads.read_path`): artist, album, year, disc and number, and `cover.jpg` when no picture is embedded.
 - **A file is recognized by its content,** the audio alone when its tags changed, so a renamed folder keeps likes and playlists. When tags
   change, only the fields that differ from the last scan change the song: what somebody corrected in the app stays.
-- **A file that is gone leaves its song,** which still plays from the AAC file. An empty or unreadable folder is taken for a drive that is not
+- **A file that is gone leaves its song,** which still plays while there is an AAC file. An empty or unreadable folder is taken for a drive that is not
   mounted and changes nothing. The admin removes songs without a file with one button. A song deleted in the app does not come back.
 - **Songs from folders are compared with the rest of the library, not with each other:** a collection has a song on the album and on a
   sampler. One the library has from elsewhere waits under "Audio quality", like every new audio for a known song.
@@ -188,7 +195,7 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
   database, above all the covers, which are small and needed all the time. The names below both folders are the same as in one folder.
 - **What crosses that line goes through `paths.move`:** a rename fails between two disks, and also between two mounts of one disk.
 - **No audio although the library has songs means that the disk is not mounted.** The server then refuses to start: otherwise it would
-  fill the disk below the mount point.
+  fill the disk below the mount point. The server leaves an empty `.homejam` there, because all songs may be in music folders without a file here.
 - **The move is made by `relocate.py` in a container, not by the server.** It copies while the server runs, then once more without it,
   and the database through SQLite. The old folders do not change, so every error leads back to them. A mark in the new
   folder allows to replace what is in there; without it nothing that exists is touched.

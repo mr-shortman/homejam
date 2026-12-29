@@ -283,6 +283,13 @@ class PlayerHub:
         self.outputs = OutputHub(self, bridge_bus)
         self.party = PartyHub(self)
         self.radio: RadioListener | None = None
+        # Makes sure that there is an AAC file of this audio; replaced by the app, tests do without files.
+        self.prepare_audio: Callable[[str], None] = lambda _audio_id: None
+
+    def prepare(self, track: Track | None) -> None:
+        """A speaker plays it now or next, and those need AAC. Does not wait."""
+        if track is not None and track.status == "ready":
+            self.prepare_audio(track.youtube_id)
 
     # --- lifecycle ---------------------------------------------------------------------------------
 

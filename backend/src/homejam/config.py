@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     # container: people know the folder by the name.
     music_folders: str = ""
     music_scan_minutes: float = Field(default=15, ge=1)
+    # The AAC copies of songs in these folders that stay for the next time, see `copies.py`.
+    music_copies_gb: float = Field(default=5, ge=0)
     # Where originals get readable names, `music` next to the audio unless it is set.
     library_folder: Path | None = None
     # Leave space for the database and backups when taking in new files.
@@ -220,6 +222,12 @@ def _has_songs(db_path: Path) -> bool:
     except sqlite3.Error:
         # Whatever is wrong with the database, the start of the server says it better.
         return False
+
+
+def mark_audio_dir(settings: Settings) -> None:
+    """So that the folder is never empty. All songs may be in music folders, without a file here."""
+    settings.audio_dir.mkdir(parents=True, exist_ok=True)
+    (settings.audio_dir / ".homejam").touch()
 
 
 def _has_files(folder: Path) -> bool:

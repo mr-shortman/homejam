@@ -17,7 +17,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from homejam import api, paths
-from homejam.config import Settings, check_settings, get_settings
+from homejam.config import Settings, check_settings, get_settings, mark_audio_dir
+from homejam.copies import Copies
 from homejam.db import make_engine, make_sessionmaker
 from homejam.downloader import YtDlpDownloader
 from homejam.errors import install_error_handlers
@@ -107,7 +108,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True, exist_ok=True)
         for directory in (
-            settings.audio_dir,
             settings.covers_dir,
             settings.uploads_dir,
             settings.backups_dir,
@@ -115,12 +115,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.apps_dir,
         ):
             directory.mkdir(parents=True, exist_ok=True)
+        mark_audio_dir(settings)
         app.state.transfer_sender.resume()
         worker_task: asyncio.Task[None] | None = None
         matcher_task: asyncio.Task[None] | None = None
         scanner_task: asyncio.Task[None] | None = None
         folders_task: asyncio.Task[None] | None = None
         filer_task: asyncio.Task[None] | None = None
+        copies_task: asyncio.Task[None] | None = None
         scheduler_task: asyncio.Task[None] | None = None
         player_task: asyncio.Task[None] | None = None
         party_task: asyncio.Task[None] | None = None
@@ -134,6 +136,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             scanner_task = asyncio.create_task(app.state.scanner.run())
             folders_task = asyncio.create_task(app.state.folders.run())
             filer_task = asyncio.create_task(app.state.filer.run())
+            copies_task = asyncio.create_task(app.state.copies.run())
             scheduler_task = asyncio.create_task(app.state.scheduler.run())
             player_task = asyncio.create_task(app.state.player.run())
             party_task = asyncio.create_task(app.state.player.party.run())
@@ -155,6 +158,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             filer_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await filer_task
+        app.state.copies.stop()
+        if copies_task is not None:
+            copies_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await copies_task
         if worker_task is not None:
             worker_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -209,6 +217,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.bridge_events = EventBus()
     app.state.player = PlayerHub(app.state.sessionmaker, app.state.events, app.state.bridge_events)
     app.state.player.party.measure = lambda track: measured_ms(settings, track)
+    app.state.copies = Copies(settings, app.state.sessionmaker)
+    app.state.player.prepare_audio = app.state.copies.prepare
     # High: the guests of a party share the address of its Wi-Fi, and the links cannot be guessed.
     app.state.party_limiter = RateLimiter(limit=300)
     app.state.party_search_limiter = RateLimiter(limit=60)

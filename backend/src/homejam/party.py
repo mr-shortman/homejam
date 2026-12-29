@@ -21,9 +21,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
-from homejam import media, paths
+from homejam import media, originals, paths
 from homejam.config import Settings
 from homejam.errors import AppError
 from homejam.events import Event, changed
@@ -72,8 +72,14 @@ def measured_ms(settings: Settings, track: Track) -> int | None:
     """The exact length of the file: `duration_s` is rounded, and the next track has to begin in time."""
     if track.file_path is None:
         return None
+    file = paths.absolute(settings, track.file_path)
+    db = object_session(track)
+    if db is not None and not file.is_file():
+        # Its AAC file is made when a speaker asks for it (`copies.py`), and is as long.
+        original = originals.locate(db, settings, track.youtube_id)
+        file = original.path if original is not None else file
     try:
-        return media.duration_ms(paths.absolute(settings, track.file_path))
+        return media.duration_ms(file)
     except media.MediaError:
         logger.warning("Length of track %s could not be measured", track.id)
         return None
@@ -361,6 +367,9 @@ class PartyHub:
             return
         party.planned_for = key
         party.next_entry_id = following.id if following is not None else None
+        for entry in (current, following):
+            if entry is not None:
+                self.hub.prepare(db.get(Track, entry.track_id))
         party.overlap_ms = 0
         if current is None or following is None or following.track_id == current.track_id or crossfade_s == 0:
             return

@@ -9,6 +9,7 @@ import { formatRelative } from "../lib/format";
 import type { AdminUser, MusicFolder } from "../lib/types";
 import { Button, IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
+import { MusicCopiesSetting } from "./MusicCopiesSetting";
 
 const messages = defineMessages({
   en: {
@@ -24,7 +25,7 @@ const messages = defineMessages({
     scanning: "Reading…",
     lastScan: "last read {when}",
     unreadable: "{count} files without readable audio",
-    missing: "{count} songs without their file. They still play, but not lossless.",
+    missing: "{count} songs without their file. They only play if an AAC file is left of them.",
     removeMissing: "Remove these songs",
     remove: "Stop using {name}",
     removeTitle: "Stop using this folder?",
@@ -34,7 +35,7 @@ const messages = defineMessages({
     missingMessage: "They also disappear from all playlists and likes.",
     missingConfirm: "Remove",
     unreadableFolder: "The server cannot read this folder. Does it exist, and may others read it?",
-    not_found: "The server cannot read this folder at the moment. Its songs still play, but not lossless.",
+    not_found: "The server cannot read this folder at the moment. Its songs only play if there is an AAC file of them.",
     empty: "The folder is empty. Is the drive connected? Nothing is changed until the files are back.",
     overlap: "This folder contains the data of Homejam, or lies inside of it. Choose another one.",
     removed: "This folder is no longer in the settings of the server.",
@@ -52,7 +53,7 @@ const messages = defineMessages({
     scanning: "Wird gelesen…",
     lastScan: "zuletzt gelesen {when}",
     unreadable: "{count} Dateien ohne lesbaren Ton",
-    missing: "{count} Songs ohne ihre Datei. Sie spielen weiter, aber nicht verlustfrei.",
+    missing: "{count} Songs ohne ihre Datei. Sie spielen nur, wenn es noch eine AAC-Datei von ihnen gibt.",
     removeMissing: "Diese Songs entfernen",
     remove: "{name} nicht mehr benutzen",
     removeTitle: "Diesen Ordner nicht mehr benutzen?",
@@ -62,7 +63,7 @@ const messages = defineMessages({
     missingMessage: "Sie verschwinden auch aus allen Playlists und Likes.",
     missingConfirm: "Entfernen",
     unreadableFolder: "Der Server kann diesen Ordner nicht lesen. Gibt es ihn, und dürfen andere ihn lesen?",
-    not_found: "Der Server kann diesen Ordner gerade nicht lesen. Seine Songs spielen weiter, aber nicht verlustfrei.",
+    not_found: "Der Server kann diesen Ordner gerade nicht lesen. Seine Songs spielen nur, wenn es eine AAC-Datei von ihnen gibt.",
     empty: "Der Ordner ist leer. Ist das Laufwerk verbunden? Bis die Dateien wieder da sind, ändert sich nichts.",
     overlap: "Dieser Ordner enthält die Daten von Homejam oder liegt darin. Nimm einen anderen.",
     removed: "Dieser Ordner steht nicht mehr in den Einstellungen des Servers.",
@@ -139,6 +140,7 @@ export function MusicFoldersSection() {
           />
         ))}
       </ul>
+      {inUse && <MusicCopiesSetting />}
       <ConfirmDialog
         open={question !== null}
         title={t(question?.about === "missing" ? "missingTitle" : "removeTitle")}

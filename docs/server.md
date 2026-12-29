@@ -279,6 +279,7 @@ Environment variables of the server, in `.env`:
 | `MUSIC_FOLDER`, `MUSIC_FOLDER_2` to `_5` | unset | Host folders for `compose.folders.yaml`, see [Music folders](#music-folders) |
 | `MUSIC_FOLDERS` | unset | The same without Docker: absolute paths with `;` between them |
 | `MUSIC_SCAN_MINUTES` | `15` | Time between two searches for changes in the music folders |
+| `MUSIC_COPIES_GB` | `5` | AAC files of lossless songs in music folders that stay for the next time. About 130 songs per GB |
 | `LIBRARY_FOLDER` | `music` next to `audio` | Where originals get readable names. With Compose, the host path for `compose.library.yaml` |
 | `IMPORT_USER` | unset | Name of the account that owns the automatic imports. Required with `IMPORT_FOLDER` |
 | `IMPORT_FOLDER` | unset | Absolute music directory outside the data directory. With Compose, the host path for `compose.music.yaml` |
@@ -350,9 +351,13 @@ appear as they are read. Homejam looks for changes every 15 minutes and when you
 - The files have to be readable for the user 1000 of the container (`chmod -R o+rX`).
 - Tags count first. What they do not say comes from the place of the file, `Artist/Album/01 - Title.flac`, also with `CD 1` in between or a year
   as in `Album (1999)`. `cover.jpg`, `folder.jpg` and the like are used when a file has no picture of its own.
-- `data/` gets an AAC copy and the cover of every song, because phones, parties and speakers need them. That is about 2 MB per minute.
-  Lossless formats other than FLAC also get a FLAC copy.
-- Move, rename or retag files as you like. A song whose file is gone still plays, but not lossless; the admin area shows how many there are.
+- `data/` gets the cover of every song. Lossy formats such as MP3 also get an AAC copy, lossless formats other than FLAC a FLAC copy.
+- FLAC files are played as they are. Offline downloads, parties, speakers and devices without FLAC need AAC: Homejam converts a lossless song when
+  somebody needs it for the first time, which takes about 2 seconds on a PC and 10 on a Raspberry Pi 4. The copies that were used last stay, about
+  5 GB (`MUSIC_COPIES_GB`).
+- **Admin → Music folders → Convert all songs in advance** makes the copies of all songs at once instead, so nobody ever waits. That needs about 2 MB
+  per minute of music. When you switch it off, the copies above the limit are deleted.
+- Move, rename or retag files as you like. A song whose file is gone only plays while there is an AAC copy; the admin area shows how many there are.
 - A song that the library already has from elsewhere waits under **Downloads → Audio quality**.
 - "Stop using" removes the songs from the library, and from playlists and likes. The files stay.
 

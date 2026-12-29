@@ -35,6 +35,7 @@ from homejam.catalog import (
     set_guests,
 )
 from homejam.config import Settings
+from homejam.copies import COPY_KBPS, is_ahead
 from homejam.cover_color import set_cover_color
 from homejam.cuts import Cut, set_cut
 from homejam.downloader import (
@@ -57,6 +58,7 @@ from homejam.models import (
     set_server_state,
     utcnow,
 )
+from homejam.schemas import SourceAudio
 from homejam.uploads import UPLOAD_JOB_URL, delete_unneeded, recording_tags, restores_original
 from homejam.ytdlp_admin import RestartController
 
@@ -460,6 +462,12 @@ class Worker:
             self._publish_track(track)
 
         quality = start(partial(source_info.source, source))
+        # Of a lossless file in a music folder `copies.py` makes the AAC file when somebody needs it.
+        later = False
+        source_audio: SourceAudio | None = None
+        if result is None and not source.is_relative_to(self._settings.uploads_dir) and not is_ahead(db):
+            source_audio = quality()
+            later = source_audio.flac
         covers = start(partial(self._make_covers, item.youtube_id, thumbnail))
         loudness: Callable[[], float] | None = None
         audio_rel = paths.audio_rel_path(item.youtube_id)
@@ -467,7 +475,10 @@ class Worker:
         audio_path = final_audio
         restoring = track is not None and restores_original(track, item.youtube_id)
         if (restoring or self._is_in_use(db, item, track, cuts=True)) and audio_path.is_file():
-            pass  # Keep a playable AAC file and its stable URL during a restoration or shared import.
+            # Keep a playable AAC file and its stable URL during a restoration or shared import.
+            later = False
+        elif later:
+            audio_path = source
         elif result is None:
             audio_path = work_dir / "compatibility.m4a"
             media.to_m4a(source, audio_path, UPLOAD_BITRATE_KBPS, info=source_info)
@@ -481,7 +492,7 @@ class Worker:
                 # Its packets are only copied, so the result is as loud.
                 loudness = start(partial(media.measure_loudness, source))
             media.to_m4a(source, audio_path, info=source_info)
-        info = media.probe_audio(audio_path)
+        info = source_info if later else media.probe_audio(audio_path)
         lufs = loudness() if loudness is not None else media.measure_loudness(audio_path)
         old_files: list[Path] = []
         source_id = item.youtube_id
@@ -494,12 +505,12 @@ class Worker:
             self._settings,
             source,
             source_id,
-            quality(),
+            source_audio or quality(),
             work_dir,
             item.youtube_id,
             cut,
         )
-        if audio_path != final_audio:
+        if audio_path != final_audio and not later:
             prepared.files.append((audio_path, final_audio))
         has_cover = covers()
         # Recheck after the conversions. Only install complete files while we own the job.
@@ -512,12 +523,13 @@ class Worker:
         if track is not None:
             track.status = "ready"
             track.file_path = audio_rel
-            track.file_size = info.size_bytes
+            track.file_size = None if later else info.size_bytes
             track.source_audio = prepared.audio.model_dump()
             track.recording_id = recording_id or track.recording_id
             track.isrc = isrc or track.isrc
-            track.codec = info.codec
-            track.bitrate = info.bitrate_kbps
+            # What `/stream` sends, also when that file does not exist yet.
+            track.codec = "aac" if later else info.codec
+            track.bitrate = COPY_KBPS if later else info.bitrate_kbps
             track.duration_s = info.duration_s
             track.loudness_lufs = lufs
             track.gain_db = media.gain_for(lufs)

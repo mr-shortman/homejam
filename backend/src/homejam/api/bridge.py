@@ -114,7 +114,7 @@ def bridge_stream(
     db: Session = Depends(get_db),
     player: PlayerHub = Depends(get_player),
 ) -> Response:
-    return stream_response(db, request.app.state.settings, track_id, player.outputs.listeners(bridge.id))
+    return stream_response(db, request.app.state.copies, track_id, player.outputs.listeners(bridge.id))
 
 
 @router.get("/covers/{youtube_id}")

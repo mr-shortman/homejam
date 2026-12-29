@@ -675,6 +675,14 @@ export interface MusicFolder {
   unreadable: number;
 }
 
+/** The AAC files of lossless songs in music folders. */
+export interface MusicCopies {
+  /** All in advance, not only when a device needs one. */
+  ahead: boolean;
+  limit_bytes: number;
+  all_bytes: number;
+}
+
 /** A program on a stronger computer that listens to the songs. */
 export interface Analyzer {
   id: number;

@@ -41,6 +41,7 @@ from homejam.sound import MODELS
 from homejam.transfer_receiver import CODE_LIFETIME
 from homejam.transfer_sender import TransferSender, answer_of, make_snapshot, read_code
 from tests.helpers import create_track, create_user
+from tests.test_uploads import make_file
 
 LONG_AGO = datetime(2025, 3, 4, 5, 6, 7, 890)
 FLAC = {
@@ -429,6 +430,26 @@ def test_failed_downloads_and_missing_originals_are_completed(old: Server, new: 
         assert track.cover_id == "failed00000"
     assert new.client.get(f"/api/tracks/{failed}/stream").status_code == 200
     assert new.client.get(f"/api/tracks/{without}/stream.flac").content == b"flac"
+
+
+def test_songs_without_an_aac_copy_come_too(old: Server, new: Server) -> None:
+    """The old server plays them from a music folder, the new one gets the original."""
+    add(old, "folder00001", "From a folder", source_audio=FLAC)
+    add(old, "folder00002", "Lost", source_audio=FLAC)
+    for youtube_id in ("folder00001", "folder00002"):
+        old.file(paths.audio_rel_path(youtube_id)).unlink()
+    make_file(old.file("audio/fo").parent / "song.flac", seconds=2).rename(
+        old.file(paths.original_rel_path("folder00001"))
+    )
+    connect(old, new)
+    step(old)
+    choose(new)
+    assert finish(old, new)["without_audio"] == 1
+    track = track_of(new, "folder00001")
+    assert track is not None and track.status == "ready" and track.file_size is None
+    assert track_of(new, "folder00002") is None
+    for stream in ("stream.flac", "stream"):
+        assert new.client.get(f"/api/tracks/{track.id}/{stream}").status_code == 200
 
 
 def test_cut_songs_come_with_the_whole_audio(old: Server, new: Server) -> None:

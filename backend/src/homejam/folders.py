@@ -1,12 +1,13 @@
 """Music folders of the operator: their songs are in the library, their files stay where they are.
 
 `MUSIC_FOLDERS` names the folders, an admin puts them into use and decides who sees the songs. Nothing here
-writes into them; they may be mounted read-only. The data folder only gets what the players need: the AAC
-file, the cover and, for lossless audio that is not FLAC, a FLAC file.
+writes into them; they may be mounted read-only. The data folder only gets what the players need: the cover,
+for lossless audio that is not FLAC a FLAC file, and the AAC file, of lossless songs only when somebody needs
+it (`copies.py`).
 
 A scan compares what `folder_files` remembers with what is there. A file is recognized by its content, so it
 may move; new tags change the song where they changed, so that a correction in the app stays. A file that is
-gone leaves its song behind: it still plays, only not lossless."""
+gone leaves its song behind: it still plays when there is an AAC file."""
 
 import asyncio
 import logging

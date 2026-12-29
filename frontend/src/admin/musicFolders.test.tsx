@@ -22,6 +22,8 @@ function folder(overrides: Partial<MusicFolder> = {}): MusicFolder {
 
 const users = () => [{ id: 7, username: "anna", role: "user", created_at: "2026-01-01T00:00:00Z", track_count: 0 }];
 
+const copies = () => ({ ahead: false, limit_bytes: 5 * 1024 ** 3, all_bytes: 40 * 1024 ** 3 });
+
 beforeEach(() => useLocale.setState({ locale: "en" }));
 
 afterEach(() => {
@@ -34,6 +36,7 @@ describe("MusicFoldersSection", () => {
     let body: unknown;
     mockFetch({
       "GET /api/users": users,
+      "GET /api/admin/music-folders/copies": copies,
       "GET /api/admin/music-folders": () => [folder({ id: null, songs: 0 })],
       "POST /api/admin/music-folders": (init) => {
         body = JSON.parse(String(init?.body));
@@ -52,6 +55,7 @@ describe("MusicFoldersSection", () => {
     const calls: string[] = [];
     mockFetch({
       "GET /api/users": users,
+      "GET /api/admin/music-folders/copies": copies,
       "GET /api/admin/music-folders": () => [folder({ missing: 3 })],
       "DELETE /api/admin/music-folders/1/missing": () => {
         calls.push("missing");
@@ -72,9 +76,31 @@ describe("MusicFoldersSection", () => {
     expect(calls).toEqual(["missing", "folder"]);
   });
 
+  it("converts songs when they are needed, or all in advance", async () => {
+    let body: unknown;
+    mockFetch({
+      "GET /api/users": users,
+      "GET /api/admin/music-folders/copies": copies,
+      "GET /api/admin/music-folders": () => [folder()],
+      "PUT /api/admin/music-folders/copies": (init) => {
+        body = JSON.parse(String(init?.body));
+        return { ...copies(), ahead: true };
+      },
+    });
+    renderWithProviders(<MusicFoldersSection />);
+    const choice = (await screen.findByRole("checkbox", { name: "Convert all songs in advance" })) as HTMLInputElement;
+    expect(choice.checked).toBe(false);
+    expect(screen.getByText(/keeps about 5\.0 GB of these files; all of them would need 40\.0 GB/)).toBeTruthy();
+    fireEvent.click(choice);
+    expect(await screen.findByText(/about 40\.0 GB for all of them/)).toBeTruthy();
+    await waitFor(() => expect(choice.checked).toBe(true));
+    expect(body).toEqual({ ahead: true });
+  });
+
   it("says what is wrong with a folder", async () => {
     mockFetch({
       "GET /api/users": users,
+      "GET /api/admin/music-folders/copies": copies,
       "GET /api/admin/music-folders": () => [folder({ id: null, problem: "overlap" }), folder({ name: "b", problem: "empty" }),
         folder({ id: null, name: "c", problem: "not_found" }),
       ],

@@ -12,8 +12,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
-from homejam import paths
+from homejam import media, originals, paths
 from homejam.api.uploads import receive_body, upload_slot
 from homejam.config import Settings
 from homejam.db import get_db
@@ -121,10 +122,27 @@ def get_audio(
     db: Session = Depends(get_db),
 ) -> FileResponse:
     track = _track(db, analyzer, audio_id)
-    path = paths.absolute(request.app.state.settings, track.file_path or "")
-    if not path.is_file():
-        raise AppError(404, "track_not_found", "The audio file is missing")
-    return send_file(db, path, "audio/mp4")
+    settings: Settings = request.app.state.settings
+    path = paths.absolute(settings, track.file_path or "")
+    if path.is_file():
+        return send_file(db, path, "audio/mp4")
+    # Of a song in a music folder there may be only the FLAC file. An AAC copy of the whole library is what
+    # `copies.py` avoids, so this one goes at once. The FLAC file itself is too much for the line of a home:
+    # an analyzer hears every song.
+    original = originals.locate(db, settings, audio_id)
+    db.close()
+    packed = paths.tmp_dir(settings) / f"analyzer-{secrets.token_hex(8)}.mp4"
+    try:
+        if original is None:
+            raise media.MediaError("No original")
+        size = original.path.stat().st_size
+        if not paths.has_space(settings, size):
+            raise AppError(507, "storage_full", "No space for the audio file")
+        media.to_m4a(original.path, packed, fast=True)
+    except (media.MediaError, OSError) as exc:
+        packed.unlink(missing_ok=True)
+        raise AppError(404, "track_not_found", "The audio file is missing") from exc
+    return FileResponse(packed, media_type="audio/mp4", background=BackgroundTask(packed.unlink, True))
 
 
 @router.post("/results", status_code=204)

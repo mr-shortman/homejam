@@ -13,9 +13,10 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import asc, desc, nulls_last, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from homejam import catalog, originals, paths
+from homejam import catalog, originals
 from homejam.api.imports import get_downloader, get_preview_cache
 from homejam.config import Settings
+from homejam.copies import Copies
 from homejam.cuts import Cut, set_cut
 from homejam.cutting import cut_track
 from homejam.db import get_db
@@ -385,7 +386,7 @@ def list_track_playlists(
 
 def stream_response(
     db: Session,
-    settings: Settings,
+    copies: Copies,
     track_id: int,
     user_ids: Collection[int],
     version: str | None = None,
@@ -413,9 +414,7 @@ def stream_response(
         logger.error("Track %s is ready but has no file path", track_id)
         raise AppError(404, "track_not_found", "Track file not found")
     whole = track.source_id is not None and version == track.source_id
-    file_path = paths.absolute(
-        settings, paths.audio_rel_path(version) if whole and version else track.file_path
-    )
+    audio_id = version if whole and version else track.youtube_id
     cache = "private, no-store" if track.private_to is not None else STREAM_CACHE_CONTROL
     if flac_for is not None:
         if (
@@ -424,17 +423,16 @@ def stream_response(
             or (version and version != track.youtube_id)
         ):
             raise AppError(404, "track_not_found", "No lossless stream for this version")
-        lossless = originals.lossless(db, settings, track.youtube_id)
+        lossless = originals.lossless(db, copies.settings, track.youtube_id)
         if isinstance(lossless, FlacView):
             return send_flac(db, flac_for, lossless, cache)
         if lossless is None:
             # In a music folder that is away. The players go on with the other stream.
             raise AppError(404, "track_not_found", "Track file not found")
         return send_file(db, lossless, "audio/flac", cache)
-    if not file_path.is_file():
-        logger.error("Track %s file is missing: %s", track_id, file_path)
-        raise AppError(404, "track_not_found", "Track file not found")
-    return send_file(db, file_path, "audio/mp4", cache)
+    # The file may have to be made first, and nobody needs the connection meanwhile.
+    db.close()
+    return send_file(db, copies.path(audio_id), "audio/mp4", cache)
 
 
 @router.get("/{track_id}/stream.flac")
@@ -445,7 +443,7 @@ def stream_flac(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> Response:
-    return stream_response(db, _settings(request), track_id, (user.id,), v, flac_for=request)
+    return stream_response(db, request.app.state.copies, track_id, (user.id,), v, flac_for=request)
 
 
 @router.get("/{track_id}/stream")
@@ -456,7 +454,7 @@ def stream_track(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> Response:
-    return stream_response(db, _settings(request), track_id, (user.id,), v)
+    return stream_response(db, request.app.state.copies, track_id, (user.id,), v)
 
 
 @router.patch("/{track_id}", response_model=TrackOut)
@@ -522,7 +520,7 @@ def set_track_cut(
 ) -> TrackOut:
     """The part of the audio that the track plays; everything from 0 without an end takes the cut back."""
     track = get_visible_track(db, track_id, user.id)
-    cut_track(db, _settings(request), track, body)
+    cut_track(db, request.app.state.copies, track, body)
     bus: EventBus = request.app.state.events
     bus.publish(track_event(track))
     return track_out(db, track, user)
