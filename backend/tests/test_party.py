@@ -136,6 +136,7 @@ def test_private_and_missing_songs_stay_out(
             track = db.get(Track, track_id)
             assert track is not None
             track.private_to = alice.user_id
+            track.uploaded = True
         db.commit()
     alice.play(tracks[:4])
     party = start(alice)

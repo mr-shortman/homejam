@@ -19,6 +19,7 @@ from homejam.cover_color import fill_missing_colors
 from homejam.events import EventBus, changed
 from homejam.jobs import archive_settled
 from homejam.models import Invite, UserSession, get_server_state, set_server_state, utcnow
+from homejam.party_songs import PartySongs
 from homejam.player import PlayerHub
 from homejam.radio import RadioHub
 from homejam.releases import ReleaseWatch
@@ -54,6 +55,7 @@ class Scheduler:
         self._player: PlayerHub = app_state.player
         self._events: EventBus = app_state.events
         self._radio: RadioHub = app_state.radio
+        self._party_songs: PartySongs = app_state.player.party.songs
         self._releases: ReleaseWatch = app_state.release_watch
         self._restart: RestartController = app_state.restart
         self.upgrader: Callable[[], UpgradeResult] = upgrade_ytdlp
@@ -67,6 +69,7 @@ class Scheduler:
             await self._maybe_check_ytdlp(now)
         self._cleanup(now)
         await asyncio.to_thread(self._radio.clean_up)
+        await asyncio.to_thread(self._party_songs.clean_up)
         if await asyncio.to_thread(fill_missing_colors, self._sessionmaker, self._settings):
             self._events.publish(changed("library"))
         await asyncio.to_thread(self._releases.check, now)

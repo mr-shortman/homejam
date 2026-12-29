@@ -21,6 +21,7 @@ import { restrictToVerticalAxis } from "../lib/dndModifiers";
 import { Cover } from "../tracks/Cover";
 import { coverId } from "../tracks/coverId";
 import { IconButton } from "../ui/Button";
+import { Spinner } from "../ui/Spinner";
 import { useContextLabel } from "./contextLabel";
 import { usePanels } from "./panelStore";
 import { queuedEnd, suggestedIds, type QueueTrack } from "./queue";
@@ -42,6 +43,7 @@ const messages = defineMessages({
     reorderHint: "Drag to reorder",
     addedBy: "added by {name}",
     guest: "a guest",
+    loading: "Is being loaded, others play first",
   },
   de: {
     nowPlaying: "Läuft gerade",
@@ -57,6 +59,7 @@ const messages = defineMessages({
     reorderHint: "Ziehen zum Sortieren",
     addedBy: "von {name}",
     guest: "einem Gast",
+    loading: "Wird geladen, andere spielen zuerst",
   },
 });
 
@@ -106,6 +109,9 @@ function SortableQueueRow({
   onPlay,
   onRemove,
 }: SortableQueueRowProps) {
+  const t = useT(messages);
+  // Only in a party.
+  const isLoading = track.status !== "ready";
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: position });
   const style = transform ? { transform: CSS.Transform.toString(transform), transition } : undefined;
   return (
@@ -115,7 +121,19 @@ function SortableQueueRow({
       className={`flex items-center rounded-2xl py-1 pl-2 hover:bg-surface-raised ${isDragging ? "relative z-10 bg-surface-raised opacity-80" : ""}`}
     >
       <div className="relative flex min-w-0 flex-1 items-center gap-3">
-        <Cover id={coverId(track)} size={120} className="size-11 shrink-0" />
+        <span className="relative shrink-0">
+          <Cover id={coverId(track)} size={120} className="size-11" />
+          {isLoading && (
+            <span
+              role="img"
+              aria-label={t("loading")}
+              title={t("loading")}
+              className="absolute inset-0 flex items-center justify-center rounded-xl bg-surface/70"
+            >
+              <Spinner />
+            </span>
+          )}
+        </span>
         <div className="min-w-0 flex-1">
           <button
             type="button"

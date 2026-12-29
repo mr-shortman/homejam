@@ -38,6 +38,7 @@ from homejam.migrate import upgrade_to_head
 from homejam.musicbrainz import MusicBrainz
 from homejam.old_name import adopt_old_data
 from homejam.party import measured_ms
+from homejam.party_songs import FoundSongs, PartySongs
 from homejam.player import PlayerHub
 from homejam.radio import RadioHub
 from homejam.ratelimit import ACCOUNT_LIMIT, ACCOUNT_WINDOW_S, RateLimiter
@@ -204,6 +205,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # High: the guests of a party share the address of its Wi-Fi, and the links cannot be guessed.
     app.state.party_limiter = RateLimiter(limit=300)
     app.state.party_search_limiter = RateLimiter(limit=60)
+    # What guests cause at YouTube, each of them and all of a party together (`api/party_guest.py`).
+    app.state.party_online_limiter = RateLimiter(limit=30)
+    app.state.party_online_limiter_all = RateLimiter(limit=120)
+    app.state.party_song_limiter = RateLimiter(limit=20, window_s=600)
+    app.state.party_song_limiter_all = RateLimiter(limit=80, window_s=600)
+    app.state.party_prepare_limiter = RateLimiter(limit=30, window_s=3600)
+    app.state.party_found = FoundSongs()
     app.state.sound = SoundHub(settings)
     app.state.smart_shuffle = SmartShuffle(app.state.sessionmaker, app.state.player, app.state.sound)
     app.state.text_encoder = TextEncoder(settings)
@@ -243,6 +251,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         spotify=app.state.spotify_suggestions,
         wake_worker=lambda: app.state.worker.wake(),
     )
+    party = app.state.player.party
+    party.songs = PartySongs(
+        settings, party, hurry=app.state.worker.hurry, blocked=app.state.worker.brake.code
+    )
+    app.state.worker.on_loaded = party.track_loaded
     app.state.guests = GuestLookup(
         settings, app.state.sessionmaker, app.state.events, music=lambda: app.state.ytmusic
     )

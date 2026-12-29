@@ -3,7 +3,8 @@ import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { formatDuration } from "../lib/format";
 import type { YtMusicTrack } from "../lib/types";
-import { InstantMark, InstantTitle } from "../player/InstantPlay";
+import { youtubeMusicUrl } from "../lib/youtube";
+import { InstantMark, InstantTitle, PlayNowButton, useInParty } from "../player/InstantPlay";
 import { IconButton } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../ui/Toast";
@@ -17,9 +18,10 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
   const locale = useLocale((state) => state.locale);
   const show = useToast((state) => state.show);
   const importSong = useImportSong();
+  const inParty = useInParty();
   const { youtube_id: youtubeId } = song;
   const album = number === undefined ? song.album : null;
-  const instant = youtubeId === null ? null : { ...song, url: `https://music.youtube.com/watch?v=${youtubeId}` };
+  const instant = youtubeId === null ? null : { ...song, url: youtubeMusicUrl(youtubeId) };
   const mark = instant && <InstantMark song={instant} />;
 
   return (
@@ -45,6 +47,11 @@ function SongRow({ song, number }: { song: YtMusicTrack; number?: number }) {
           </div>
         </div>
         <span className="shrink-0 text-sm text-text-muted tabular-nums">{formatDuration(song.duration_s)}</span>
+        {inParty && instant && (
+          <span className="relative -mr-3 shrink-0">
+            <PlayNowButton song={instant} />
+          </span>
+        )}
         <span className="relative flex size-11 shrink-0 items-center justify-center">
           {youtubeId === null ? (
             <span className="sr-only">{t("unavailable")}</span>

@@ -8,7 +8,8 @@ import { api } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import { youtubeWatchUrl } from "../lib/spotify";
 import type { SoundcloudTrack, YoutubeVideo } from "../lib/types";
-import { InstantSpinner, InstantTitle } from "../player/InstantPlay";
+import { InstantSpinner, InstantTitle, PlayNowButton, useInParty } from "../player/InstantPlay";
+import { usePrepare } from "../party/usePrepare";
 import { IconButton } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../ui/Toast";
@@ -57,6 +58,7 @@ function SongRow({ song, source }: { song: SoundcloudTrack; source: Source }) {
   const navigate = useNavigate();
   const show = useToast((state) => state.show);
   const importSong = useImportLink();
+  const inParty = useInParty();
   const { title, url } = song;
   const pageLabel = t("openPage", { service: SERVICES[source], title });
 
@@ -78,7 +80,7 @@ function SongRow({ song, source }: { song: SoundcloudTrack; source: Source }) {
           <span className="absolute right-1 bottom-1 flex size-5 items-center justify-center rounded-full bg-surface text-text group-hover/link:bg-accent group-hover/link:text-on-accent">
             <ExternalLink size={12} aria-hidden="true" />
           </span>
-          <InstantSpinner url={url} />
+          <InstantSpinner song={song} />
         </a>
         <div className="min-w-0 flex-1">
           <InstantTitle song={song} />
@@ -87,9 +89,13 @@ function SongRow({ song, source }: { song: SoundcloudTrack; source: Source }) {
           </div>
         </div>
         <span className="relative flex shrink-0 items-center">
-          <IconButton label={t("edit", { title })} onClick={() => navigate(searchPath(url))}>
-            <Scissors size={18} aria-hidden="true" />
-          </IconButton>
+          {inParty ? (
+            <PlayNowButton song={song} />
+          ) : (
+            <IconButton label={t("edit", { title })} onClick={() => navigate(searchPath(url))}>
+              <Scissors size={18} aria-hidden="true" />
+            </IconButton>
+          )}
           <span className="flex size-11 items-center justify-center">
             {song.existing_track_id !== null ? (
               <Check size={20} className="text-accent" role="img" aria-label={t("inLibrary")} />
@@ -125,6 +131,8 @@ export function SongResults({ source, query }: { source: Source; query: string }
     staleTime: STALE_MS,
     placeholderData: keepPreviousData,
   });
+
+  usePrepare(search.isPlaceholderData ? undefined : search.data?.[0]);
 
   if (search.isPending) return <Spinner />;
   if (search.isError) return <p className="text-sm text-danger">{errorMessage(search.error, locale)}</p>;

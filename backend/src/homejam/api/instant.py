@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from collections.abc import Sequence
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Request
@@ -34,7 +35,7 @@ _POLL_S = 0.1
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
 
-class InstantIn(BaseModel):
+class SongIn(BaseModel):
     """What the search said about the song, so that nobody has to be asked again before it is loaded."""
 
     url: str = Field(max_length=2000)
@@ -44,12 +45,38 @@ class InstantIn(BaseModel):
     album: Name | None = None
     channel: str = Field(default="", max_length=300)
     duration_s: int | None = Field(default=None, ge=0, le=7 * 24 * 3600)
+
+
+class InstantIn(SongIn):
     # This tap was asked about before, and the song was still loading.
     again: bool = False
 
 
-def _song(body: InstantIn, downloader: Downloader, cache: PreviewCache) -> tuple[RadioEntry, str | None]:
-    """The song, and its link when it is from SoundCloud."""
+def entry_of(
+    youtube_id: str,
+    title: str,
+    artists: Sequence[str],
+    album: str | None,
+    channel: str,
+    duration_s: int | None,
+) -> RadioEntry:
+    """What a search said about a song. Without artists it is a video, whose title is taken apart."""
+    is_video = not artists
+    if is_video:
+        guess = extract_metadata({"title": title, "channel": channel})
+        title, artists = guess.title, [guess.artist]
+    return RadioEntry(
+        youtube_id=youtube_id,
+        title=title,
+        artists=list(artists),
+        album=album,
+        duration_s=duration_s,
+        is_video=is_video,
+    )
+
+
+def song_of(body: SongIn, downloader: Downloader, cache: PreviewCache) -> tuple[RadioEntry, str | None]:
+    """The song, and its link when it is from SoundCloud, which is asked about it."""
     try:
         ref = parse_ref(downloader, body.url, "video")
         if isinstance(ref, SoundcloudRef):
@@ -61,19 +88,7 @@ def _song(body: InstantIn, downloader: Downloader, cache: PreviewCache) -> tuple
         raise AppError(400, exc.code, str(exc)) from exc
     except DownloadError as exc:
         raise AppError(422, exc.code, exc.detail) from exc
-    if body.artists:
-        title, artists = body.title, list(body.artists)
-    else:
-        guess = extract_metadata({"title": body.title, "channel": body.channel})
-        title, artists = guess.title, [guess.artist]
-    entry = RadioEntry(
-        youtube_id=youtube_id,
-        title=title,
-        artists=artists,
-        album=body.album,
-        duration_s=body.duration_s,
-        is_video=not body.artists,
-    )
+    entry = entry_of(youtube_id, body.title, body.artists, body.album, body.channel, body.duration_s)
     return entry, soundcloud_url
 
 
@@ -93,7 +108,7 @@ async def play_now(
     user_id = user.id
     # No connection is kept while the song loads.
     db.close()
-    song, soundcloud_url = await run_in_threadpool(_song, body, downloader, cache)
+    song, soundcloud_url = await run_in_threadpool(song_of, body, downloader, cache)
 
     def look() -> TrackOut:
         with sessions() as own:

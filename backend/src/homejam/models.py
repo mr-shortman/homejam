@@ -218,8 +218,8 @@ class Track(Base):
     added_at: Mapped[datetime] = mapped_column(DateTime)
     # The only user who sees the track (visibility.py); null = everybody.
     private_to: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    # Loaded by the radio of `private_to` and not part of the library: deleted some time after this, unless
-    # the user keeps it (`temporary.py`).
+    # Loaded by the radio of `private_to`, or by a party when that is null, and not part of the library:
+    # deleted some time after this, unless somebody keeps it (`visibility.keep_track`).
     temporary_until: Mapped[datetime | None] = mapped_column(DateTime)
 
     # Nobody asked the source yet whether the song has more artists (`guests.py`).

@@ -502,7 +502,7 @@ class RadioHub:
         for entry in entries:
             track = usable.get(entry.youtube_id)
             if track is None:
-                track = self._new_track(db, user.id, entry, private_to=user.id if private else None)
+                track = new_track(db, user.id, entry, self.now(), private_to=user.id if private else None)
                 wanted.append((entry, track))
             elif track.status == "failed":
                 track.status, track.error_code, track.error = "pending", None, None
@@ -522,7 +522,7 @@ class RadioHub:
             private=private,
             created_at=self.now(),
         )
-        _add_items(db, job, wanted)
+        add_items(db, job, wanted)
         catalog.reindex_tracks(db, [track.id for _, track in wanted])
         publish_after_commit(db, job_event(job), *(track_event(track) for _, track in wanted))
 
@@ -1175,7 +1175,7 @@ class RadioHub:
         if not self._make_room(db, user_id, radio):
             return None
         until = self.now() + KEEP_FOR
-        track = self._new_track(db, user_id, entry, private_to=user_id, temporary_until=until)
+        track = new_track(db, user_id, entry, self.now(), private_to=user_id, temporary_until=until)
         track.soundcloud_url = soundcloud_url
         job = ImportJob(
             user_id=user_id,
@@ -1187,39 +1187,8 @@ class RadioHub:
             private=True,
             created_at=self.now(),
         )
-        _add_items(db, job, [(entry, track)])
+        add_items(db, job, [(entry, track)])
         catalog.reindex_tracks(db, [track.id])
-        return track
-
-    def _new_track(
-        self,
-        db: Session,
-        user_id: int,
-        entry: RadioEntry,
-        *,
-        private_to: int | None,
-        temporary_until: datetime | None = None,
-    ) -> Track:
-        name = entry.artists[0]
-        artist = catalog.get_or_create_artist(db, name)
-        track = Track(
-            youtube_id=entry.youtube_id,
-            title=title_with_guests(entry.title, name),
-            artist=artist,
-            album=catalog.get_or_create_album(db, artist, entry.album) if entry.album else None,
-            duration_s=entry.duration_s,
-            status="pending",
-            # The title of a music video is cleaned up after the download.
-            needs_metadata=entry.is_video,
-            source_title=entry.title,
-            source_channel=f"{name} - Topic",
-            added_by=user_id,
-            added_at=self.now(),
-            private_to=private_to,
-            temporary_until=temporary_until,
-        )
-        db.add(track)
-        catalog.set_guests(db, track, entry.artists)
         return track
 
     def _take_loaded(self, db: Session, radio: RunningRadio) -> bool:
@@ -1378,7 +1347,40 @@ class RadioHub:
         publish_after_commit(db, changed("radio", radio.user_id))
 
 
-def _add_items(db: Session, job: ImportJob, songs: Sequence[tuple[RadioEntry, Track]]) -> None:
+def new_track(
+    db: Session,
+    user_id: int,
+    entry: RadioEntry,
+    now: datetime,
+    *,
+    private_to: int | None,
+    temporary_until: datetime | None = None,
+) -> Track:
+    """The track of a song that still has to be loaded."""
+    name = entry.artists[0]
+    artist = catalog.get_or_create_artist(db, name)
+    track = Track(
+        youtube_id=entry.youtube_id,
+        title=title_with_guests(entry.title, name),
+        artist=artist,
+        album=catalog.get_or_create_album(db, artist, entry.album) if entry.album else None,
+        duration_s=entry.duration_s,
+        status="pending",
+        # The title of a music video is cleaned up after the download.
+        needs_metadata=entry.is_video,
+        source_title=entry.title,
+        source_channel=f"{name} - Topic",
+        added_by=user_id,
+        added_at=now,
+        private_to=private_to,
+        temporary_until=temporary_until,
+    )
+    db.add(track)
+    catalog.set_guests(db, track, entry.artists)
+    return track
+
+
+def add_items(db: Session, job: ImportJob, songs: Sequence[tuple[RadioEntry, Track]]) -> None:
     """Saves a new job that loads the songs."""
     db.add(job)
     db.flush()

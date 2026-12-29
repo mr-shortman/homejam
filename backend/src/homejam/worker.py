@@ -173,6 +173,9 @@ class Worker:
         self._wakeup = asyncio.Event()
         self.retry_delays = retry_delays
         self.brake = Brake(block_delays)
+        # Hears of every track the worker is done with, also of borrowed ones, which have no event. Another
+        # thread may look at it at the same time.
+        self.on_loaded: Callable[[int], None] = lambda _track_id: None
         self.error_pause = 5.0
         # Claimed items that a thread works on.
         self._running: set[int] = set()
@@ -391,7 +394,8 @@ class Worker:
             job = db.get(ImportJob, item.job_id) if item is not None else None
             if item is None or job is None:
                 return
-            track = db.get(Track, item.track_id) if item.track_id is not None else None
+            track_id = item.track_id
+            track = db.get(Track, track_id) if track_id is not None else None
             try:
                 with self._helpers(track) as start:
                     self._load(db, item, job, track, work_dir, start)
@@ -408,6 +412,8 @@ class Worker:
                 self._fail(db, item, track, job, "unknown_error", "Unexpected worker error")
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
+        if track_id is not None:
+            self.on_loaded(track_id)
 
     @contextlib.contextmanager
     def _helpers(self, track: Track | None) -> Iterator[Starter]:

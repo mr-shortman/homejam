@@ -4,6 +4,8 @@ import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import type { YtMusicSearchResult } from "../lib/types";
+import { youtubeMusicUrl } from "../lib/youtube";
+import { usePrepare } from "../party/usePrepare";
 import { CoverLink } from "../ui/CoverCard";
 import { Spinner } from "../ui/Spinner";
 import { ArtistChips } from "./ArtistChips";
@@ -28,6 +30,9 @@ export function YtMusicResults({ query, filter = "all" }: { query: string; filte
     staleTime: YTMUSIC_STALE_MS,
     placeholderData: keepPreviousData,
   });
+
+  const best = search.isPlaceholderData || filter === "albums" || filter === "artists" ? undefined : search.data?.songs[0];
+  usePrepare(best && best.youtube_id !== null ? { ...best, url: youtubeMusicUrl(best.youtube_id) } : undefined);
 
   if (search.isPending) return <Spinner />;
   if (search.isError) return <p className="text-sm text-danger">{errorMessage(search.error, locale)}</p>;

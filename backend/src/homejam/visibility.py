@@ -3,7 +3,8 @@ everybody else, admins included, it is as if it did not exist.
 
 Every query that shows, counts, plays or compares tracks for a user has to use `visible_to`, and `in_library`
 when it is about what the user has: songs a radio loaded for them can be played, but are in no list until
-they are kept (`temporary.py`)."""
+they are kept (`keep_track`). A shared track with `temporary_until` is a song that a party loaded
+(`party_songs.py`): everybody can play it, and it is in nobody's library."""
 
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from typing import cast
@@ -81,12 +82,17 @@ def wants_private(user: User, private: bool | None) -> bool:
 def keep_track(db: Session, track: Track, private: bool) -> bool:
     """A song of the radio becomes a normal track of the library, shared or private like an import; False
     when it already is one. It may still be loading. It stays private while the library has the same source:
-    joining the two would stop the music. The caller commits."""
+    joining the two would stop the music. A song of a party is shared either way, because everybody there has
+    it. The caller commits."""
     user_id = track.private_to
-    if track.temporary_until is None or user_id is None:
+    if track.temporary_until is None:
         return False
     track.temporary_until = None
     track.added_at = utcnow()
+    if user_id is None:
+        db.flush()
+        publish_after_commit(db, track_event(track))
+        return True
     remember_radio_song(db, user_id, track.youtube_id, "kept")
     if not private and track.status != "failed":
         shared = select(Track.id).where(Track.youtube_id == track.youtube_id, Track.private_to.is_(None))
@@ -155,11 +161,12 @@ def usable_tracks(
 ) -> dict[str, Track]:
     """The tracks an import uses instead of new ones. The user's own private track always counts. A shared
     one counts for a private import only when it is ready: loading it would show everybody what was imported.
+    A song of a party does not, because keeping it would do the same.
     With `cuts` a ready cut of a video counts where its whole audio is missing. An import keeps what the
     radio had loaded; only the radio itself asks without `keep`."""
     shared: ColumnElement[bool] = Track.private_to.is_(None)
     if private:
-        shared = shared & (Track.status == "ready")
+        shared = shared & (Track.status == "ready") & Track.temporary_until.is_(None)
     statement = (
         select(Track)
         .where(or_(shared, Track.private_to == user_id))
