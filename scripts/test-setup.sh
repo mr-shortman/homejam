@@ -285,6 +285,30 @@ has LOAD_MUSIC=false
 setup node --yes </dev/null || fail "third run"
 has LOAD_MUSIC=false
 if NODE_FOLDER=relative setup node --yes </dev/null; then fail "takes a relative path"; fi
+has KEEP_MUSIC=false
+lacks compose.node-caddy.yaml
+KEEP_MUSIC=all MUSIC_MAX_GB=300 NODE_PROXY=caddy NODE_PUBLIC_URL=songs.example.com setup node --yes </dev/null || fail "with songs"
+has COMPOSE_FILE=compose.node.yaml:compose.node-caddy.yaml
+has NODE_PUBLIC_URL=https://songs.example.com
+has MUSIC_MAX_GB=300
+if [[ -n $real ]] && "$real" compose version >/dev/null 2>&1; then
+  "$real" compose config >"$work/output"
+  shows "NODE_PUBLIC_URL: https://songs.example.com"
+  shows "KEEP_MUSIC: all"
+fi
+mkdir -p "$work/old-server/audio"
+NODE_PROXY=own EXISTING_MUSIC="$work/old-server" setup node --yes </dev/null || fail "with a proxy of its own"
+has COMPOSE_FILE=compose.node.yaml:compose.node-library.yaml:compose.node-port.yaml
+has KEEP_MUSIC=all
+shows "http://127.0.0.1:8090"
+if [[ -n $real ]] && "$real" compose version >/dev/null 2>&1; then
+  "$real" compose config >"$work/output"
+  shows "source: $work/old-server"
+fi
+if EXISTING_MUSIC="$work/disk" setup node --yes </dev/null; then fail "takes a folder without music"; fi
+if NODE_PUBLIC_URL=http://songs.example.com setup node --yes </dev/null; then fail "takes an address without HTTPS"; fi
+KEEP_MUSIC=false EXISTING_MUSIC="" setup node --yes </dev/null || fail "without songs again"
+has COMPOSE_FILE=compose.node.yaml
 sed -i '/^NODE_TOKEN=/d' .env
 ADMIN_USER=anna ADMIN_PASSWORD=secret setup node --yes </dev/null || fail "without a place"
 shows "Without a place the node counts as standing next to the server"

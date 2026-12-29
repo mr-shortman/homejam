@@ -56,6 +56,7 @@ class FakeHub:
         self.requests: list[tuple[int, str, dict[str, Any]]] = []
         self.closed = 0
         self.status = 200
+        self.near: set[int] = set()
         self.loop = asyncio.new_event_loop()
 
     def report_of(self, node_id: int) -> Report:

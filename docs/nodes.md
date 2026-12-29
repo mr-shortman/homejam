@@ -1,7 +1,17 @@
-# Nodes: backups in other places, and more lines to load music
+# Nodes: backups in other places, and more lines for the music
 
 A node is a small program on another computer: at your parents', with friends, or in the cellar. Every night it gets an encrypted
-copy of everything, and it [loads music](#loading-music) for the server. The admin area shows whether it is well.
+copy of everything, it [loads music](#loading-music) for the server, and it can [keep songs](#songs-that-can-be-played) and send them directly
+to the listeners. The admin area shows whether it is well.
+
+So friends can share what they have. The server stays the only one who knows accounts, playlists and who may hear what.
+
+| Who has | gives |
+|---|---|
+| a disk with space | encrypted backups, and copies of songs |
+| a fast internet line that can be reached from outside | songs for the listeners |
+| any internet line | songs from YouTube: every line has a limit of its own |
+| a good graphics card | the [search by sound](sound-search.md), with the analyzer instead of a node |
 
 - **It cannot read the copy.** The server encrypts with [restic](https://restic.net) before anything leaves it.
 - **It needs no open port and no VPN.** The node calls the server, never the other way round.
@@ -37,6 +47,11 @@ The first backup sends the whole library: 30 GB need about two hours at 40 Mbit/
 | `BACKUP_MAX_GB` | what is free | never more than this |
 | `KEEP_DELETED_DAYS` | 30 | how many days deleted files stay |
 | `LOAD_MUSIC` | `true` from `setup.sh` and the admin area, otherwise off | whether the server may load music over the line of this computer |
+| `KEEP_MUSIC` | `false` | `all`, or `own` for only the files that users brought themselves: whether [songs](#songs-that-can-be-played) are kept |
+| `MUSIC_MAX_GB` | what is free | never more songs than this |
+| `NODE_PUBLIC_URL` | | where listeners reach the node, with HTTPS |
+| `NODE_PORT` | `8090` | with `compose.node-port.yaml`: the port on this computer for a proxy of your own |
+| `EXISTING_MUSIC` | | with `compose.node-library.yaml`: the data folder of another Homejam server. In a compose file of your own it is `LIBRARY_FOLDER` |
 
 ## Loading music
 
@@ -61,6 +76,56 @@ for the backups. You can put a `cookies.txt` there that a browser on the same li
 
 **Keep nodes up to date** with `./setup.sh update`, like the server: YouTube breaks an old yt-dlp sooner or later. The admin area says when a node
 can no longer load what the server can.
+
+## Songs that can be played
+
+The encrypted backup is one thing, songs another. With `KEEP_MUSIC=all` the node also gets the songs themselves, as ordinary files in the folder `music`
+next to the backups: `Artist/Album/01 - Title [id].flac`. Whoever runs the node can listen to them, and because the id is in the name, any other
+Homejam server can use the same folder.
+
+- **What the server loses comes back.** When a file is missing there, it asks its nodes, and only then YouTube.
+- **What comes first:** files of users that are in no other place, then what is played most, then everything else that fits. Copies count by place: two
+  nodes in one home are one.
+- **Nothing is lost by a mistake of the server.** Songs that are deleted there wait on the node for `KEEP_DELETED_DAYS`.
+- **Private songs never get there.** They are only in the encrypted backup, and always come from the server. A song that becomes private is deleted
+  on the nodes at once.
+- **Space:** untick "Songs also in the encrypted backup" at a node, and its backups leave out what some node keeps anyway. After a restore the
+  server gets those songs from the nodes.
+
+**A small disk in the server:** "Music that stays on the server" in the admin area. Songs that nobody has played for long then only lie on nodes: files of users when
+they are in two other places, everything else in one. Playing one takes a moment longer, because it comes back first.
+
+**Another Homejam server as a node,** for example the one you had before: run a node next to it and give it the data folder of that server
+(`EXISTING_MUSIC`). It is only read. The main server then finds songs there that it does not have, also when somebody imports them: that is faster
+than YouTube and does not count there. The node only says something about songs the server asks for by their id, so private ones stay unknown.
+
+### Directly to the listeners
+
+The upload of a home is small. At 13 Mbit/s eleven people can listen lossless, and a download for offline slows down everybody. A node on a faster
+line can take that over: the server checks who may hear a song and gives the player an address that works for some hours, and the song itself comes
+from the node.
+
+It needs an address with HTTPS that everybody can reach:
+
+1. A **public IPv4 address**. Compare the address in the router with a page that shows yours: when they differ, for example with some fibre providers, it
+   does not work. IPv6 alone is not enough, because not every phone has it.
+2. A **domain** that leads there, such as `songs.example.com`, also from a DynDNS service.
+3. The ports **80 and 443** passed on to the computer of the node. `setup.sh node` then starts Caddy, which gets the certificate. With a proxy of your
+   own it opens port 8090 on this computer instead.
+
+The server tests the address every ten minutes from its side, and the card of the node says what is wrong. When a node is gone or full, the song comes from the
+server, also in the middle of it. A node at the same place as the server shares its line, so it does not deliver.
+
+**What everybody should know:** the node sees the addresses of the listeners and which songs go out, but not who they are. The web app, Android and iOS use
+nodes; downloads of the iOS app, parties in the browser and speakers get their songs from the server.
+
+**Tell the server how fast its line is,** in the same place of the admin area. Then listeners come first: downloads for offline, backups, copies for nodes and
+the analyzer take what is left, and when it gets tight new songs come as AAC instead of lossless.
+
+### Taking a node away
+
+"Remove" refuses while songs are only on this node and offers to empty it first: then they come back to the server. A node that is away for more than
+seven days no longer counts, and its songs are copied to others.
 
 ## In the admin area
 
@@ -129,4 +194,5 @@ somebody has put it there on purpose; restic then prints the command that remove
 | The node sent something no honest node has | It handed out a file that would have taken all memory of the server. Do not use it any more |
 | It could not load the last songs | Its yt-dlp is too old. `./setup.sh update` on the node |
 | YouTube blocks its line | Nothing to do. It goes on by itself after 15 minutes to an hour |
+| Listeners cannot reach it | Test the address in the browser of a phone without Wi-Fi: a page that is not found means that it works. Otherwise look at the ports of the router and the DNS entry |
 | Damaged data | The disk of the node is probably failing. Look at it with `smartctl`, and take a new folder on another disk |

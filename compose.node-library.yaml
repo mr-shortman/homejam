@@ -1,0 +1,13 @@
+# Offers the songs of another Homejam server on this computer through the node (docs/nodes.md). Append to COMPOSE_FILE behind
+# compose.node.yaml. EXISTING_MUSIC is the data folder of that server; it is only read.
+services:
+  node:
+    environment:
+      LIBRARY_FOLDER: /library
+    volumes:
+      - type: bind
+        source: ${EXISTING_MUSIC:?Set the data folder of the other server}
+        target: /library
+        read_only: true
+        bind:
+          create_host_path: false
