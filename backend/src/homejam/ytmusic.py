@@ -111,6 +111,13 @@ class YtmArtist:
 
 
 @dataclass(frozen=True)
+class YtmSimilarArtists:
+    # Of the artist they are similar to.
+    name: str
+    artists: tuple[YtmArtistRef, ...]
+
+
+@dataclass(frozen=True)
 class YtmSearchResult:
     songs: tuple[YtmTrack, ...]
     albums: tuple[YtmRelease, ...]
@@ -145,6 +152,8 @@ class YtMusicClient(Protocol):
     def release_tracks(self, release: YtmRelease) -> tuple[YtmTrack, ...]: ...
 
     def artist(self, channel_id: str) -> YtmArtist: ...
+
+    def similar_artists(self, channel_id: str) -> YtmSimilarArtists: ...
 
     def published_at(self, video_id: str) -> datetime | None: ...
 
@@ -359,6 +368,15 @@ def _parse_artist_row(row: dict[str, Any]) -> YtmArtistRef | None:
     return YtmArtistRef(channel_id=channel_id, name=name, thumbnail_url=_thumbnail(row.get("thumbnail")))
 
 
+def _parse_artist_card(item: dict[str, Any]) -> YtmArtistRef | None:
+    """A card on the page of an artist; most of them are albums, videos and playlists."""
+    channel_id = _browse_id(item)
+    name = _joined(item.get("title"))
+    if not name or not CHANNEL_ID_RE.fullmatch(channel_id):
+        return None
+    return YtmArtistRef(channel_id, name, _thumbnail(item.get("thumbnailRenderer")))
+
+
 def _name_key(name: str) -> str:
     return re.sub(r"[\W_]+", "", name.casefold())
 
@@ -523,6 +541,23 @@ class WebYtMusicClient:
 
     def artist(self, channel_id: str) -> YtmArtist:
         return self._cached(("artist", channel_id), lambda: self._fetch_artist(channel_id))
+
+    def similar_artists(self, channel_id: str) -> YtmSimilarArtists:
+        """What the page of the artist has under "Fans might also like"."""
+        return self._cached(("similar", channel_id), lambda: self._fetch_similar_artists(channel_id))
+
+    def _fetch_similar_artists(self, channel_id: str) -> YtmSimilarArtists:
+        payload = self._post("browse", {"browseId": channel_id})
+        header = payload.get("header")
+        name = next((name for title in _find(header, "title") if (name := _joined(title))), "")
+        if not name:
+            raise YtMusicError("ytmusic_not_found", f"YouTube Music has no artist {channel_id}")
+        cards = (
+            item
+            for item in _find(payload.get("contents"), "musicTwoRowItemRenderer")
+            if isinstance(item, dict)
+        )
+        return YtmSimilarArtists(name, _parsed(cards, _parse_artist_card))
 
     def published_at(self, video_id: str) -> datetime | None:
         """When a song came out, in UTC. Releases themselves only name the year."""

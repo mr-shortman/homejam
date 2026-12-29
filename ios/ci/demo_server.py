@@ -41,6 +41,7 @@ from homejam.ytmusic import (
     YtmRadioSong,
     YtmRelease,
     YtmSearchResult,
+    YtmSimilarArtists,
     YtmTrack,
     YtMusicError,
 )
@@ -336,6 +337,11 @@ class DemoMusic:
     def search_artists(self, query: str) -> tuple[YtmArtistRef, ...]:
         return self.search(query).artists
 
+    def similar_artists(self, channel_id: str) -> YtmSimilarArtists:
+        names = ("Ines Varga", "Paper Atlas", "Velvet Comet")
+        refs = (YtmArtistRef(f"UCdemo{number:018d}", name, None) for number, name in enumerate(names, start=1))
+        return YtmSimilarArtists("Mira Falk", tuple(refs))
+
     def published_at(self, video_id: str) -> datetime | None:
         return None
 
@@ -395,6 +401,7 @@ def main() -> None:
             session_secret="demo",
             run_background_tasks=False,
             download_pause_s=0,
+            spotify_search_query_hash="",
             _env_file=None,
         )
     )

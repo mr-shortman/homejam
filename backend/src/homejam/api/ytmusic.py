@@ -15,6 +15,7 @@ from homejam.importer import JobDetailOut, job_detail_out
 from homejam.models import User
 from homejam.schemas import ApiModel
 from homejam.security import current_user
+from homejam.spotify_suggestions import SpotifySuggestions
 from homejam.visibility import existing_track_ids, wants_private
 from homejam.ytmusic import (
     ALBUM_ID_RE,
@@ -241,6 +242,24 @@ def get_ytmusic_artist(
         truncated=artist.truncated,
         max_import_releases=MAX_IMPORT_RELEASES,
     )
+
+
+@router.get("/artists/{channel_id}/similar", response_model=list[YtmArtistRefOut])
+def get_similar_artists(
+    channel_id: ChannelId,
+    request: Request,
+    client: YtMusicClient = Depends(get_ytmusic),
+    user: User = Depends(current_user),
+) -> list[YtmArtistRefOut]:
+    """Of YouTube Music and Spotify; an own request, because the page of the artist must not wait for it."""
+    suggestions: SpotifySuggestions = request.app.state.spotify_suggestions
+    try:
+        similar = client.similar_artists(channel_id)
+    except YtMusicError as exc:
+        raise ytmusic_app_error(exc) from exc
+    return [
+        _artist_ref_out(artist) for artist in suggestions.artists(similar) if artist.channel_id != channel_id
+    ]
 
 
 @router.post("/artists/{channel_id}/import", response_model=JobDetailOut, status_code=201)

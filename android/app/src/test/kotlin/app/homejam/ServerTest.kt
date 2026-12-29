@@ -33,6 +33,7 @@ import app.homejam.net.Transport
 import app.homejam.net.UserRef
 import app.homejam.net.YtMusicAlbum
 import app.homejam.net.YtMusicArtist
+import app.homejam.net.YtMusicArtistRef
 import app.homejam.net.YtMusicSearchResult
 import app.homejam.net.get
 import app.homejam.net.request
@@ -190,6 +191,7 @@ class ServerTest {
         val music = api.get<YtMusicSearchResult>("/api/ytmusic/search?q=tide")
         api.get<YtMusicAlbum>("/api/ytmusic/albums/${music.albums[0].browseId}")
         assertEquals(3, api.get<YtMusicArtist>("/api/ytmusic/artists/${music.artists[0].channelId}").releases.size)
+        assertEquals("Ines Varga", api.get<List<YtMusicArtistRef>>("/api/ytmusic/artists/${music.artists[0].channelId}/similar")[0].name)
         api.get<List<Device>>("/api/devices")
         api.get<List<Track>>("/api/likes")
         val job = api.request<JobDetail>("POST", "/api/import", buildJsonObject {

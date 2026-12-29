@@ -691,5 +691,9 @@ struct ServerTests {
         #expect(["ready", "not_analyzed", "not_ready", "off"].contains(found.status))
         let song = try #require(try await tracks(one).first)
         let _: SimilarTracks = try await one.api.get("/api/tracks/\(song.id)/similar")
+        let music: YtMusicSearchResult = try await one.api.get("/api/ytmusic/search?q=mira")
+        let artist = try #require(music.artists.first)
+        let similar: [YtMusicArtistRef] = try await one.api.get("/api/ytmusic/artists/\(artist.channelId)/similar")
+        #expect(similar.first?.name == "Ines Varga")
     }
 }

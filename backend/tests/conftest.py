@@ -19,6 +19,8 @@ def settings(tmp_path: Path) -> Settings:
         public_url="http://testserver",
         session_secret="test-secret",
         run_background_tasks=False,
+        # No suggestions from Spotify, which would be real requests.
+        spotify_search_query_hash="",
     )
 
 

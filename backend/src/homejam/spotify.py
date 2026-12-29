@@ -8,6 +8,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
@@ -82,6 +83,14 @@ _EMBED_URL = "https://open.spotify.com/embed/playlist/{playlist_id}"
 _ARTIST_EMBED_URL = "https://open.spotify.com/embed/artist/{artist_id}"
 _ALBUM_EMBED_URL = "https://open.spotify.com/embed/album/{album_id}"
 _QUERY_URL = "https://api-partner.spotify.com/pathfinder/v2/query"
+# The playlist that Spotify makes for the radio of a song.
+_RADIO_URL = (
+    "https://spclient.wg.spotify.com/inspiredby-mix/v2/seed_to_playlist/spotify:track:{track_id}"
+    "?response-format=json"
+)
+# Every embed page has a token; this one is of a playlist of Spotify that has existed for years.
+_TOKEN_URL = _EMBED_URL.format(playlist_id="37i9dQZF1DXcBWIGoYBM5M")
+_SEARCH_LIMIT = 10
 _NEXT_DATA_RE = re.compile(r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 _TOKEN_MARGIN_MS = 60_000
 _MAX_RESPONSE_BYTES = 16 * 1024**2
@@ -114,6 +123,16 @@ class SpotifyClient(Protocol):
     def fetch_playlist(self, playlist_id: str) -> SpotifyPlaylist: ...
 
     def fetch_artist(self, artist_id: str) -> SpotifyPlaylist: ...
+
+
+class SpotifyCatalog(Protocol):
+    """What the suggestions need (`spotify_suggestions.py`)."""
+
+    def search_tracks(self, query: str) -> tuple[SpotifyTrack, ...]: ...
+
+    def song_radio(self, track_id: str) -> tuple[SpotifyTrack, ...]: ...
+
+    def similar_artists(self, name: str) -> tuple[str, ...]: ...
 
 
 class WebPlayerSpotifyClient:
@@ -223,6 +242,18 @@ class WebPlayerSpotifyClient:
                 },
             }
         ).encode("utf-8")
+        status, response_body = self._send("POST", _QUERY_URL, embed_url, body)
+        if status == 412:
+            raise SpotifyError(
+                "spotify_unavailable",
+                f"Spotify rejected the query hash; update {hash_env}",
+            )
+        if status != 200:
+            raise SpotifyError("spotify_unavailable", f"Spotify returned HTTP {status}")
+        return parse(response_body)
+
+    def _send(self, method: str, url: str, embed_url: str, body: bytes | None = None) -> tuple[int, bytes]:
+        """One request with the token of the embed page, which is renewed once when Spotify rejects it."""
         token = self._get_token(embed_url)
         for attempt in range(2):
             headers = {
@@ -231,23 +262,99 @@ class WebPlayerSpotifyClient:
                 "User-Agent": _USER_AGENT,
             }
             try:
-                status, response_body = self._fetch("POST", _QUERY_URL, headers, body)
+                status, response_body = self._fetch(method, url, headers, body)
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 raise SpotifyError("spotify_unavailable", f"Spotify request failed: {exc}") from exc
-            if status == 401:
-                if attempt == 1:
-                    raise SpotifyError("spotify_unavailable", "Spotify rejected the access token")
+            if status != 401:
+                return status, response_body
+            if attempt == 0:
                 token = self._get_token(embed_url, renew=True)
-                continue
-            if status == 412:
-                raise SpotifyError(
-                    "spotify_unavailable",
-                    f"Spotify rejected the query hash; update {hash_env}",
-                )
-            if status != 200:
-                raise SpotifyError("spotify_unavailable", f"Spotify returned HTTP {status}")
-            return parse(response_body)
-        raise SpotifyError("spotify_unavailable", "Spotify request failed")
+        raise SpotifyError("spotify_unavailable", "Spotify rejected the access token")
+
+    # --- suggestions --------------------------------------------------------------------------------------
+
+    def search_tracks(self, query: str) -> tuple[SpotifyTrack, ...]:
+        found = (_parse_web_track(_normalize_artist_track(item)) for item in self._search(query))
+        return tuple(track for track in found if track is not None)
+
+    def song_radio(self, track_id: str) -> tuple[SpotifyTrack, ...]:
+        """The songs Spotify plays after this one, which is the first of them; none when it has no radio."""
+        status, body = self._send("GET", _RADIO_URL.format(track_id=track_id), _TOKEN_URL)
+        if status == 404:
+            return ()
+        if status != 200:
+            raise SpotifyError("spotify_unavailable", f"Spotify returned HTTP {status} for a radio")
+        items = _dig(_json(body), "mediaItems")
+        if not isinstance(items, list):
+            raise SpotifyError("spotify_unavailable", "Spotify returned no radio")
+        uri = _dig(items[0], "uri") if items else None
+        playlist_id = uri.removeprefix("spotify:playlist:") if isinstance(uri, str) else ""
+        if not PLAYLIST_ID_RE.fullmatch(playlist_id):
+            return ()
+        try:
+            return self.fetch_playlist(playlist_id).tracks
+        except SpotifyError as exc:
+            if exc.code in ("spotify_playlist_not_found", "empty_playlist"):
+                return ()
+            raise
+
+    def similar_artists(self, name: str) -> tuple[str, ...]:
+        """The names under "Fans also like". Of several artists with the name it is the one whose songs the
+        search finds."""
+        wanted = name.strip().casefold()
+        ids: Counter[str] = Counter()
+        for item in self._search(name):
+            for artist in _dig(item, "data", "artists", "items") or []:
+                found, uri = _dig(artist, "profile", "name"), _dig(artist, "uri")
+                if isinstance(found, str) and isinstance(uri, str) and found.strip().casefold() == wanted:
+                    ids[uri.removeprefix("spotify:artist:")] += 1
+        artist_id = next((id for id, _ in ids.most_common() if _ARTIST_ID_RE.fullmatch(id)), None)
+        if artist_id is None:
+            return ()
+
+        def parse(body: bytes) -> tuple[str, ...]:
+            artist = _dig(_json(body), "data", "artistUnion")
+            if not isinstance(artist, dict):
+                raise SpotifyError("spotify_unavailable", "Spotify response has no artist")
+            items = _dig(artist, "relatedContent", "relatedArtists", "items")
+            names = [_dig(item, "profile", "name") for item in items] if isinstance(items, list) else []
+            return tuple(name for name in names if isinstance(name, str) and name.strip())
+
+        return self._fetch_query(
+            embed_url=_TOKEN_URL,
+            operation_name="queryArtistOverview",
+            variables={"uri": f"spotify:artist:{artist_id}", "locale": "", "includePrerelease": False},
+            query_hash=self._settings.spotify_artist_query_hash,
+            hash_env="SPOTIFY_ARTIST_QUERY_HASH",
+            parse=parse,
+        )
+
+    def _search(self, query: str) -> list[Any]:
+        """The songs found, each as `{"data": …}`."""
+
+        def parse(body: bytes) -> list[Any]:
+            items = _dig(_json(body), "data", "searchV2", "tracksV2", "items")
+            if not isinstance(items, list):
+                raise SpotifyError("spotify_unavailable", "Spotify returned no search results")
+            return [_dig(item, "item") for item in items]
+
+        return self._fetch_query(
+            embed_url=_TOKEN_URL,
+            operation_name="searchTracks",
+            variables={
+                "searchTerm": query,
+                "offset": 0,
+                "limit": _SEARCH_LIMIT,
+                "numberOfTopResults": _SEARCH_LIMIT,
+                "includeAudiobooks": False,
+                "includePreReleases": False,
+                "includeArtistHasConcertsField": False,
+                "includeAuthors": False,
+            },
+            query_hash=self._settings.spotify_search_query_hash,
+            hash_env="SPOTIFY_SEARCH_QUERY_HASH",
+            parse=parse,
+        )
 
     def _get_token(self, embed_url: str, *, renew: bool = False) -> str:
         with self._lock:
@@ -394,6 +501,20 @@ class WebPlayerSpotifyClient:
         if status != 200:
             return []
         return _parse_album_tracks(body, album_name)
+
+
+def _json(body: bytes) -> Any:
+    try:
+        return json.loads(body)
+    except ValueError as exc:
+        raise SpotifyError("spotify_unavailable", "Spotify returned invalid JSON") from exc
+
+
+def _dig(node: Any, *keys: str) -> Any:
+    """What lies under the keys; None when something on the way is missing."""
+    for key in keys:
+        node = node.get(key) if isinstance(node, dict) else None
+    return node
 
 
 _ARTIST_CONTAINER_KEYS = (
