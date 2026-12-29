@@ -71,6 +71,7 @@ fun HomePage() = Loaded<HomeData>("/api/home", "library", "playlists", "history"
                     Notice(Icons.WifiOff, text(R.string.offline_empty), text(R.string.offline_empty_note))
                 }
             }
+            if (account.connectivity.online) home.exploreCovers?.let { item("explore") { ExploreCard(it) } }
             return@TabPage
         }
         if (home.recentArtists.isNotEmpty()) item("artists") { RecentArtists(home.recentArtists) }
@@ -78,6 +79,7 @@ fun HomePage() = Loaded<HomeData>("/api/home", "library", "playlists", "history"
         if (home.recent.isNotEmpty()) {
             shelf("recent", { text(R.string.recently_played) }, home.recent, RecentItem::key) { _, item -> RecentTile(item) }
         }
+        if (account.connectivity.online) home.exploreCovers?.let { item("explore") { ExploreCard(it) } }
         shelf("new", { text(R.string.new_releases) }, home.newReleases, NewRelease::browseId) { _, release ->
             Tile(
                 release.title, (listOf(kindName(release.kind)) + release.artists).joinToString(" · "), Modifier.width(TILE_WIDTH),
@@ -120,11 +122,11 @@ fun HomePage() = Loaded<HomeData>("/api/home", "library", "playlists", "history"
     }
 }
 
-private val TILE_WIDTH = 148.dp
+val TILE_WIDTH = 148.dp
 private const val UNHEARD_ROWS = 8
 
 /** Tiles next to each other below a title. */
-private fun <T> LazyListScope.shelf(
+fun <T> LazyListScope.shelf(
     name: String,
     title: @Composable () -> String,
     values: List<T>,

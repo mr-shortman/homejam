@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MEDIA = ("audio", "music", "uploads", "transfer")
-DATA = ("covers", "backups", "models", "apps", "cookies.txt")
+DATA = ("covers", "backups", "models", "apps", "transfer-library", "cookies.txt")
 DATABASE = "homejam.db"
 DATABASE_FILES = (DATABASE, f"{DATABASE}-wal", f"{DATABASE}-shm")
 # Says that what lies in the new folder is an unfinished copy and may be replaced.

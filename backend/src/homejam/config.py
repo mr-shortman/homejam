@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     # container: people know the folder by the name.
     music_folders: str = ""
     music_scan_minutes: float = Field(default=15, ge=1)
+    # The AAC copies of songs in these folders that stay for the next time, see `copies.py`.
+    music_copies_gb: float = Field(default=5, ge=0)
     # Where originals get readable names, `music` next to the audio unless it is set.
     library_folder: Path | None = None
     # Leave space for the database and backups when taking in new files.
@@ -75,6 +77,8 @@ class Settings(BaseSettings):
     sound_search: bool = True
     spotify_playlist_query_hash: str = "19ff1327c29e99c208c86d7a9d8f1929cfdf3d3202a0ff4253c821f1901aa94d"
     spotify_artist_query_hash: str = "eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7"
+    # Finds the songs whose radios Spotify is asked for. Empty: no suggestions from Spotify at all.
+    spotify_search_query_hash: str = "b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751"
 
     @field_validator("public_url")
     @classmethod
@@ -218,6 +222,20 @@ def _has_songs(db_path: Path) -> bool:
     except sqlite3.Error:
         # Whatever is wrong with the database, the start of the server says it better.
         return False
+
+
+_MARK = ".homejam"
+
+
+def mark_audio_dir(settings: Settings) -> None:
+    """So that the folder is never empty. All songs may be in music folders, without a file here."""
+    settings.audio_dir.mkdir(parents=True, exist_ok=True)
+    (settings.audio_dir / _MARK).touch()
+
+
+def has_audio_dir(settings: Settings) -> bool:
+    """False when the disk went away while the server runs. Then nothing may be written there."""
+    return (settings.audio_dir / _MARK).is_file()
 
 
 def _has_files(folder: Path) -> bool:

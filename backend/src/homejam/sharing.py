@@ -50,7 +50,7 @@ def make_private(db: Session, settings: Settings, track: Track, user: User) -> T
     """Only `user` sees the shared `track` from now on. That must not take it away from anybody: it has to be
     their own import, and nobody else may have it in their likes or playlists. Commits; returns the private
     track, which is another one when the user already had the same source in private."""
-    if track.added_by != user.id:
+    if track.added_by != user.id or track.temporary_until is not None:
         raise AppError(403, "forbidden", "Only the importer can make this track private")
     if _is_used_by_others(db, track, user):
         raise AppError(409, "track_used_by_others", "Others have this track in their likes or playlists")
@@ -98,6 +98,8 @@ def move(db: Session, settings: Settings, track: Track, private_to: int | None) 
         track.temporary_until = None
         db.commit()
         return track
+    # A party may have loaded it, and now it is part of the library.
+    twin.temporary_until = None
     if twin.status != "ready" and track.status == "ready":
         _require_idle(db, twin)
         for name in AUDIO_FIELDS:

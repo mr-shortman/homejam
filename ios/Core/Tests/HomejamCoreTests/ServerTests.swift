@@ -146,6 +146,10 @@ struct ServerTests {
         let _: [HistoryEntry] = try await api.get("/api/history")
         let _: [Device] = try await api.get("/api/devices")
         let _: [Track] = try await api.get("/api/likes")
+        let song = try #require(InstantSong(music.songs[1]))
+        var borrowed: Track = try await api.post("/api/instant", song)
+        while !borrowed.isReady { borrowed = try await api.post("/api/instant", song) }
+        #expect(borrowed.temporary == true && music.songs[1].isSource(of: borrowed))
         struct Import: Encodable { var url: String, mode = "video" }
         let job: JobDetail = try await api.post(
             "/api/import", Import(url: "https://music.youtube.com/watch?v=\(music.songs[0].youtubeId!)"))
@@ -156,6 +160,27 @@ struct ServerTests {
         }
         let wrong = API(server: server!, token: "ba_wrong", clientId: "x")
         await #expect { let _: Me = try await wrong.get("/api/auth/me") } throws: { ($0 as? APIError)?.status == 401 }
+    }
+
+    @Test func exploresAndPlaysAList() async throws {
+        let api = API(server: server!, token: try await login("demo"), clientId: "explore")
+        let home: HomeData = try await api.get("/api/home")
+        #expect(home.exploreCovers != nil)
+        var today: Explore = try await api.get("/api/explore")
+        for _ in 0..<50 where today.loading {
+            try await Task.sleep(for: .milliseconds(200))
+            today = try await api.get("/api/explore")
+        }
+        #expect(!today.songs.isEmpty && !today.artists.isEmpty && today.problem == nil)
+        let moods: [MoodGroup] = try await api.get("/api/explore/moods?language=de")
+        #expect(moods[0].title == "Stimmungen")
+        let mood: MoodPage = try await api.get("/api/explore/moods/\(moods[0].moods[0].id)?language=en")
+        let mix: Mix = try await api.get("/api/explore/mixes/\(mood.groups[0].mixes[0].id)?language=en")
+        let song = try #require(InstantSong(mix.songs, from: 1))
+        #expect(song.then?.count == mix.songs.count - 2)
+        var borrowed: Track = try await api.post("/api/instant", song)
+        while !borrowed.isReady { borrowed = try await api.post("/api/instant", song) }
+        #expect(mix.songs[1].isSource(of: borrowed))
     }
 
     @Test func importsAnArtistOnlyForTheUser() async throws {
@@ -583,6 +608,14 @@ struct ServerTests {
             two.model.shuffle && one.model.repeatMode == .all && one.party.party?.crossfadeS == 5
                 && (two.timeline?.overlapMs ?? 0) > 0 && one.timeline?.overlapMs == two.timeline?.overlapMs
         }
+        // A song the server does not have is in the queue at once, and it can play when it is loaded.
+        let music: YtMusicSearchResult = try await two.api.get("/api/ytmusic/search?q=tide")
+        let found = try #require(music.songs.last { $0.link != nil })
+        try await two.party.addSong(try #require(InstantSong(found)))
+        await one.waitUntil("a song from outside") { one.model.upcoming.first?.title == found.title }
+        await one.waitUntil("it is loaded") { one.model.upcoming.first?.isReady == true }
+        one.party.playNow(try #require(one.model.upcoming.first))
+        await two.waitUntil("everybody hears it") { two.model.current?.title == found.title && two.model.isPlaying }
         one.sync.pause()
         await two.waitUntil("paused") { !two.model.isPlaying && two.timeline?.playing == false }
 
@@ -687,5 +720,9 @@ struct ServerTests {
         #expect(["ready", "not_analyzed", "not_ready", "off"].contains(found.status))
         let song = try #require(try await tracks(one).first)
         let _: SimilarTracks = try await one.api.get("/api/tracks/\(song.id)/similar")
+        let music: YtMusicSearchResult = try await one.api.get("/api/ytmusic/search?q=mira")
+        let artist = try #require(music.artists.first)
+        let similar: [YtMusicArtistRef] = try await one.api.get("/api/ytmusic/artists/\(artist.channelId)/similar")
+        #expect(similar.first?.name == "Ines Varga")
     }
 }

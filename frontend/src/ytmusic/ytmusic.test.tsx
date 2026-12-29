@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
@@ -6,6 +6,7 @@ import type {
   JobDetail,
   JobItem,
   JobItemStatus,
+  Track,
   YtMusicAlbum,
   YtMusicArtist,
   YtMusicArtistRelease,
@@ -13,6 +14,8 @@ import type {
   YtMusicRelease,
   YtMusicTrack,
 } from "../lib/types";
+import { useInstant } from "../player/instant";
+import { resetPlayer, usePlayer } from "../player/store";
 import { SearchPage } from "../search/SearchPage";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { ToastViewport, useToast } from "../ui/Toast";
@@ -164,6 +167,115 @@ describe("YouTube Music search", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  describe("a tap on a song", () => {
+    const track = { id: 7, youtube_id: "ytm00000001", title: "Song 1", status: "pending" } as Track;
+
+    function searchWith(instant: (init?: RequestInit) => unknown) {
+      resetPlayer();
+      mockFetch({
+        "GET /api/ytmusic/search": () => ({ songs: [song(1), song(2)], albums: [], artists: [] }),
+        "POST /api/instant": instant,
+      });
+      renderAt("/search?q=daft");
+    }
+
+    it("plays it as soon as the server has it", async () => {
+      const answers = [track, { ...track, status: "ready" }];
+      const post = vi.fn((init?: RequestInit) => {
+        expect(bodyOf(init)).toEqual({
+          url: "https://music.youtube.com/watch?v=ytm00000001",
+          title: "Song 1",
+          artists: ["Daft Punk", "Guest"],
+          album: "Discovery",
+          duration_s: 200,
+          // Only a new tap tries a song again that failed.
+          again: answers.length === 1,
+        });
+        return answers.shift();
+      });
+      searchWith(post);
+      fireEvent.click(await screen.findByRole("button", { name: "Play Song 1" }));
+      await screen.findByRole("status", { name: "Loading" });
+      await screen.findByRole("button", { name: "Pause Song 1" });
+      expect(post).toHaveBeenCalledTimes(2);
+      const { queue, context, isPlaying } = usePlayer.getState();
+      expect([queue.map(({ id }) => id), context.type, isPlaying]).toEqual([[7], "search", true]);
+      fireEvent.click(screen.getByRole("button", { name: "Pause Song 1" }));
+      expect(usePlayer.getState().isPlaying).toBe(false);
+    });
+
+    it("plays only the last one", async () => {
+      const waiting: ((value: unknown) => void)[] = [];
+      searchWith(() => new Promise((resolve) => waiting.push(resolve)));
+      fireEvent.click(await screen.findByRole("button", { name: "Play Song 1" }));
+      fireEvent.click(screen.getByRole("button", { name: "Play Song 2" }));
+      await waitFor(() => expect(waiting).toHaveLength(2));
+      waiting[1]?.({ ...track, id: 8, youtube_id: "ytm00000002", status: "ready" });
+      await screen.findByRole("button", { name: "Pause Song 2" });
+      waiting[0]?.({ ...track, status: "ready" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(usePlayer.getState().queue.map(({ id }) => id)).toEqual([8]);
+    });
+
+    it("does not interrupt what was started meanwhile", async () => {
+      let answer: (value: unknown) => void = () => {};
+      searchWith(() => new Promise((resolve) => (answer = resolve)));
+      fireEvent.click(await screen.findByRole("button", { name: "Play Song 1" }));
+      await screen.findByRole("status", { name: "Loading" });
+      act(() => usePlayer.getState().playContext([{ ...track, id: 9, status: "ready" }], 0, { type: "album", id: 3 }));
+      await act(async () => answer({ ...track, status: "ready" }));
+      await waitFor(() => expect(useInstant.getState().loading).toBeNull());
+      expect(usePlayer.getState().queue.map(({ id }) => id)).toEqual([9]);
+    });
+
+    it.each([
+      // Another result of the same search, a pause, and another account.
+      () => usePlayer.getState().playContext([{ ...track, id: 9, status: "ready" }], 0, { type: "search", id: null }),
+      () => usePlayer.getState().toggle(),
+      () => useInstant.getState().forget(),
+    ])("is forgotten when the user chooses something else (%#)", async (choose) => {
+      let answer: (value: unknown) => void = () => {};
+      searchWith(() => new Promise((resolve) => (answer = resolve)));
+      const playing = [{ ...track, id: 8, status: "ready" }] as Track[];
+      act(() => usePlayer.getState().playContext(playing, 0, { type: "search", id: null }));
+      fireEvent.click(await screen.findByRole("button", { name: "Play Song 2" }));
+      await screen.findByRole("status", { name: "Loading" });
+      act(choose);
+      expect(useInstant.getState().loading).toBeNull();
+      const { queue, isPlaying } = usePlayer.getState();
+      await act(async () => answer({ ...track, id: 7, status: "ready" }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(usePlayer.getState()).toMatchObject({ queue, isPlaying });
+    });
+
+    it("goes on over the end of a song", async () => {
+      let answer: (value: unknown) => void = () => {};
+      searchWith(() => new Promise((resolve) => (answer = resolve)));
+      const playing = [8, 9].map((id) => ({ ...track, id, youtube_id: `v${id}`, status: "ready" })) as Track[];
+      act(() => usePlayer.getState().playContext(playing, 0, { type: "liked", id: null }));
+      fireEvent.click(await screen.findByRole("button", { name: "Play Song 1" }));
+      await screen.findByRole("status", { name: "Loading" });
+      act(() => usePlayer.getState().ended());
+      await act(async () => answer({ ...track, status: "ready" }));
+      await screen.findByRole("button", { name: "Pause Song 1" });
+    });
+
+    it("knows a cut of the song", async () => {
+      searchWith(() => ({ ...track, youtube_id: "cut", cut: { source_id: "ytm00000001" }, status: "ready" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Play Song 1" }));
+      await screen.findByRole("button", { name: "Pause Song 1" });
+    });
+
+    it("says why it cannot be played", async () => {
+      searchWith(
+        () => new Response(JSON.stringify({ error: { code: "geo_blocked", message: "x" } }), { status: 422 }),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Play Song 1" }));
+      await waitFor(() => expect(useToast.getState().messages).toHaveLength(1));
+      expect(usePlayer.getState().queue).toEqual([]);
+    });
+  });
+
   it("shows errors and empty results", async () => {
     mockFetch({
       "GET /api/ytmusic/search": () =>
@@ -293,5 +405,35 @@ describe("YtMusicArtistPage", () => {
     await waitFor(() => expect(screen.getAllByRole("checkbox").every((box) => !(box as HTMLInputElement).checked)).toBe(true));
     const list = screen.getByRole("heading", { name: "Albums" }).closest("section")!;
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("leads to similar artists", async () => {
+    mockFetch({
+      [`GET /api/ytmusic/artists/${ARTIST_ID}`]: () => artist(),
+      [`GET /api/ytmusic/artists/${ARTIST_ID}/similar`]: () => [
+        { channel_id: "UCjustice", name: "Justice", thumbnail_url: null },
+      ],
+    });
+    renderAt(`/ytmusic/artists/${ARTIST_ID}`);
+    const link = await screen.findByRole("link", { name: "Justice" });
+    screen.getByRole("heading", { name: "Similar artists" });
+    fireEvent.click(link);
+    expect(screen.getByTestId("location").textContent).toBe("/ytmusic/artists/UCjustice");
+  });
+
+  it.each([
+    ["an error", () => new Response("{}", { status: 502 })],
+    ["none", () => []],
+  ])("is complete without similar artists: %s", async (_, similar) => {
+    const asked = vi.fn(similar);
+    mockFetch({
+      [`GET /api/ytmusic/artists/${ARTIST_ID}`]: () => artist(),
+      [`GET /api/ytmusic/artists/${ARTIST_ID}/similar`]: asked,
+    });
+    renderAt(`/ytmusic/artists/${ARTIST_ID}`);
+    await screen.findByRole("button", { name: "Download selection (3)" });
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Similar artists" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

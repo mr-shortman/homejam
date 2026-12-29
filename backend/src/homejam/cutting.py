@@ -4,15 +4,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from homejam import catalog, media, originals, paths
-from homejam.config import Settings
+from homejam.copies import Copies
 from homejam.cuts import Cut, checked_cut, cut_id, set_cut
 from homejam.errors import AppError
 from homejam.importer import detach_items, move_spotify_matches
 from homejam.models import ImportJobItem, Track
 
 
-def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
+def cut_track(db: Session, copies: Copies, track: Track, cut: Cut) -> None:
     """Cut a loaded track, change its cut or, with a cut that leaves everything in, take it back. Commits."""
+    settings = copies.settings
     queued = select(ImportJobItem.id).where(
         ImportJobItem.track_id == track.id, ImportJobItem.status == "queued"
     )
@@ -22,9 +23,7 @@ def cut_track(db: Session, settings: Settings, track: Track, cut: Cut) -> None:
         raise AppError(409, "track_not_ready", "Track is not ready yet")
     old_id = track.youtube_id
     source_id = track.source_id or old_id
-    source = paths.absolute(settings, paths.audio_rel_path(source_id))
-    if not source.is_file():
-        raise AppError(404, "track_not_found", "Track file not found")
+    source = copies.path(source_id)
     wanted = checked_cut(cut, media.duration_ms(source))
     new_id = cut_id(source_id, wanted)
     if new_id == old_id:

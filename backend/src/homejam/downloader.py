@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -43,11 +44,15 @@ TRANSIENT_CODES = frozenset({"network_error", "unknown_error"})
 # YouTube wants nothing more from this server for a while, whatever the video.
 BLOCK_CODES = frozenset({"bot_detected", "youtube_rate_limited"})
 
+# Where a node puts the loudness into the information about a song.
+LOUDNESS_KEY = "homejam_loudness"
 _IMAGE_EXTENSIONS = ("jpg", "jpeg", "webp", "png")
 _AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
 MAX_DOWNLOAD_BYTES = 1024**3
 # So many downloads start without a pause after a rest, so that a radio soon has a few songs.
 DOWNLOAD_BURST = 3
+# So many songs that somebody waits for start at once, even while a long import reserves the next minutes.
+URGENT_BURST = 10
 # This client gets addresses that work without the JavaScript challenge, which takes Deno many seconds on a
 # small server, and it needs two requests per video instead of three. YouTube may close it any time, therefore
 # the default clients of yt-dlp take over what it cannot load.
@@ -122,6 +127,32 @@ class DownloadError(Exception):
         self.detail = detail
 
 
+BLOCKED = "YouTube blocks the server at the moment"
+# The detail of a song that nodes were asked for in vain. The worker finds such items by it.
+NEEDS_SERVER = "YouTube blocks the server, and no node could load the song"
+
+
+class ServerBlocked(DownloadError):
+    """YouTube blocks the server, so nobody can say for sure what is wrong with the song: it waits.
+
+    `until` is the end of the block, when it is known. `asked`: the server has just tried this song, so that
+    counts as an attempt. `node_code` is what a node says about the song."""
+
+    def __init__(
+        self,
+        code: str,
+        detail: str = BLOCKED,
+        *,
+        until: datetime | None = None,
+        asked: bool = False,
+        node_code: str | None = None,
+    ) -> None:
+        super().__init__(code, detail)
+        self.until = until
+        self.asked = asked
+        self.node_code = node_code
+
+
 @dataclass(frozen=True)
 class VideoInfo:
     youtube_id: str
@@ -154,6 +185,8 @@ class DownloadResult:
     audio_path: Path
     thumbnail_path: Path | None
     info: VideoInfo
+    # In LUFS, when somebody has measured it already.
+    loudness: float | None = None
 
 
 ProgressCallback = Callable[[float], None]
@@ -166,9 +199,13 @@ class Downloader(Protocol):
 
     def playlist_info(self, playlist_id: str, limit: int = 500) -> PlaylistInfo: ...
 
-    def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult: ...
+    def download(
+        self, video_id: str, work_dir: Path, progress: ProgressCallback, *, urgent: bool = False
+    ) -> DownloadResult: ...
 
-    def download_url(self, url: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult: ...
+    def download_url(
+        self, url: str, work_dir: Path, progress: ProgressCallback, *, urgent: bool = False
+    ) -> DownloadResult: ...
 
     def search(self, query: str, limit: int = 8) -> list[VideoInfo]: ...
 
@@ -217,7 +254,7 @@ def _entry_thumbnail(entry: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _is_playable(track: Mapping[str, Any]) -> bool:
+def is_playable(track: Mapping[str, Any]) -> bool:
     """Whether a track of the SoundCloud API has more than encrypted audio and previews."""
     media = track.get("media")
     streams = media.get("transcodings") if isinstance(media, dict) else None
@@ -236,7 +273,7 @@ class _SoundcloudSearch(SoundcloudSearchIE):
     result, which takes many seconds."""
 
     def _extract_info_dict(self, info: dict[str, Any], *args: Any, **kwargs: Any) -> dict[str, Any]:
-        return {**super()._extract_info_dict(info, *args, **kwargs), "playable": _is_playable(info)}
+        return {**super()._extract_info_dict(info, *args, **kwargs), "playable": is_playable(info)}
 
     def _extract_thumbnails(self, info: dict[str, Any]) -> list[dict[str, Any]]:
         url = info.get("artwork_url") or (info.get("user") or {}).get("avatar_url")
@@ -339,35 +376,44 @@ def _soundcloud_url(url: str) -> str:
 
 class DownloadPacer:
     """Spaces out download starts across all worker threads: on average at least `pause_s` lie between two,
-    plus up to 50 % random jitter. After a rest the first `burst` starts do not wait; the pauses they left
-    out come after them."""
+    plus up to 50 % random jitter. After a rest the first `burst` starts do not wait, and up to `urgent_burst`
+    urgent ones pass those that wait; the pauses they left out come after them."""
 
     def __init__(
         self,
         pause_s: float,
         *,
         burst: int = 1,
+        urgent_burst: int = 1,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._pause_s = pause_s
         # So much earlier than its turn a start may come: the longest pauses of the others of a burst.
         self._ahead_s = (burst - 1) * pause_s * 1.5
+        self._urgent_ahead_s = (urgent_burst - 1) * pause_s * 1.5
         self._clock = clock
         self._sleep = sleep
         self._lock = threading.Lock()
         # When the next start has its turn.
         self._next_turn = 0.0
 
-    def wait(self, cost: float = 1.0) -> None:
+    def wait(self, cost: float = 1.0, *, urgent: bool = False) -> None:
         """Reserve the next free start and sleep until then. The lock is not held while sleeping. A start
         with a higher `cost` makes the pause after it longer."""
         with self._lock:
             now = self._clock()
-            start = max(now, self._next_turn - self._ahead_s)
+            ahead_s = max(self._ahead_s, self._urgent_ahead_s) if urgent else self._ahead_s
+            start = max(now, self._next_turn - ahead_s)
             self._reserve(now, cost)
         if start > now:
             self._sleep(start - now)
+
+    def delay(self, *, urgent: bool = False) -> float:
+        """How long a start would have to wait now."""
+        with self._lock:
+            ahead_s = max(self._ahead_s, self._urgent_ahead_s) if urgent else self._ahead_s
+            return max(0.0, self._next_turn - ahead_s - self._clock())
 
     def charge(self, cost: float) -> None:
         """What a start needed on top: the next ones wait longer."""
@@ -409,10 +455,14 @@ class FastClientHealth:
 class YtDlpDownloader:
     """The production `Downloader`: yt-dlp as a library, never as a subprocess."""
 
-    def __init__(self, settings: Settings, music: YtMusicClient | None = None) -> None:
+    def __init__(
+        self, settings: Settings, music: YtMusicClient | None = None, pacer: DownloadPacer | None = None
+    ) -> None:
         self._settings = settings
         self._music = music if music is not None else WebYtMusicClient()
-        self._pacer = DownloadPacer(settings.download_pause_s, burst=DOWNLOAD_BURST)
+        self._pacer = pacer or DownloadPacer(
+            settings.download_pause_s, burst=DOWNLOAD_BURST, urgent_burst=URGENT_BURST
+        )
         self._search_pacer = DownloadPacer(settings.search_pause_s)
         self._fast_client = FastClientHealth()
 
@@ -502,9 +552,10 @@ class YtDlpDownloader:
             entries=entries,
         )
 
-    def search(self, query: str, limit: int = 8) -> list[VideoInfo]:
-        """Songs on YouTube Music only, never regular YouTube videos."""
-        self._search_pacer.wait()
+    def search(self, query: str, limit: int = 8, *, cost: float = 1.0) -> list[VideoInfo]:
+        """Songs on YouTube Music only, never regular YouTube videos. With a lower `cost` the pause until the
+        next search is shorter."""
+        self._search_pacer.wait(cost)
         try:
             songs = self._music.search_songs(query)
         except YtMusicError as exc:
@@ -541,20 +592,25 @@ class YtDlpDownloader:
             raise DownloadError("video_unavailable", "SoundCloud does not know this link")
         return target
 
-    def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
+    def download(
+        self, video_id: str, work_dir: Path, progress: ProgressCallback, *, urgent: bool = False
+    ) -> DownloadResult:
         if not VIDEO_ID_RE.fullmatch(video_id):
             raise DownloadError("video_unavailable", "Invalid YouTube video id")
         url = f"https://www.youtube.com/watch?v={video_id}"
-        return self._download_url(url, video_id, work_dir, progress)
+        return self._download_url(url, video_id, work_dir, progress, urgent)
 
-    def download_url(self, url: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
-        return self._download_url(_soundcloud_url(url), "", work_dir, progress)
+    def download_url(
+        self, url: str, work_dir: Path, progress: ProgressCallback, *, urgent: bool = False
+    ) -> DownloadResult:
+        return self._download_url(_soundcloud_url(url), "", work_dir, progress, urgent)
 
     def _download_url(
-        self, url: str, fallback_id: str, work_dir: Path, progress: ProgressCallback
+        self, url: str, fallback_id: str, work_dir: Path, progress: ProgressCallback, urgent: bool
     ) -> DownloadResult:
         work_dir.mkdir(parents=True, exist_ok=True)
-        self._pacer.wait(_DEFAULT_CLIENTS_COST if fallback_id and not self._use_fast_client() else 1.0)
+        cost = _DEFAULT_CLIENTS_COST if fallback_id and not self._use_fast_client() else 1.0
+        self._pacer.wait(cost, urgent=urgent)
         progress(0.0)  # the import may have been cancelled during the pause
         options = self.build_options(work_dir=work_dir, progress=progress)
         extract = self._extract_video if fallback_id else self._extract
@@ -571,6 +627,7 @@ class YtDlpDownloader:
             audio_path=audio,
             thumbnail_path=_find_thumbnail(video_id, work_dir),
             info=_video_info(video_id, info),
+            loudness=info.get(LOUDNESS_KEY),
         )
 
     def _use_fast_client(self) -> bool:

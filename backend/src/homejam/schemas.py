@@ -44,6 +44,10 @@ class MeOut(UserOut):
     show_radios: bool
     smart_shuffle_every: int
     analyze_private: bool
+    # The apps may be newer than the server: this one has the explore page and goes on with lists.
+    can_explore: bool = True
+    # A node can send songs to listeners: their players may ask for that with `direct=1`.
+    direct_songs: bool = False
 
 
 class InviteOut(ApiModel):
@@ -201,7 +205,9 @@ def _track_out(track: Track, user: User, liked_ids: set[int], guests: list[Artis
         added_at=track.added_at,
         liked=track.id in liked_ids,
         can_delete=user.role == "admin" or track.added_by == user.id,
-        can_make_private=track.private_to is None and track.added_by == user.id,
+        can_make_private=track.private_to is None
+        and track.temporary_until is None
+        and track.added_by == user.id,
     )
 
 

@@ -241,22 +241,22 @@
         }
       }
     },
-    "A tap on a song opens it on SoundCloud. Many official songs are missing, because SoundCloud only plays them in its own app.": {
+    "A tap on a cover opens the song on SoundCloud. Many official songs are missing, because SoundCloud only plays them in its own app.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Tipp auf einen Song öffnet ihn bei SoundCloud. Viele offizielle Songs fehlen, weil SoundCloud sie nur in der eigenen App abspielt."
+            "value": "Ein Tipp auf ein Cover öffnet den Song bei SoundCloud. Viele offizielle Songs fehlen, weil SoundCloud sie nur in der eigenen App abspielt."
           }
         }
       }
     },
-    "A tap on a video opens it on YouTube.": {
+    "A tap on a picture opens the video on YouTube.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Tipp auf ein Video öffnet es bei YouTube."
+            "value": "Ein Tipp auf ein Bild öffnet das Video bei YouTube."
           }
         }
       }
@@ -1981,22 +1981,22 @@
         }
       }
     },
-    "Opens SoundCloud": {
+    "Open on SoundCloud": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffnet SoundCloud"
+            "value": "Bei SoundCloud öffnen"
           }
         }
       }
     },
-    "Opens YouTube": {
+    "Open on YouTube": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffnet YouTube"
+            "value": "Bei YouTube öffnen"
           }
         }
       }
@@ -2581,6 +2581,16 @@
         }
       }
     },
+    "There are too many borrowed songs in your queue. Clear the queue and try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In deiner Warteschlange sind zu viele geliehene Titel. Leere sie und versuch es noch einmal."
+          }
+        }
+      }
+    },
     "Paused": {
       "localizations": {
         "de": {
@@ -2697,16 +2707,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Privat"
-          }
-        }
-      }
-    },
-    "Private songs cannot be played in a party": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Private Songs lassen sich in einer Party nicht abspielen"
           }
         }
       }
@@ -3067,6 +3067,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zufallswiedergabe"
+          }
+        }
+      }
+    },
+    "Similar artists": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ähnliche Künstler"
           }
         }
       }
@@ -4101,16 +4111,6 @@
         }
       }
     },
-    "Whoever has this link can add songs of the shared library until the party ends. No account needed.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wer diesen Link hat, kann bis zum Ende der Party Songs der gemeinsamen Bibliothek hinzufügen. Ein Konto ist nicht nötig."
-          }
-        }
-      }
-    },
     "Will be downloaded over Wi-Fi": {
       "localizations": {
         "de": {
@@ -4241,16 +4241,6 @@
         }
       }
     },
-    "YouTube Music does not know this album or artist.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "YouTube Music kennt dieses Album oder diesen Künstler nicht."
-          }
-        }
-      }
-    },
     "YouTube blocked the download (bot check).": {
       "localizations": {
         "de": {
@@ -4337,6 +4327,226 @@
           "stringUnit": {
             "state": "translated",
             "value": "„%@“ bleibt in deiner Bibliothek"
+          }
+        }
+      }
+    },
+    "YouTube Music does not have this any more.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das gibt es auf YouTube Music nicht mehr."
+          }
+        }
+      }
+    },
+    "Explore": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entdecken"
+          }
+        }
+      }
+    },
+    "New songs every day, artists like yours, moods and genres": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeden Tag neue Songs, Künstler wie deine, Stimmungen und Genres"
+          }
+        }
+      }
+    },
+    "Artists to get to know": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Künstler zum Kennenlernen"
+          }
+        }
+      }
+    },
+    "Looking for songs that go with yours …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suche Songs, die zu deinen passen …"
+          }
+        }
+      }
+    },
+    "Listen to some music first. Then you find songs here that go with it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hör erst ein wenig Musik. Dann findest du hier Songs, die dazu passen."
+          }
+        }
+      }
+    },
+    "New for you": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neu für dich"
+          }
+        }
+      }
+    },
+    "Not in your library, others every day": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht in deiner Bibliothek, jeden Tag andere"
+          }
+        }
+      }
+    },
+    "Show all %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle %lld anzeigen"
+          }
+        }
+      }
+    },
+    "Like %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie %@"
+          }
+        }
+      }
+    },
+    "Play %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ abspielen"
+          }
+        }
+      }
+    },
+    "Tap a song to listen. Nothing is added to your library until you choose the plus.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe auf einen Song, um ihn zu hören. In deine Bibliothek kommt nur, was du mit dem Plus auswählst."
+          }
+        }
+      }
+    },
+    "Mix": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mix"
+          }
+        }
+      }
+    },
+    "Private files cannot be played in a party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Dateien lassen sich in einer Party nicht abspielen"
+          }
+        }
+      }
+    },
+    "Whoever has this link can add songs until the party ends. No account needed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wer diesen Link hat, kann bis zum Ende der Party Songs hinzufügen. Ein Konto ist nicht nötig."
+          }
+        }
+      }
+    },
+    "“%@” plays as soon as it is loaded": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ läuft, sobald der Song geladen ist"
+          }
+        }
+      }
+    },
+    "“%@” is loading and then plays in the party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ wird geladen und läuft dann in der Party"
+          }
+        }
+      }
+    },
+    "“%@” could not be loaded.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ ließ sich nicht laden."
+          }
+        }
+      }
+    },
+    "Guests can add any song": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gäste dürfen jeden Song hinzufügen"
+          }
+        }
+      }
+    },
+    "Also from YouTube Music, YouTube and SoundCloud, up to 15 minutes long. Otherwise only the shared library.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch von YouTube Music, YouTube und SoundCloud, bis 15 Minuten Länge. Sonst nur die gemeinsame Bibliothek."
+          }
+        }
+      }
+    },
+    "Play now for everybody": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt für alle spielen"
+          }
+        }
+      }
+    },
+    "Adds the song to the party": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fügt den Song zur Party hinzu"
           }
         }
       }

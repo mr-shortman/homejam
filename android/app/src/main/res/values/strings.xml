@@ -55,6 +55,16 @@
     <string name="new_releases">New releases</string>
     <string name="recently_played">Recently played</string>
     <string name="recent_artists">Recently heard artists</string>
+    <string name="explore">Explore</string>
+    <string name="explore_note">New songs every day, artists like yours, moods and genres</string>
+    <string name="explore_searching">Looking for songs that go with yours …</string>
+    <string name="explore_nothing">Listen to some music first. Then you find songs here that go with it.</string>
+    <string name="explore_songs">New for you</string>
+    <string name="explore_songs_note">Not in your library, others every day</string>
+    <string name="explore_all">Show all %d</string>
+    <string name="explore_artists">Artists to get to know</string>
+    <string name="explore_like">Like %s</string>
+    <string name="explore_mix_note">Tap a song to listen. Nothing is added to your library until you choose the plus.</string>
     <string name="for_you">For you</string>
     <string name="for_you_note">From your library, new every day</string>
     <string name="because_you_heard">Because you heard “%1$s”</string>
@@ -330,6 +340,7 @@
     <string name="import_private">Private</string>
     <string name="import_private_note">Only you see and hear these songs.</string>
     <string name="artist_complete">Everything from this artist is in the library</string>
+    <string name="similar_artists">Similar artists</string>
     <string name="partly_in_library">Partly in the library</string>
     <string name="import_collecting">Collecting the songs. This can take a minute or two.</string>
     <string name="import_artist_note">Songs of a single that are already on a chosen album or EP are skipped.</string>
@@ -439,7 +450,7 @@
     <string name="party_crossfade_note">For everybody in the party. Speakers such as Chromecast or Sonos cannot fade.</string>
     <string name="party_link">Link for guests</string>
     <string name="party_link_note">Without an account; they can add songs.</string>
-    <string name="party_link_text">Whoever has this link can add songs of the shared library until the party ends. No account needed.</string>
+    <string name="party_link_text">Whoever has this link can add songs until the party ends. No account needed.</string>
     <string name="party_show_link">Show link and QR code</string>
     <string name="party_new_link">New link</string>
     <string name="party_new_link_note">The old link stops working. Guests who are already here stay.</string>
@@ -459,7 +470,13 @@
     <string name="party_start_open">Also guests with the link</string>
     <string name="party_add">Add to the party</string>
     <string name="party_added">“%1$s” is in the party queue</string>
-    <string name="party_not_added">Private songs cannot be played in a party</string>
+    <string name="party_not_added">Private files cannot be played in a party</string>
+    <string name="party_loading">“%1$s” is loading and then plays in the party</string>
+    <string name="party_loading_now">“%1$s” plays as soon as it is loaded</string>
+    <string name="party_not_loaded">“%1$s” could not be loaded. %2$s</string>
+    <string name="party_play_now">Play now for everybody</string>
+    <string name="party_guests_online">Guests can add any song</string>
+    <string name="party_guests_online_note">Also from YouTube Music, YouTube and SoundCloud, up to 15 minutes long. Otherwise only the shared library.</string>
     <string name="party_ended">The party is over</string>
 
     <plurals name="party_people">
@@ -552,11 +569,13 @@
     <string name="error_sound_search_failed">The search by sound does not work right now. Try again later.</string>
     <string name="error_ytmusic_unavailable">YouTube Music could not be reached. Try again later.</string>
     <string name="error_ytmusic_rate_limited">YouTube Music is limiting requests right now. Try again in a few minutes.</string>
-    <string name="error_ytmusic_not_found">YouTube Music does not know this album or artist.</string>
+    <string name="error_ytmusic_not_found">YouTube Music does not have this any more.</string>
     <string name="error_soundcloud_unavailable">SoundCloud could not be reached. Try again later.</string>
+    <string name="error_too_many_borrowed">There are too many borrowed songs in your queue. Clear the queue and try again.</string>
     <string name="error_party_not_found">This party does not exist any more.</string>
     <string name="error_not_in_party">You are not in a party.</string>
     <string name="error_already_in_party">You are already in a party.</string>
+    <string name="error_party_queue_full">The queue of the party is full.</string>
     <string name="error_party_full">The party has too many guests.</string>
     <string name="error_no_party_speaker">Switch on a speaker first.</string>
     <string name="error_device_not_supported">This device cannot play along in a party.</string>

@@ -1,12 +1,14 @@
 /** YouTube Music part of the search page: artists, songs and albums. */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
 import { useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import type { YtMusicSearchResult } from "../lib/types";
+import { youtubeMusicUrl } from "../lib/youtube";
+import { usePrepare } from "../party/usePrepare";
 import { CoverLink } from "../ui/CoverCard";
 import { Spinner } from "../ui/Spinner";
+import { ArtistChips } from "./ArtistChips";
 import { ArtistNames } from "./ArtistNames";
 import { messages } from "./messages";
 import { SongList } from "./SongList";
@@ -29,6 +31,9 @@ export function YtMusicResults({ query, filter = "all" }: { query: string; filte
     placeholderData: keepPreviousData,
   });
 
+  const best = search.isPlaceholderData || filter === "albums" || filter === "artists" ? undefined : search.data?.songs[0];
+  usePrepare(best && best.youtube_id !== null ? { ...best, url: youtubeMusicUrl(best.youtube_id) } : undefined);
+
   if (search.isPending) return <Spinner />;
   if (search.isError) return <p className="text-sm text-danger">{errorMessage(search.error, locale)}</p>;
   const shows = (kind: YtMusicFilter) => filter === "all" || filter === kind;
@@ -43,12 +48,7 @@ export function YtMusicResults({ query, filter = "all" }: { query: string; filte
     <>
       {artists.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {artists.map((artist) => (
-            <Link key={artist.channel_id} to={`/ytmusic/artists/${artist.channel_id}`} className="chip max-w-full pl-1.5!">
-              <Thumbnail url={artist.thumbnail_url} className="size-8 rounded-full" />
-              <span className="truncate">{artist.name}</span>
-            </Link>
-          ))}
+          <ArtistChips artists={artists} />
         </div>
       )}
       {songs.length > 0 && <SongList songs={songs} />}

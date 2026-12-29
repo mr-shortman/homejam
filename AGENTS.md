@@ -10,12 +10,12 @@ The code is the specification. What it cannot tell you is in:
 - [docs/design.md](docs/design.md): look and interaction rules. Read it before you change UI.
 - [README.md](README.md): for users, with `setup.sh`. [docs/server.md](docs/server.md): configuration, deployment, backups.
   [docs/development.md](docs/development.md): layout, images, releases. [android/README.md](android/README.md): Android builds.
-  [docs/ios-app.md](docs/ios-app.md): the iOS app.
+  [docs/ios-app.md](docs/ios-app.md): the iOS app. [docs/nodes.md](docs/nodes.md): nodes, their backups and what they load.
 - `website/`: the documentation for users, in several languages. [website/README.md](website/README.md): how to change and translate it.
 
 ## Checks
 
-`scripts/check.sh [backend|frontend|bridge|analyzer|desktop|android|setup|website]` runs format check, lint, types, tests and build; without an
+`scripts/check.sh [backend|frontend|bridge|analyzer|node|desktop|android|setup|website]` runs format check, lint, types, tests and build; without an
 argument all parts. The parts you touched must be green before you are done. Never run `pytest -m network`: it hits YouTube.
 After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.py`; the app itself is built only on GitHub.
 
@@ -24,10 +24,11 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 - Everything in the repo is English. UI texts are English **and** German through `defineMessages` (Android: `values/` and `values-de/`).
 - The app was called betterspotify until 2026-12-23. The old name only remains where data from then is taken over: `old_name.py` and
   `desktop/src/oldName.ts`, and in `AppSection.tsx`, which recognizes the old Android app. The short prefixes `bs_`, `bs-` and `ba_` of cookies, tokens and caches stay, a change would log everybody out.
-- Ask before you add a dependency. Dependencies of `bridge/`, `analyzer/`, `desktop/` and `android/` stay in their own package.
+- Ask before you add a dependency. Dependencies of `bridge/`, `analyzer/`, `node/`, `desktop/` and `android/` stay in their own package.
 - Never edit a merged Alembic migration, add a new one. `data/` and `.env` are real user data.
 - Colors only through the roles of `index.css` (`bg-surface`, `text-accent`, …): the whole app changes its hue with the cover.
 - Dialogs, menus and buttons come from `frontend/src/ui/`; no `alert`, `confirm` or `prompt`.
+- The AAC file of a track may be missing: get it through `Copies.path` (`copies.py`), never by its path.
 - Tracks can be private: every query for a user goes through `visibility.py`, every track event through `events.track_event`.
 - Every endpoint that changes something others can see calls `publish_changed` (or publishes `track`, `job`, …) after the commit.
 - TanStack Query keys start with the resource name, because server events invalidate by prefix (`events/topics.ts`).
@@ -43,6 +44,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Queue rules: `player/store.ts`, `queue_rules.py`, `QueueRules.kt`, `QueueRules.swift` | `shared/queue-cases.json` |
 | Typo rules: `fuzzy.py`, `frontend/src/lib/fuzzy.ts` | `shared/search-cases.json` |
 | `player/session.ts` | `PlayerSync.swift` and `PlayerSync.kt`, and the other way round |
+| Playing what is not in the library: `player/instant.ts`, in a party `party/usePrepare.ts` | `playNow`, `playList` and `playAlbum` in both `Account`, `InstantSong` and `NextSong` in `Models.swift` and `Models.kt`, `prepare` in both `PartySync` |
 | Party: `party/sync.ts` | `PartySync.swift` and `PartySync.kt` |
 | Event stream: `events/stream.ts`, `events/topics.ts` | `ServerStream.swift`, `ServerStream.kt` |
 | Offline: `offline/answers.ts`, `player/playOutbox.ts` | `OfflineLibrary` and `PlayOutbox` in Swift and Kotlin |
@@ -56,10 +58,16 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Names of the tags of a CD: `TAGS` in `desktop/src/cd.ts` | `CdTags` in `frontend/src/desktop/shell.ts` |
 | Models of the search by sound, or how they are used: `sound.MODELS` | `analyzer/…/models.py`: a new key in both, all songs are then analyzed again; `mood_axes.json` with `scripts/mood-axes.py` |
 | Protocol of the analyzer: `api/analyzer.py` | `analyzer/…/server.py` and `FakeServer` in its tests |
-| Compose files of bridge and analyzer | `composeFile` in `settings/DevicesSection.tsx`, `analyzerComposeFile` in `admin/AnalyzersSection.tsx` |
+| Protocol of the nodes: `api/node.py`, `nodes.py`, `node_music.py` | `link.py` in `node/`; old and new versions have to fit together |
+| Signed addresses of songs: `node_music.link` | `delivery.py` in `node/` |
+| Songs from a node: `player/direct.ts` | `DirectSongs.kt` and `DirectSongs.swift` |
+| How yt-dlp is asked: `YtDlpDownloader.build_options`, `_FAST_CLIENT`, `_SoundcloudSearch` in `downloader.py`; hosts and headers of catalog requests | `loading.py` in `node/`, which allows nothing else |
+| What a backup contains: `node_backup.sources` and `excludes` | `scripts/backup.sh`, `backup_now` in `setup.sh`, `restore.py` |
+| Problems, steps and errors of nodes and backups | `admin/nodes/messages.ts` |
+| Compose files of bridge, analyzer and node | `composeFile` in `settings/DevicesSection.tsx`, `analyzerComposeFile` in `admin/AnalyzersSection.tsx`, `nodeComposeFile` in `admin/nodes/NodesSection.tsx` |
 | Tables or columns about songs, playlists or users: `models.py` | `transfer.py`, and `_TABLES` in `transfer_sender.py` for a new table |
 | Variables or Compose files | `setup.sh` (runs with bash 3.2), `.env.example`, the tables in `docs/` |
-| API of login, setup, bridges, analyzers, invites | `setup.sh` calls it |
+| API of login, setup, bridges, analyzers, nodes, invites | `setup.sh` calls it |
 | `android.json` of the Android app: `api/apps.py` | `scripts/release-android.sh`, `publish_android` in `setup.sh` |
 | What users see or do: buttons, limits, settings, steps, error messages | the page in `website/content/en/` and `de/`, then `pnpm stamp de <page>`; the other languages may wait |
 | Topics: `events.TOPICS` | `frontend/src/events/topics.ts` |

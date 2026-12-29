@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from homejam import catalog, mood
 from homejam.config import Settings
+from homejam.db import begin_write
 from homejam.downloader import BLOCK_CODES, Downloader, DownloadError
 from homejam.errors import AppError
 from homejam.events import EventBus, changed, publish_after_commit, track_event
@@ -42,6 +43,7 @@ from homejam.models import (
     PlaylistTrack,
     Radio,
     RadioFeedback,
+    SpotifyTrackMatch,
     Track,
     User,
     utcnow,
@@ -59,6 +61,7 @@ from homejam.radio_rules import (
     artist_key,
     fuse,
     is_left,
+    is_same_recording,
     is_unloaded,
     plan,
     sort_waiting,
@@ -66,6 +69,7 @@ from homejam.radio_rules import (
 from homejam.radio_rules import select as select_songs
 from homejam.schemas import ApiModel, TrackOut, track_outs
 from homejam.sound import SoundHub
+from homejam.spotify_suggestions import SpotifySuggestions
 from homejam.uploads import LibrarySongs, Song
 from homejam.visibility import in_library, keep_track, remember_radio_song, usable_tracks, visible_to
 from homejam.ytmusic import YtmRadioSong, YtMusicClient, YtMusicError
@@ -75,6 +79,8 @@ logger = logging.getLogger(__name__)
 TICK_INTERVAL_S = 2
 # Loaded songs that nobody keeps are deleted after this time.
 KEEP_FOR = timedelta(hours=48)
+# Hidden jobs that ended and that nobody asked about any more.
+JOBS_FOR = timedelta(hours=1)
 # So many of them per user, about 2 GB; then the oldest go first.
 MAX_TEMPORARY = 500
 # What was heard or skipped in a radio does not come again for this long.
@@ -102,6 +108,8 @@ SEED_WEIGHT = 1.0
 # YouTube Music knows little about an upload without an album, and nothing about the mood the user wants.
 WEAK_SEED_WEIGHT = 0.3
 OTHER_WEIGHT = 0.5
+# Songs per page that only Spotify suggests: each of them has to be searched for.
+MAX_FROM_SPOTIFY = 10
 
 Notice = Literal["youtube_blocked", "youtube_unavailable", "no_match", "no_songs"]
 
@@ -162,6 +170,16 @@ class RadioState(BaseModel):
     started_at: datetime = datetime.min
     # The user does not want to see it among the playlists.
     hidden: bool = False
+
+
+@dataclass(frozen=True)
+class SpotifyRadio:
+    """What Spotify plays after a song, with made-up ids instead of videos."""
+
+    # Stands among the sources of an entry, so that skipping works through it as well.
+    source: str
+    weight: float
+    songs: list[RadioEntry]
 
 
 @dataclass
@@ -232,6 +250,7 @@ class RadioHub:
         music: Callable[[], YtMusicClient],
         downloader: Callable[[], Downloader],
         sound: SoundHub,
+        spotify: SpotifySuggestions,
         wake_worker: Callable[[], None],
     ) -> None:
         self._settings = settings
@@ -242,6 +261,7 @@ class RadioHub:
         self._music = music
         self._downloader = downloader
         self._sound = sound
+        self._spotify = spotify
         self._wake_worker = wake_worker
         # Per user and track it began with, the last one started at the end.
         self.radios: dict[int, dict[int, RunningRadio]] = {}
@@ -482,7 +502,7 @@ class RadioHub:
         for entry in entries:
             track = usable.get(entry.youtube_id)
             if track is None:
-                track = self._new_track(db, user.id, entry, private_to=user.id if private else None)
+                track = new_track(db, user.id, entry, self.now(), private_to=user.id if private else None)
                 wanted.append((entry, track))
             elif track.status == "failed":
                 track.status, track.error_code, track.error = "pending", None, None
@@ -502,7 +522,7 @@ class RadioHub:
             private=private,
             created_at=self.now(),
         )
-        _add_items(db, job, wanted)
+        add_items(db, job, wanted)
         catalog.reindex_tracks(db, [track.id for _, track in wanted])
         publish_after_commit(db, job_event(job), *(track_event(track) for _, track in wanted))
 
@@ -655,11 +675,12 @@ class RadioHub:
                 if seed.youtube_id is None:
                     seed.youtube_id = self._search_seed(seed)
                 state.sources = _sources(state, fitting)
-                if not state.sources:
+                spotify = self._ask_spotify(db, user_id, state)
+                if not state.sources and not spotify:
                     notice = "no_match"
                 else:
                     for _ in range(pages):
-                        candidates = self._suggestions(db, user_id, state, fitting)
+                        candidates = self._suggestions(db, user_id, state, fitting, spotify, [*used, *found])
                         found += select_songs(
                             seed.entry, candidates, [*used, *found], recent, size=size - len(found)
                         )
@@ -716,8 +737,55 @@ class RadioHub:
             self._save(db, radio)
             db.commit()
 
+    def _ask_spotify(self, db: Session, user_id: int, state: RadioState) -> list[SpotifyRadio]:
+        """What Spotify plays after the first song, the song of the library that goes with it best, and the
+        one heard last. Empty when Spotify does not answer or knows none of them."""
+        seed = state.seed
+        entries = [(seed.entry, SEED_WEIGHT if state.mood == "same" else WEAK_SEED_WEIGHT)]
+        others = [source for source in state.sources if source.youtube_id != seed.youtube_id]
+        for source in dict.fromkeys(s.youtube_id for s in (*others[:1], *others[-1:])):
+            entry = self._song_of(db, user_id, state, source)
+            if entry is not None:
+                entries.append((entry, OTHER_WEIGHT))
+        found: dict[str, SpotifyRadio] = {}
+        for entry, weight in entries:
+            # Somebody imported it from there.
+            remembered = select(SpotifyTrackMatch.spotify_track_id).where(
+                SpotifyTrackMatch.youtube_id == entry.youtube_id
+            )
+            spotify_id = (db.scalar(remembered.limit(1)) if entry.youtube_id else None) or self._spotify.find(
+                entry
+            )
+            if spotify_id is not None and spotify_id not in found:
+                songs = self._spotify.radio(spotify_id)
+                if songs:
+                    found[spotify_id] = SpotifyRadio(f"spotify:{spotify_id}", weight, songs)
+        return list(found.values())
+
+    def _song_of(self, db: Session, user_id: int, state: RadioState, video_id: str) -> RadioEntry | None:
+        """The name of a source, which is a song of the radio or of the library."""
+        entry = next((entry for entry in state.entries if entry.youtube_id == video_id), None)
+        if entry is not None:
+            return entry
+        track = db.scalar(
+            select(Track)
+            .where(
+                or_(Track.youtube_id == video_id, Track.source_id == video_id),
+                Track.uploaded.is_(False),
+                in_library(user_id),
+            )
+            .limit(1)
+        )
+        return track_entry(track) if track is not None else None
+
     def _suggestions(
-        self, db: Session, user_id: int, state: RadioState, fitting: Companions | None
+        self,
+        db: Session,
+        user_id: int,
+        state: RadioState,
+        fitting: Companions | None,
+        spotify: Sequence[SpotifyRadio],
+        used: Sequence[RadioEntry],
     ) -> list[RadioEntry]:
         """One more page of every source as one list, without songs of the library that sound like something
         else. A source that YouTube has nothing for is left out, unless it is the last one."""
@@ -730,7 +798,7 @@ class RadioHub:
                     music.radio(source.youtube_id) if source.next is None else music.radio_page(source.next)
                 )
             except YtMusicError as exc:
-                if exc.code == "ytmusic_rate_limited" or len(state.sources) == 1:
+                if exc.code == "ytmusic_rate_limited" or (len(state.sources) == 1 and not spotify):
                     raise
                 logger.info("No suggestions for %s: %s", source.youtube_id, exc.detail)
                 state.sources.remove(source)
@@ -747,11 +815,50 @@ class RadioHub:
             source.youtube_id: source.weight * opinions.of_source(source.youtube_id)
             for source in state.sources
         }
-        entries = self._entries(db, user_id, [songs[video_id] for video_id in fuse(ranks, weights)])
+        for radio in spotify:
+            weights[radio.source] = radio.weight * opinions.of_source(radio.source)
+        self.add_spotify(state.seed.entry, songs, ranks, weights, spotify, used)
+        entries = self.look_up(db, user_id, [songs[video_id] for video_id in fuse(ranks, weights)])
         for entry in entries:
             entry.sources = [source for source, videos in ranks.items() if entry.youtube_id in videos]
         unfit = fitting.unfit if fitting is not None else frozenset()
         return [entry for entry in entries if entry.track_id not in unfit]
+
+    def add_spotify(
+        self,
+        seed: RadioEntry,
+        songs: dict[str, YtmRadioSong],
+        ranks: dict[str, dict[str, int]],
+        weights: dict[str, float],
+        spotify: Sequence[SpotifyRadio],
+        used: Sequence[RadioEntry],
+    ) -> None:
+        """Add the songs and ranks of Spotify. What YouTube suggests as well only gets a better place; of the
+        others the best few are searched for, because every search takes time."""
+        if not spotify:
+            return
+        ours = {video_id: _suggested(song) for video_id, song in songs.items()}
+        theirs: dict[str, RadioEntry] = {}
+        for radio in spotify:
+            videos = ranks[radio.source] = {}
+            for rank, song in enumerate(radio.songs):
+                video_id = next((id_ for id_, other in ours.items() if is_same_recording(song, other)), None)
+                if video_id is None:
+                    video_id = song.youtube_id
+                    theirs.setdefault(video_id, song)
+                videos.setdefault(video_id, rank)
+        order = [theirs[id_] for id_ in fuse(ranks, weights) if id_ in theirs]
+        wanted = select_songs(seed, order, used, size=MAX_FROM_SPOTIFY, mostly_new=False)
+        found = self._spotify.videos(wanted)
+        for track in found.values():
+            songs.setdefault(track.youtube_id or "", YtmRadioSong(track, is_video=False))
+        for radio in spotify:
+            videos = {}
+            for id_, rank in ranks[radio.source].items():
+                video_id = (found[id_].youtube_id or "") if id_ in found else id_
+                if video_id in songs:
+                    videos.setdefault(video_id, rank)
+            ranks[radio.source] = videos
 
     def _drop_waiting(self, db: Session, radio: RunningRadio) -> None:
         """Before other songs come: only what has played stays. What is in the queue already goes when the
@@ -783,20 +890,9 @@ class RadioHub:
         score, video = max(rated, key=lambda pair: pair[0], default=(0, None))
         return video.youtube_id if video is not None and score >= GOOD_SCORE else None
 
-    def _entries(self, db: Session, user_id: int, songs: Iterable[YtmRadioSong]) -> list[RadioEntry]:
+    def look_up(self, db: Session, user_id: int, songs: Iterable[YtmRadioSong]) -> list[RadioEntry]:
         """The suggestions, with the tracks for those that are there already."""
-        entries = [
-            RadioEntry(
-                youtube_id=song.track.youtube_id or "",
-                title=song.track.title,
-                artists=list(song.track.artists),
-                album=song.track.album,
-                duration_s=song.track.duration_s,
-                thumbnail_url=song.track.thumbnail_url,
-                is_video=song.is_video,
-            )
-            for song in songs
-        ]
+        entries = [_suggested(song) for song in songs]
         there = usable_tracks(db, user_id, [entry.youtube_id for entry in entries], private=True, keep=False)
         wanted = {
             entry.youtube_id: Song(entry.title, entry.artists[0], entry.duration_s, entry.youtube_id)
@@ -843,18 +939,7 @@ class RadioHub:
             .options(selectinload(Track.artist), selectinload(Track.guests))
         )
         tracks = {track.id: track for track in rows}
-        return [
-            RadioEntry(
-                youtube_id=track.youtube_id,
-                title=track.title,
-                artists=[artist.name for artist in (track.artist, *track.guests)],
-                duration_s=track.duration_s,
-                known=True,
-                track_id=track.id,
-            )
-            for track_id in ids
-            if (track := tracks.get(track_id)) is not None
-        ]
+        return [track_entry(track) for track_id in ids if (track := tracks.get(track_id)) is not None]
 
     # --- loading and playing ------------------------------------------------------------------------------
 
@@ -998,10 +1083,100 @@ class RadioHub:
             return True
         if track is not None:
             self._delete(db, [track])
-        if not self._make_room(db, radio):
+        track = self._borrow(db, user_id, entry, soon=soon, radio=radio)
+        if track is None:
             return False
+        entry.state, entry.track_id = "loading", track.id
+        return True
+
+    def lend(
+        self,
+        db: Session,
+        user: User,
+        song: RadioEntry,
+        soundcloud_url: str | None,
+        *,
+        blocked: str | None,
+        again: bool,
+    ) -> Track:
+        """The track of a song that the user wants to hear now, from the library or borrowed like a song of a
+        radio. It may still be loading. `blocked` is why YouTube loads nothing at the moment. Who asks `again`
+        about the same tap gets a failure instead of a new try. Commits."""
+        with self._lock:
+            begin_write(db)
+            track = usable_tracks(db, user.id, [song.youtube_id], private=True, keep=False).get(
+                song.youtube_id
+            )
+            failed = track is not None and track.status == "failed"
+            if track is not None and (track.status == "ready" or (failed and again)):
+                db.commit()
+                return track
+            if blocked is not None and soundcloud_url is None:
+                raise AppError(503, blocked, "YouTube blocks the server at the moment")
+            if track is not None and failed and track.temporary_until is not None:
+                self._delete(db, [track])
+                track = None
+            if track is None:
+                track = self._borrow(db, user.id, song, soon=True, soundcloud_url=soundcloud_url)
+            if track is None:
+                raise AppError(409, "too_many_borrowed", "Every borrowed song is in the queue")
+            db.commit()
+            return track
+
+    def finished(self, db: Session, user_id: int, track_id: int, youtube_id: str) -> None:
+        """A lent song was loaded, or failed: then nothing of it stays. It is looked at again, because an
+        import may have kept it or begun anew, and its id may belong to another song. Commits."""
+        with self._lock:
+            begin_write(db)
+            track = db.get(Track, track_id, populate_existing=True)
+            if track is None or track.private_to != user_id or track.youtube_id != youtube_id:
+                return
+            # A radio looks after its own songs.
+            for radio in self.radios.get(user_id, {}).values():
+                if any(
+                    entry.state == "loading" and entry.track_id == track_id for entry in radio.state.entries
+                ):
+                    return
+            if track.status == "failed" and track.temporary_until is not None:
+                self._delete(db, [track])
+            elif track.status in ("ready", "failed"):
+                self._delete_done_jobs(db, [track_id])
+            db.commit()
+
+    def _delete_done_jobs(self, db: Session, track_ids: Sequence[int] | None = None) -> None:
+        """The hidden jobs that loaded borrowed songs; without ids all that ended a while ago."""
+        done = (
+            ~select(ImportJobItem.id)
+            .where(
+                ImportJobItem.job_id == ImportJob.id,
+                ImportJobItem.status.in_(("queued", "downloading", "processing")),
+            )
+            .exists()
+        )
+        statement = delete(ImportJob).where(ImportJob.url == RADIO_JOB_URL, done)
+        if track_ids is None:
+            statement = statement.where(ImportJob.created_at < self.now() - JOBS_FOR)
+        else:
+            jobs = select(ImportJobItem.job_id).where(ImportJobItem.track_id.in_(track_ids))
+            statement = statement.where(ImportJob.id.in_(jobs))
+        db.execute(statement.execution_options(synchronize_session=False))
+
+    def _borrow(
+        self,
+        db: Session,
+        user_id: int,
+        entry: RadioEntry,
+        *,
+        soon: bool,
+        radio: RunningRadio | None = None,
+        soundcloud_url: str | None = None,
+    ) -> Track | None:
+        """A temporary track that the worker loads; None when there is no room for it."""
+        if not self._make_room(db, user_id, radio):
+            return None
         until = self.now() + KEEP_FOR
-        track = self._new_track(db, user_id, entry, private_to=user_id, temporary_until=until)
+        track = new_track(db, user_id, entry, self.now(), private_to=user_id, temporary_until=until)
+        track.soundcloud_url = soundcloud_url
         job = ImportJob(
             user_id=user_id,
             url=RADIO_JOB_URL,
@@ -1012,40 +1187,8 @@ class RadioHub:
             private=True,
             created_at=self.now(),
         )
-        _add_items(db, job, [(entry, track)])
+        add_items(db, job, [(entry, track)])
         catalog.reindex_tracks(db, [track.id])
-        entry.state, entry.track_id = "loading", track.id
-        return True
-
-    def _new_track(
-        self,
-        db: Session,
-        user_id: int,
-        entry: RadioEntry,
-        *,
-        private_to: int | None,
-        temporary_until: datetime | None = None,
-    ) -> Track:
-        name = entry.artists[0]
-        artist = catalog.get_or_create_artist(db, name)
-        track = Track(
-            youtube_id=entry.youtube_id,
-            title=title_with_guests(entry.title, name),
-            artist=artist,
-            album=catalog.get_or_create_album(db, artist, entry.album) if entry.album else None,
-            duration_s=entry.duration_s,
-            status="pending",
-            # The title of a music video is cleaned up after the download.
-            needs_metadata=entry.is_video,
-            source_title=entry.title,
-            source_channel=f"{name} - Topic",
-            added_by=user_id,
-            added_at=self.now(),
-            private_to=private_to,
-            temporary_until=temporary_until,
-        )
-        db.add(track)
-        catalog.set_guests(db, track, entry.artists)
         return track
 
     def _take_loaded(self, db: Session, radio: RunningRadio) -> bool:
@@ -1093,6 +1236,11 @@ class RadioHub:
     def clean_up(self) -> int:
         """Delete the songs nobody kept. Returns how many."""
         with self._lock, self._session_factory() as db:
+            self._delete_done_jobs(db)
+            db.commit()
+            # SQLite gives the ids above the highest one again. An app that was closed for some days still has
+            # these songs in its queue, and would show the new ones with their names.
+            newest = db.scalar(select(func.max(Track.id)))
             old = [
                 track
                 for user_id in db.scalars(
@@ -1100,6 +1248,7 @@ class RadioHub:
                 ).all()
                 if user_id is not None
                 for track in self._unused(db, user_id, before=self.now())
+                if track.id != newest
             ]
             if not old:
                 return 0
@@ -1143,17 +1292,17 @@ class RadioHub:
             statement = statement.where(Track.temporary_until < before)
         return [track for track in db.scalars(statement) if track.id not in needed]
 
-    def _make_room(self, db: Session, radio: RunningRadio) -> bool:
-        """Whether one more song of the radio fits, after deleting the oldest ones."""
+    def _make_room(self, db: Session, user_id: int, radio: RunningRadio | None) -> bool:
+        """Whether another borrowed song fits, after deleting the oldest ones. `radio` is what it is for."""
         count = db.scalar(
             select(func.count(Track.id)).where(
-                Track.private_to == radio.user_id, Track.temporary_until.is_not(None)
+                Track.private_to == user_id, Track.temporary_until.is_not(None)
             )
         )
         too_many = (count or 0) - MAX_TEMPORARY + 1
         if too_many <= 0:
             return True
-        old = self._unused(db, radio.user_id, loading=radio)[:too_many]
+        old = self._unused(db, user_id, loading=radio)[:too_many]
         if old:
             self._delete(db, old)
         return len(old) == too_many
@@ -1202,7 +1351,40 @@ class RadioHub:
         publish_after_commit(db, changed("radio", radio.user_id))
 
 
-def _add_items(db: Session, job: ImportJob, songs: Sequence[tuple[RadioEntry, Track]]) -> None:
+def new_track(
+    db: Session,
+    user_id: int,
+    entry: RadioEntry,
+    now: datetime,
+    *,
+    private_to: int | None,
+    temporary_until: datetime | None = None,
+) -> Track:
+    """The track of a song that still has to be loaded."""
+    name = entry.artists[0]
+    artist = catalog.get_or_create_artist(db, name)
+    track = Track(
+        youtube_id=entry.youtube_id,
+        title=title_with_guests(entry.title, name),
+        artist=artist,
+        album=catalog.get_or_create_album(db, artist, entry.album) if entry.album else None,
+        duration_s=entry.duration_s,
+        status="pending",
+        # The title of a music video is cleaned up after the download.
+        needs_metadata=entry.is_video,
+        source_title=entry.title,
+        source_channel=f"{name} - Topic",
+        added_by=user_id,
+        added_at=now,
+        private_to=private_to,
+        temporary_until=temporary_until,
+    )
+    db.add(track)
+    catalog.set_guests(db, track, entry.artists)
+    return track
+
+
+def add_items(db: Session, job: ImportJob, songs: Sequence[tuple[RadioEntry, Track]]) -> None:
     """Saves a new job that loads the songs."""
     db.add(job)
     db.flush()
@@ -1219,6 +1401,30 @@ def _add_items(db: Session, job: ImportJob, songs: Sequence[tuple[RadioEntry, Tr
         )
     db.flush()
     refresh_job(job)
+
+
+def _suggested(song: YtmRadioSong) -> RadioEntry:
+    return RadioEntry(
+        youtube_id=song.track.youtube_id or "",
+        title=song.track.title,
+        artists=list(song.track.artists),
+        album=song.track.album,
+        duration_s=song.track.duration_s,
+        thumbnail_url=song.track.thumbnail_url,
+        is_video=song.is_video,
+    )
+
+
+def track_entry(track: Track) -> RadioEntry:
+    """A song of the library."""
+    return RadioEntry(
+        youtube_id=track.youtube_id,
+        title=track.title,
+        artists=[artist.name for artist in (track.artist, *track.guests)],
+        duration_s=track.duration_s,
+        known=True,
+        track_id=track.id,
+    )
 
 
 def _is_shown(entry: RadioEntry, there: Collection[int]) -> bool:

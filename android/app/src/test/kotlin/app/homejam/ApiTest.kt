@@ -87,6 +87,45 @@ class ApiTest {
         assertEquals(1, other.requestCount)
     }
 
+    private fun song(client: Api, range: String? = null): String = runBlocking {
+        val request = Request.Builder().url(client.url(MediaPath.stream(7, "song")))
+        if (range != null) request.header("Range", range)
+        client.client.newCall(request.build()).await { it.body.string() }
+    }
+
+    @Test
+    fun `gets songs from a node without telling it who asks`() {
+        val origin = originOf(server.url("/").toString())
+        var available = false
+        val direct = Api({ origin }, { "ba_secret" }, "client", { available })
+        server.enqueue(MockResponse(body = "server"))
+        assertEquals("server", song(direct))
+        assertEquals("/api/tracks/7/stream?v=song", server.takeRequest().target)
+        available = true
+        val way = MockResponse(code = 307, headers = okhttp3.Headers.headersOf("Location", other.url("/m/x").toString()))
+        server.enqueue(way)
+        other.enqueue(MockResponse(body = "node"))
+        assertEquals("node", song(direct, "bytes=5-"))
+        assertEquals("/api/tracks/7/stream?v=song&direct=1", server.takeRequest().target)
+        val seen = other.takeRequest()
+        assertEquals("bytes=5-", seen.headers["Range"])
+        assertNull(seen.headers["Authorization"])
+        assertNull(seen.headers["X-Client-Id"])
+        // The next piece goes there without asking the server.
+        other.enqueue(MockResponse(body = "node"))
+        assertEquals("node", song(direct, "bytes=9-"))
+        assertEquals("bytes=9-", other.takeRequest().headers["Range"])
+        // The node is gone: the same request gets the song from the server, and does not try that way again.
+        server.enqueue(MockResponse(body = "server"))
+        other.enqueue(MockResponse(code = 404))
+        assertEquals("server", song(direct))
+        assertEquals("/api/tracks/7/stream?v=song", server.takeRequest().target)
+        server.enqueue(MockResponse(body = "server"))
+        song(direct)
+        assertEquals("/api/tracks/7/stream?v=song", server.takeRequest().target)
+        assertEquals("/api/tracks/7/stream?v=song&offline=1", MediaPath.download(7, "song"))
+    }
+
     @Test
     fun `reads error codes`() = runBlocking {
         server.enqueue(MockResponse(code = 409, body = """{"error": {"code": "not_active", "message": "x"}}"""))

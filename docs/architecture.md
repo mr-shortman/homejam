@@ -48,7 +48,7 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Spotify imports are reviewed before anything is downloaded.** They are playlists and artists without a later re-sync. Links end at 500
   tracks, CSV files have no limit.
 - **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
-- **Only the radio and liked artists bring songs from outside.** The radio (decided 2026-12-23, before that recommendations were not
+- **Only the radio, liked artists and the explore page bring songs from outside.** The radio (decided 2026-12-23, before that recommendations were not
   wanted) begins with a song somebody chose. YouTube Music suggests what follows, never what others on this server hear, because that would tell what they hear.
 - **An artist with a heart is a subscription** (`releases.py`, decided 2026-12-28; before that subscriptions were not wanted). The server looks
   for new releases once a day and imports them for that user, private or shared as the setting for imports says. It takes what came out since
@@ -63,6 +63,15 @@ why. Names, fields and limits are in the code; when this document and the code d
   page of an artist only show in the row of the artists.
 - **Songs of a radio are borrowed.** They belong only to the listener, are in no list and disappear after 48 hours. A like, a playlist
   or "Keep" makes them normal songs, private or shared like an import. Nothing comes into the shared library by itself.
+- **A search result plays at once** (`api/instant.py`, decided 2026-12-28). It is borrowed like a song of a radio, so trying something out
+  leaves no trace in the library; "+" keeps it. Of a search only the song itself plays, nothing follows it, because more would be downloads
+  nobody asked for. In a party the song joins the queue instead (§5).
+- **The explore page is the place for what is not in the library** (`explore.py`, decided 2026-12-29). It has a page of its own, to which a card
+  on the home page leads: about 30 songs and eight artists for today, new releases, and the moods and genres of YouTube Music. The
+  home page itself still suggests only what is there. What somebody explores is only for them: friends do not see it.
+- **After a song of a list the others play** (`follow.py`): of the explore page, a mix, and an album of YouTube Music. Two are loaded in
+  advance, not the whole list as for a radio, because most lists are left after some songs. With only one, whoever skips quickly would
+  run out of them, and "next" at the end of the queue begins it anew. In a party a tap adds only the one song: the queue belongs to everybody.
 - **What somebody skips in a radio is only for them,** also hidden from admins, and can be deleted in the settings.
 - **Not wanted:** video, splitting mixes by chapters, Subsonic API.
 - **Ideas for later:** crossfade on Chromecast, Sonos and DLNA, forking, merging and following playlists without a connection, desktop app for
@@ -155,12 +164,19 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 - **Music folders are only read** (`folders.py`). The songs are played from there, nothing in them is ever written, moved or deleted, and
   they can be mounted read-only. The configuration names them, an admin puts them into use and decides for each whether everybody or
   one account sees the songs. A path never comes from a client. The older `IMPORT_FOLDER` is something else: an inbox that is copied.
-- **The data folder still gets an AAC file and the cover of every song,** because offline files, parties and speakers need them. The FLAC
-  stream comes from the file itself without a copy: `flac.py` replaces the blocks with tags and pictures while it is sent.
+- **The FLAC stream comes from the file itself without a copy:** `flac.py` replaces the blocks with tags and pictures while it is sent.
+- **A lossless song gets its AAC file when somebody needs it** (`copies.py`, decided 2026-12-29): the files for all songs took a quarter of
+  the space of the collection, and most of them were never played. An admin can have them made in advance. Such a track is `ready` without
+  the file, so whatever needs AAC goes through `Copies.path`, never to the path of the file. The import only measures and makes the cover.
+- **An AAC file is finished before its first byte is sent.** Players ask for ranges and need the size. Waiting costs 2 seconds on a PC and
+  10 on a Raspberry Pi 4, so parties and bridges have the next song made early. Lossy songs keep a file, because every device needs it.
+- **Only the files used last stay** (`MUSIC_COPIES_GB`), by the access time that `Copies` sets itself. None goes while its original cannot
+  be read. The files of cuts stay as well.
+- **Analyzers get an AAC file that is deleted afterwards.** They hear the whole library once, and FLAC files would fill the upload of a home for days.
 - **Tags count first, the place fills the gaps** (`uploads.read_path`): artist, album, year, disc and number, and `cover.jpg` when no picture is embedded.
 - **A file is recognized by its content,** the audio alone when its tags changed, so a renamed folder keeps likes and playlists. When tags
   change, only the fields that differ from the last scan change the song: what somebody corrected in the app stays.
-- **A file that is gone leaves its song,** which still plays from the AAC file. An empty or unreadable folder is taken for a drive that is not
+- **A file that is gone leaves its song,** which still plays while there is an AAC file. An empty or unreadable folder is taken for a drive that is not
   mounted and changes nothing. The admin removes songs without a file with one button. A song deleted in the app does not come back.
 - **Songs from folders are compared with the rest of the library, not with each other:** a collection has a song on the album and on a
   sampler. One the library has from elsewhere waits under "Audio quality", like every new audio for a known song.
@@ -179,7 +195,7 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
   database, above all the covers, which are small and needed all the time. The names below both folders are the same as in one folder.
 - **What crosses that line goes through `paths.move`:** a rename fails between two disks, and also between two mounts of one disk.
 - **No audio although the library has songs means that the disk is not mounted.** The server then refuses to start: otherwise it would
-  fill the disk below the mount point.
+  fill the disk below the mount point. The server leaves an empty `.homejam` there, because all songs may be in music folders without a file here.
 - **The move is made by `relocate.py` in a container, not by the server.** It copies while the server runs, then once more without it,
   and the database through SQLite. The old folders do not change, so every error leads back to them. A mark in the new
   folder allows to replace what is in there; without it nothing that exists is touched.
@@ -195,6 +211,12 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
   the receiver takes only files it asked for.
 - **Nothing is matched by row ids.** Songs are the same by their audio id, else by title, artist and length like own files, each one only once.
   Playlists are the same by the moment they were created, else by owner and name. That is what makes a second transfer bring only what is new.
+- **The database of the other server lies next to the own one, not next to the audio,** which may be on a network drive where SQLite does
+  not work. An error of the disk is never reported as a broken library (`storage_errors.py`): 507 means that the sender tries again.
+- **Files over 4 MB come in parts,** and the receiver says where to go on. Proxies limit the size and the duration of a request, so with whole
+  files a large one could begin again forever. The receiver announces it with `part_bytes`; older servers get and send whole files.
+- **Only a code that is worth nothing is forgotten after a failure.** Everything else can be repeated with the same one.
+- **A file that cannot be read stays behind, a missing audio folder stops the transfer:** without the disk every song would look deleted.
 - **The library is compared again under the write lock.** Songs may come and go during hours of copying. When a file is missing then,
   copying goes on.
 - **What is here wins:** titles, covers, playlists and settings stay. Only the audio of a shared song may be replaced, by a lossless one.
@@ -226,6 +248,7 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 | `bs_` (iOS shortcut) | only `POST /api/shortcut/import` | no |
 | `bb_` (bridge) | only `/api/bridge/` | no |
 | `bn_` (analyzer) | only `/api/analyzer/`, as long as its owner is an admin | no |
+| `bd_` (node) | only `/api/node/`; backups are encrypted there, songs and searches it loads for the server are not | no |
 
 The database stores HMACs of login and API tokens. A party stores a hash of each guest token. HTTPS cookies are Secure,
 HttpOnly and SameSite=Lax, scoped to the host with path `/`. Local HTTP development drops the `__Host-` prefix and Secure flag.
@@ -288,6 +311,11 @@ All of these are unofficial and change without notice.
   fast client needs two requests per song, the default clients three, so with them the pause is half as long again. After a rest
   three start at once, and the pauses are made up for afterwards: a radio needs its first songs soon. Single songs go before
   playlists, albums and artists. Only network and unknown errors are retried.
+- **A song that somebody waits for goes first** (`Worker.hurry`): it has a slot of its own and passes the pauses, up to ten in a row, which
+  the other downloads make up for. It is not streamed from YouTube while it loads: of the seconds until it plays, the audio itself takes 0.2.
+  What takes long is the question to YouTube (2 s on a Raspberry Pi 4) and the work afterwards. So that runs side by side, and the loudness
+  is measured before the song begins. Otherwise the volume would jump in the middle of it. YouTube answers a shorter question, without the
+  page of the video, with a bot check.
 - **When YouTube blocks the server, all its downloads wait** (`Brake` in `worker.py`): 15 minutes, then 30, then an hour each time. Then a
   single download shows whether it is over. Every request during a block could make it longer. SoundCloud and own files go on, new
   cookies end the wait. A song that is blocked five times fails, because it may be this video alone.
@@ -309,6 +337,10 @@ All of these are unofficial and change without notice.
 - **Spotify** is read with the anonymous token of its embed page and persisted queries of the web player. When imports answer
   `spotify_unavailable`, a new query hash in the environment repairs it without a release. The official API is no option: since February
   2026 it returns playlist items only to their owner, with Premium. Private playlists come in as CSV.
+  An account would not help the suggestions either: the recommendations of the API are closed to new apps, and it could be blocked.
+- **Similar artists** stand on the page of an artist of YouTube Music. They are those its page names, together with those of Spotify; those
+  both name come first. If the two have nobody in common, Spotify probably means somebody else with this name, and only YouTube Music
+  counts. They are a request of their own, and the page is complete without an answer.
 
 ## 4. Playback on several devices
 
@@ -356,6 +388,11 @@ One session per user, one device that makes the sound, all others control it, li
 - **No gaps between tracks.** A browser needs up to 100 ms from `play()` to the first sound, and `ended` comes after the last one. So the
   web app starts the next track that much earlier in its second element and learns the time from every start (`player/gapless.ts`). Media3 and
   the `AVQueuePlayer` do it by themselves. Speakers of a bridge get the next track in advance (§7). The PWA on an iPhone (one element) still has a gap.
+- **A skip is heard at once, because the beginning of the next track is loaded** (since 2026-12-29) as soon as the current one has its reserve, so it
+  never takes the connection away from what is heard. Only one track, and only about ten seconds of it: whoever skips a lot should not
+  pay with whole songs. Android uses the preloading of Media3, iOS the second player that the crossfade has anyway. A browser cannot be told
+  how much to load: it takes only the start (`preload="metadata"`) when it says that the connection costs by the amount, otherwise what it likes.
+- **An error of the beginning is old when its track is skipped to.** It must not count as a broken song: the apps load it again first.
 - **A crossfade needs two players,** also in the native apps. When it begins the two change places and the session is at the next track already, so
   the end of a track that fades out belongs to nobody any more.
 
@@ -373,6 +410,8 @@ One session per user, one device that makes the sound, all others control it, li
 
 - Only one `<audio>` element and no preload: iOS allows `play()` without a tap only on an element that was started by a tap. So there is no
   crossfade either.
+- An element also plays without a tap when `load()` was called on it in one (`primeSound`). A search result needs that, because it plays
+  only seconds after the tap.
 - `audio.volume` is read-only, so no normalization. Web Audio is not used, because it can break playback in the background.
 - ±10 s handlers of the media session are left out: they would replace previous/next on the lock screen.
 - A web app has no share target there, hence the shortcut with its own token.
@@ -410,7 +449,7 @@ One session per user, one device that makes the sound, all others control it, li
   the system may delete it, and the offline mode does not use it. It holds private songs too, despite their `no-store`, because the folder
   belongs to the app, and logging out empties it.
 - **On iOS the cache keeps only the next AAC song in the queue.** `AVPlayer` does not hand out what it streams. The next
-  AAC song is loaded as a file in the second half of the current one and then played from it. FLAC streams use the native player directly. Reading along with a resource loader would put
+  AAC song is loaded as a file in the second half of the current one and then played from it; its ten seconds for a skip come twice. FLAC streams use the native player directly. Reading along with a resource loader would put
   every start of a song at risk.
 - **Without a connection the downloads answer the requests of the pages** (`offline/answers.ts`, `OfflineLibrary.swift`, `OfflineLibrary.kt`), so pages need no
   second way to load. Lists contain only what is here; playlists and albums stay complete, with the missing songs grayed out. One failed request
@@ -461,8 +500,23 @@ shows it.
 - **Everybody may do everything with the queue and the playback.** Only the host removes people, opens the party for guests and ends it.
   When the host leaves, whoever has been there longest takes over. After 12 hours without music the party ends.
 - **Internal or public.** Only invited users see a party; everybody in it may invite. The host can add a link with a QR code. Whoever has it
-  gets a small page without an account, also without a name, to add songs: at most 5 waiting ones, only the own ones can be removed.
-- **Private songs cannot be in a party,** not even for the user they belong to.
+  gets a small page without an account, also without a name, to search and add songs: at most 5 waiting ones, only the own ones can be removed.
+- **A party plays every song that can be found** (`party_songs.py`, decided 2026-12-29), not only those of the library. The song is in the queue
+  at once and loads while others play. As long as it loads it is never the next one: the next that is ready plays before it, and it stays the first
+  in line. So there is no silence, and nobody waits while music plays. One that cannot be loaded leaves the queue, and who added it reads why.
+- **"Play now" is an action of its own,** because a tap only adds the song. The current song goes on until the new one is there. Whoever
+  skips meanwhile takes the wish back.
+- **These songs are borrowed like those of a radio, but by everybody:** a shared track with `temporary_until`, which all can play and which is
+  in no library. It goes 48 hours after it was added, but never while a party or a queue has it. A like, a playlist or an import makes it a normal
+  shared song, also for users who import in private, because everybody in the party has it already. Only a private import gets an own copy.
+- **The best result of a search is loaded in advance while nothing plays,** the only time somebody would wait: 4 to 5 seconds on a Raspberry Pi.
+  All parties together do that 30 times an hour at most, because YouTube counts these requests as well.
+- **Private songs from YouTube or SoundCloud get a copy for the party** when their owner adds them, with the same files and without loading. The
+  private one stays private. Files the user uploaded cannot be in a party. When a party starts, the borrowed songs of the host's queue come along,
+  and what the host imported in private does not: nobody chose it for the others.
+- **Guests only name what the server found for them** (`FoundSongs`). With links or titles of their own anybody with the address could load and
+  show anything. Their songs last 15 minutes at most, their searches and downloads have a limit per guest and per party, and the host can
+  switch the search online off.
 - **A play counts for all users in the party,** also when their own device is silent; the server counts.
 - **A party survives a restart of the server.** Pages play on meanwhile and stay speakers when they come back within 45 s.
 - **The iOS app follows with its own port** (`PartySync.swift`, `PartySound.swift`, see [ios-app.md](ios-app.md)). It does not tick when speakers are
@@ -499,6 +553,13 @@ shows it.
   a sad techno edit was full of party remixes. So it is also asked for the radios of three songs of the library that go with the
   first one, and of the last two that the user heard in this radio. What several of them suggest comes first. The first song counts most,
   but little if it has no album (then YouTube Music hardly knows it) or if the user chose another mood.
+- **Spotify is one more source, never a condition** (`spotify_suggestions.py`, since 2026-12-28). Its radios are asked for the first song, the
+  song of the library that goes with it best, and the one heard last. What YouTube Music suggests as well only gets a better place, because
+  the names are compared without a request. Of the others the best ten per page are searched for on YouTube Music, where all songs come from.
+- **A song only counts as the same with the same version** (`radio_rules.is_same_recording`): the first hit for the techno remix of a piano
+  piece is the piano piece, and its radio would be classical music. Without a sure match Spotify is left out.
+- **When Spotify does not answer, nobody notices.** After an error it is not asked for ten minutes, then for twice as long each time, so
+  a radio never waits for it again and again. Only the log says so. Nothing in the apps names it as the source.
 - **Sound alone is not enough for that.** The fingerprints of MuQ-MuLan hear the genre: next to sad techno they put party techno, too. Two
   directions among the same fingerprints, happy to sad and calm to hard, tell the mood apart. They are made of texts once
   (`scripts/mood-axes.py`) and are part of the code, so the server loads no model for them. The genre stays first, because with more
@@ -531,6 +592,30 @@ shows it.
 - **In lists `in_library` instead of `visible_to`:** a borrowed song may be played, liked and opened, but nobody has it.
 - **All apps begin a radio the same way** (`startRadio` in `store.ts`, `QueueRules.kt` and `QueueRules.swift`, cases in
   `queue-cases.json`): the song goes on when it plays already, and what the user queued stays. The server has no copy of this rule.
+
+### Explore page and lists (`explore.py`, `follow.py`)
+
+- **YouTube Music is asked for the radios of six songs the user heard or liked lately,** one of each artist, others every day, and Spotify for
+  three of them. Of each radio one song is taken in turn. As one list by rank, as in a radio, the page was full of the greatest hits, because
+  songs of different kinds have only those in common.
+- **The page stays the same for a day** (UTC) and is stored, because making it takes 25 to 30 requests and some seconds. It is made when somebody
+  opens it, and prepared by the hourly tick for those who did in the last two weeks. For all others nothing is asked. Songs and artists
+  come back only when nothing else is left, those from the longest ago first.
+- **The apps hear with the topic `radio` that it is there.** A topic of its own would be unknown to older apps. In case it gets lost they
+  ask every five seconds.
+- **A mix is the radio of a playlist, not the playlist** (`YtMusicClient.mix`). Without an account the playlists for moods and genres contain
+  the music videos, with intros and without albums; their radio has the recordings of the albums. It brings others every time, so the
+  answer is kept for twelve hours. Playlists that users of YouTube Music made are left out.
+- **The server puts the next songs into the queue,** so that it works on every device and speaker, also when the app sleeps. The app plays the tapped song
+  with the context `explore` and the id of its track, and sends the rest of the list with the request for it (`then`). As long as the
+  session has this context and plays, the server goes on. While the shuffle is on, it draws from the rest.
+- **Clearing the queue ends the list.** The server only sees that all songs it had added are gone without having played. A single one that is taken
+  out does not end it, as long as another one is there.
+- **The lists are only in memory.** After a restart of the server the music ends with what is in the queue.
+- **Apps can be newer than the server:** without `can_explore` in `/api/auth/me` they play a song of an album alone, and without `explore_covers`
+  in the answer for the home page they show no card.
+- **The newest track is never cleaned up** (`RadioHub.clean_up`). SQLite gives the ids above the highest one again, and an app that was closed for
+  some days still knows the old song by this id. It would show the new one with its name.
 
 ## 7. Bridge (`bridge/`)
 
@@ -600,6 +685,8 @@ the browser for them.
 - **The player has the whole queue** (`PlayerCore`), so that Media3 changes tracks without a gap and also while the phone sleeps.
   `PlayerEngine` keeps it and the session the same: a change of the session is played, and "the track is over" becomes an action of the session.
   Which track comes next is decided only by `QueueRules`. When that is another one than Media3 took, the player follows.
+- **Songs are asked for in pieces of 256 KB** (`PieceDataSource`). The player stops reading when it has enough, but the rest of an open answer comes in
+  anyway, with HTTP/2 up to 16 MB. Every skipped song cost all of its data that way. In a test with five songs it was 28.6 MB before and 9.1 MB after.
 - **The buttons of the notification and of headphones are actions of the session,** so they also work in a party. What the system does (a
   call, another app, unplugged headphones) is told apart from them: after a call the music goes on by itself.
 - **In a party** the player also has the whole queue and changes tracks by itself; `PartyPlayer` compares its position with the clock of the server
@@ -670,12 +757,105 @@ one: it cannot check it first (the page may talk only to its own server), and an
 - The description of the analyzer is kept because it takes hours to make: another text model could use it again.
 - The code of MOSS-Music is copied into the analyzer from its repository. The copy next to its weights computes something else.
 
-## 11. Not yet tried on real devices
+## 11. Nodes (`nodes.py`, `node_backup.py`, `node/`)
 
+Decided on 2026-12-28: backups in several places that belong to other people as well. Next step: [folders of nodes](plans/nodes.md).
+
+- **The node always calls,** like bridges and analyzers. The server sends requests through the event stream, and the node fetches the body or
+  brings the answer with a request of its own (`NodeHub`). One more round trip does not matter with packs of 16 MB, and plain HTTP goes
+  through every proxy.
+- **restic, and not a format of our own:** encryption, versions, checks, and everybody can read a backup without Homejam. It runs next to the server and
+  talks to `node_repository.py`, which speaks its REST protocol on a socket only the user of the server can open.
+- **A complete copy on every node** instead of parts on several: bringing it back needs one node and the key, not enough nodes at the same time.
+- **The node does not trust the server.** It never replaces a file, compares every file with its name, which is its hash, and keeps deleted ones for 30 days.
+  It cannot know whether a deletion is right, because it cannot read anything. Only locks are deleted at once. The days count while the node runs
+  (`Store._grow_older`), because a Raspberry Pi has no clock of its own.
+- **The server does not trust the node.** Names from a node are checked before restic sees them, and restic notices every changed byte. Only key files are
+  read before anybody can tell who wrote them, and they say how much memory they need: `node_repository.is_harmless_key` refuses the greedy ones.
+- **A pause ends restic.** `repair index` finds what was uploaded, so a pause, a lost line and a restart are the same thing and may last for days.
+  Stopping the process instead (`SIGSTOP`) would keep its memory, a lock and open requests.
+- **What an admin wants is in the database** (`wanted`, `paused_at`, `skip_until`, `ending`), and `_claim` chooses the next backup in one transaction with
+  it. In memory a pause could come a moment too late, and a restart forgot what was waiting.
+- **The event loop never waits for the database.** It sends the music, and SQLite has one writer: everything of the backups that writes runs in threads.
+- **An incomplete backup is no copy.** It has a tag in restic, and nothing older goes until there is a complete one. A chosen music folder that is
+  not there, or has no song any more, makes a backup incomplete: Docker shows an empty folder for a disk that is not mounted. Then the backup gets
+  the tag from the beginning. Bringing it back puts the newest one together with older ones, back to the last complete one.
+- **The limit is ours and not the one of restic,** so it can change while a backup runs.
+- **An empty folder is no new beginning** when there was a backup before: more likely the disk is not mounted.
+- **The backups begin when the admin has confirmed the key,** and the database keeps its fingerprint: a key that is gone is asked for and never replaced
+  in silence. It lies in the data folder, in clear text like everything else there: it protects
+  against whoever has the node, not against whoever has the server.
+- **One backup at a time,** with two processor cores and a small heap: 130 MB of memory for 30 GB of music instead of 425 MB, and still faster than any line.
+- **Slow means slower than usual,** by the median of three values against the last two weeks. A fixed limit would always warn about a Raspberry Pi
+  behind DSL. During a backup nothing is measured.
+- **A restore is prepared next to the data and then moved into place** (`restore.py`). What was there is only renamed, and every step can be repeated.
+- **Warnings are only for admins and only in the web app,** decided by the user: no mail, no push.
+
+### Loading music through nodes (`sources.py`, `node_loading.py`, `loading.py` in `node/`)
+
+Decided on 2026-12-29: a family of twelve people should not wait for one internet line, which YouTube allows about 300 songs per hour.
+
+- **Limits belong to a line, and a line to a place** (`Line`): pace, pause after a block, and the count of catalog requests. The place is what
+  the admin wrote, because nothing else tells it for sure: a node in the VPN may stand anywhere. Nodes without a place share the line of
+  the server. They allow no song more, but take work off it.
+- **A song goes to whoever has it soonest** (`Sources._best`): the wait for the pace plus how long songs took there lately. Nobody has to weigh
+  nodes by hand, and a slow line gets less by itself.
+- **The node loads and measures, the server decides.** The node runs yt-dlp and measures the loudness, the slowest step on a Raspberry Pi. What an
+  error means, which client is asked and how a catalog page is read stays on the server, so a change of YouTube Music needs no new nodes.
+  An old yt-dlp on a node does: after three songs that only the server could load it gets none for six hours, and admins are told.
+- **A node never costs a song.** What it cannot do the server does. While the server is blocked, such a song waits for the end of the block
+  (`ServerBlocked`), and only what the server itself tried counts as an attempt: a line of a node may come and go every minute. The word of a node is
+  enough only for `CERTAIN_CODES`, and for a radio, which takes another song instead.
+  The worker stops (`Brake` in `worker.py`) only when every line is blocked, and goes on as soon as one is free, also that of the server.
+- **After a block of its line the server is asked first,** and not a node beside it. YouTube may block only the node, which would then block the line
+  again and again. After three times in which the server could load and the node could not, the node gets no songs for six hours.
+- **Everything a node does has an end** (`SONG_S`, `QUESTION_S`), because it also says that it is still at it when yt-dlp hangs.
+- **YouTube Music and Spotify are asked by the server first,** because its way is the shortest. With more than about 20 requests in some minutes all
+  lines get the same. The next page of a list comes over the line of the first one: its visitor id was made there. Spotify stays
+  with one line for longer, because its token was made there.
+- **No tunnel for the server.** A general proxy on the node would be less code, but whoever takes over the server would be in the network of everybody
+  who runs a node. The node only knows addresses of songs, four hosts and six headers, and it follows no redirect.
+- **The cookies of the server never go to a node:** YouTube counts guests by them as well, and those of an account would be in strange hands. Every node keeps a guest of its own next to the backups.
+- **A node can send a wrong song,** and nobody notices. It cannot send more than that: names of files are made by the server, sizes are limited, and
+  ffmpeg opens them like uploads. It sees what is loaded and searched, but not for whom. So both sides have a switch, `LOAD_MUSIC` on the node
+  and the one in the admin area.
+- **Songs above 100 MB are loaded by the server,** because on the node they lie in memory until they are sent.
+
+### Songs on nodes (`node_music.py`, `uplink.py`, `music.py` and `delivery.py` in `node/`)
+
+Decided on 2026-12-29: friends share disks and lines, and the server stays the only one who decides. Its upload is 13 Mbit/s, enough for eleven lossless
+listeners. Moving the server to a faster line was no option.
+
+- **The same file is backup and source.** restic packs cannot be played, so songs lie on nodes a second time, as they are sent. The admin can leave
+  them out of the encrypted backup, which then has what nobody else keeps: private songs, the database, covers.
+- **Not encrypted.** A node should be easy to use with another server, and the files without Homejam. So private songs never go there, and whoever runs a
+  node decides what it takes. The id is in the name of the file: the folder needs no index that could be lost.
+- **Byte by byte what the server sends,** without tags. A player may get one part of a song from a node and the next one from the server.
+- **Copies count by place,** and only of nodes that were there in the last seven days. A copy only makes room for a more important one
+  (`node_music.plan`), so files do not wander with every play. A list of songs that is empty deletes nothing: that is a server set up anew.
+- **Moving songs away from the server is a choice of the admin,** off at first (`Copies.make_room`). It only deletes what the server keeps itself: a music
+  folder belongs to the operator and stays as it is, also when nobody plays anything in it.
+- **`Copies.path` is the only way to an AAC file,** and it knows all ways to one: here, made of the original, from a node, from YouTube again.
+- **The way to a node is a redirect with a signed address** (`direct=1`), and the players come back to the server when it breaks. The address is the
+  same for six hours, so that a browser may keep what it has. The key for it is made by the server and lives in both databases and nowhere else.
+- **The login never reaches a node.** Browsers and OkHttp leave it out at another host. Nobody could tell for the player of iOS, so that app
+  asks for the address before (`/direct`) and opens it without the login. Background downloads of iOS follow redirects by themselves, so they do not ask for one.
+- **The server itself tests the address of a node,** over IPv4 and only at public addresses: whoever runs the node chose it, and it must not lead
+  into the network of the server.
+- **Listeners reserve, everything else waits** (`Uplink`). Measuring would not work: a player takes a whole song in seconds and is quiet afterwards.
+  A lossless song that finds no room is refused, which all players answer by asking for AAC. That rule was there before.
+- **At home nothing counts.** Whoever has a private address does not use the line.
+- **`/api/auth/me` says whether there is a node that delivers** (`direct_songs`). Without one no player asks for it, and nothing is different.
+
+## 12. Not yet tried on real devices
+
+- Explore page: on an iPhone, on a real Android phone, and how long it takes to make on the Raspberry Pi.
+- Search results that play at once: in Safari on an iPhone as the very first sound after opening the app, and in the iOS app.
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app, and whether they go on to the next track by
   themselves. Snapcast and the local output were measured with a real snapserver and mpv, not on a Raspberry Pi.
 - Offline mode: Android and iOS, especially switching it on while a song that is not downloaded plays.
+- Nodes that send songs: a real node behind a router with its own domain, over mobile data, and iOS with its player.
 - Android phone: everything beyond the emulator, especially how the gestures and their vibration feel, Bluetooth, crossfade, and switching
   between Wi-Fi and mobile data.
 - Several Snapcast speakers at once and the question before taking one, on phones. The bridge was tried with a real snapserver and three clients.

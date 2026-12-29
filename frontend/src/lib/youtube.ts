@@ -27,3 +27,8 @@ export function splitLinks(text: string): string[] {
   }
   return links;
 }
+
+/** The page of a song, which is also what an import takes. */
+export function youtubeMusicUrl(youtubeId: string): string {
+  return `https://music.youtube.com/watch?v=${youtubeId}`;
+}

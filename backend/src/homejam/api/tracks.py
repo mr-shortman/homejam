@@ -8,14 +8,15 @@ from collections.abc import Collection
 from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import asc, desc, nulls_last, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from homejam import catalog, originals, paths
+from homejam import catalog, originals
 from homejam.api.imports import get_downloader, get_preview_cache
 from homejam.config import Settings
+from homejam.copies import Copies
 from homejam.cuts import Cut, set_cut
 from homejam.cutting import cut_track
 from homejam.db import get_db
@@ -46,12 +47,14 @@ from homejam.models import (
     User,
     utcnow,
 )
+from homejam.node_music import NodeMusic, default_rate
 from homejam.player import PlayerHub
 from homejam.playlists import can_remove_entry
 from homejam.schemas import ApiModel, TrackOut, track_out, track_outs
 from homejam.security import current_user
 from homejam.sharing import make_private, make_shared
 from homejam.sound import SoundHub
+from homejam.uplink import Paced, Uplink, is_at_home
 from homejam.uploads import UPLOAD_JOB_URL
 from homejam.visibility import (
     by_artist,
@@ -385,16 +388,22 @@ def list_track_playlists(
 
 def stream_response(
     db: Session,
-    settings: Settings,
+    request: Request,
     track_id: int,
     user_ids: Collection[int],
     version: str | None = None,
     *,
-    flac_for: Request | None = None,
+    lossless: bool = False,
+    direct: bool = False,
+    offline: bool = False,
 ) -> Response:
     """A ready track that one of the users sees, with HTTP range support; Starlette's FileResponse parses
-    `Range`. With the id of the whole audio as `version` a cut track is played uncut. `flac_for` is the
-    request that wants the lossless audio."""
+    `Range`. With the id of the whole audio as `version` a cut track is played uncut. `direct`: the player can
+    follow the way to a node that has the song, and comes back here when that does not work. `offline`:
+    nobody listens to it now, so it takes what listeners leave of the line."""
+    copies: Copies = request.app.state.copies
+    nodes: NodeMusic = request.app.state.node_music
+    uplink: Uplink = request.app.state.uplink
     track = get_visible_track_for_any(db, track_id, user_ids)
     if track.status != "ready":
         # A file upgrade keeps the existing version available until the new audio is complete.
@@ -413,28 +422,64 @@ def stream_response(
         logger.error("Track %s is ready but has no file path", track_id)
         raise AppError(404, "track_not_found", "Track file not found")
     whole = track.source_id is not None and version == track.source_id
-    file_path = paths.absolute(
-        settings, paths.audio_rel_path(version) if whole and version else track.file_path
-    )
+    audio_id = version if whole and version else track.youtube_id
     cache = "private, no-store" if track.private_to is not None else STREAM_CACHE_CONTROL
-    if flac_for is not None:
-        if (
-            not track.source_audio
-            or not track.source_audio["flac"]
-            or (version and version != track.youtube_id)
-        ):
-            raise AppError(404, "track_not_found", "No lossless stream for this version")
-        lossless = originals.lossless(db, settings, track.youtube_id)
-        if isinstance(lossless, FlacView):
-            return send_flac(db, flac_for, lossless, cache)
-        if lossless is None:
+    if lossless and (
+        not track.source_audio or not track.source_audio["flac"] or (version and version != track.youtube_id)
+    ):
+        raise AppError(404, "track_not_found", "No lossless stream for this version")
+    away = not is_at_home(request)
+    kind, seconds = "flac" if lossless else "aac", float(track.duration_s or 300)
+    rate = default_rate(track, kind)
+    who = f"{'-'.join(map(str, sorted(user_ids)))} {request.client.host if request.client else ''}"
+    if away and direct and track.private_to is None:
+        url = nodes.link(db, audio_id, kind, None if offline else who, rate, seconds)
+        if url is not None:
+            db.close()
+            return RedirectResponse(url, 307, headers={"Cache-Control": "private, no-store"})
+    if away and not offline and not uplink.listen(who, audio_id, rate, seconds, must=not lossless):
+        raise AppError(503, "line_busy", "The line of the server has no room for a lossless song")
+    answer: Response
+    if lossless:
+        source = originals.lossless(db, copies.settings, audio_id)
+        if source is None and not nodes.has(db, audio_id, "flac"):
             # In a music folder that is away. The players go on with the other stream.
             raise AppError(404, "track_not_found", "Track file not found")
-        return send_file(db, lossless, "audio/flac", cache)
-    if not file_path.is_file():
-        logger.error("Track %s file is missing: %s", track_id, file_path)
-        raise AppError(404, "track_not_found", "Track file not found")
-    return send_file(db, file_path, "audio/mp4", cache)
+        if isinstance(source, FlacView):
+            answer = send_flac(db, request, source, cache)
+        else:
+            db.close()
+            answer = send_file(db, source or copies.flac(audio_id), "audio/flac", cache)
+    else:
+        # The file may have to be made first, and nobody needs the connection meanwhile.
+        db.close()
+        answer = send_file(db, copies.path(audio_id), "audio/mp4", cache)
+    return Paced(answer, uplink) if away and offline else answer
+
+
+class DirectOut(BaseModel):
+    # null: from the server.
+    url: str | None
+
+
+@router.get("/{track_id}/direct", response_model=DirectOut)
+def direct_address(
+    request: Request,
+    track_id: int = Path(..., ge=0, le=MAX_ID),
+    lossless: bool = False,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> DirectOut:
+    """The way to a node for a player that must not be sent there by `/stream`: the one of iOS might take the
+    login along."""
+    track = get_visible_track(db, track_id, user.id)
+    kind = "flac" if lossless else "aac"
+    if track.status != "ready" or track.private_to is not None or is_at_home(request):
+        return DirectOut(url=None)
+    nodes: NodeMusic = request.app.state.node_music
+    who = f"{user.id} {request.client.host if request.client else ''}"
+    seconds = float(track.duration_s or 300)
+    return DirectOut(url=nodes.link(db, track.youtube_id, kind, who, default_rate(track, kind), seconds))
 
 
 @router.get("/{track_id}/stream.flac")
@@ -442,10 +487,14 @@ def stream_flac(
     request: Request,
     track_id: int = Path(..., ge=0, le=MAX_ID),
     v: str | None = None,
+    direct: bool = False,
+    offline: bool = False,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> Response:
-    return stream_response(db, _settings(request), track_id, (user.id,), v, flac_for=request)
+    return stream_response(
+        db, request, track_id, (user.id,), v, lossless=True, direct=direct, offline=offline
+    )
 
 
 @router.get("/{track_id}/stream")
@@ -453,10 +502,12 @@ def stream_track(
     request: Request,
     track_id: int = Path(..., ge=0, le=MAX_ID),
     v: str | None = None,
+    direct: bool = False,
+    offline: bool = False,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> Response:
-    return stream_response(db, _settings(request), track_id, (user.id,), v)
+    return stream_response(db, request, track_id, (user.id,), v, direct=direct, offline=offline)
 
 
 @router.patch("/{track_id}", response_model=TrackOut)
@@ -522,7 +573,7 @@ def set_track_cut(
 ) -> TrackOut:
     """The part of the audio that the track plays; everything from 0 without an end takes the cut back."""
     track = get_visible_track(db, track_id, user.id)
-    cut_track(db, _settings(request), track, body)
+    cut_track(db, request.app.state.copies, track, body)
     bus: EventBus = request.app.state.events
     bus.publish(track_event(track))
     return track_out(db, track, user)

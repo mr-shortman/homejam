@@ -50,6 +50,8 @@ const messages = defineMessages({
     remove: "Remove {name}",
     guests: "Guests with a link",
     guestsHint: "Without an account; they can add songs.",
+    guestsOnline: "Guests can add any song",
+    guestsOnlineHint: "Also from YouTube Music, YouTube and SoundCloud, up to 15 minutes long. Otherwise only the shared library.",
     showLink: "Show link and QR code",
     leave: "Leave the party",
     end: "End the party",
@@ -87,6 +89,8 @@ const messages = defineMessages({
     remove: "{name} entfernen",
     guests: "Gäste mit Link",
     guestsHint: "Ohne Konto; sie können Songs hinzufügen.",
+    guestsOnline: "Gäste dürfen jeden Song hinzufügen",
+    guestsOnlineHint: "Auch von YouTube Music, YouTube und SoundCloud, bis 15 Minuten Länge. Sonst nur die gemeinsame Bibliothek.",
     showLink: "Link und QR-Code zeigen",
     leave: "Party verlassen",
     end: "Party beenden",
@@ -383,6 +387,26 @@ function OpenParty({ party, userId }: { party: Party; userId: number }) {
                 if (event.target.checked) void setPublic(true).then((done) => done && setDialog("share"));
                 else if (party.guests.length > 0) setDialog("guests");
                 else void setPublic(false);
+              }}
+            />
+          </label>
+        )}
+        {isHost && party.link !== null && (
+          <label className="flex min-h-14 cursor-pointer items-center gap-3.5 px-3.5">
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">{t("guestsOnline")}</span>
+              <span className="block text-sm text-text-muted">{t("guestsOnlineHint")}</span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              aria-label={t("guestsOnline")}
+              checked={party.guests_online}
+              disabled={pending}
+              onChange={(event) => {
+                const body = { public: true, guests_online: event.target.checked };
+                void run(() => partySync.change("put", "/privacy", body));
               }}
             />
           </label>

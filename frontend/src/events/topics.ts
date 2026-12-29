@@ -16,6 +16,8 @@ const LIBRARY_KEYS: QueryKey[] = [
   ["home"],
   ["search"],
   ["radio"],
+  ["explore", "today"],
+  ["explore", "mix"],
 ];
 
 /** Every query that may show data of the topic. */
@@ -28,11 +30,12 @@ export const TOPIC_KEYS: Record<Topic, QueryKey[]> = {
   // Playlists know when they were last heard.
   history: [["history"], ["home"], ["playlists"]],
   me: [["me"]],
-  devices: [["devices"], ["outputs"], ["bridges"], ["analyzers"]],
+  devices: [["devices"], ["outputs"], ["bridges"], ["analyzers"], ["nodes"]],
   jobs: [["jobs"], ["job"]],
   spotify_imports: [["spotify-imports"], ["spotify-import"]],
   uploads: [["uploads"], ["music-folders"]],
-  radio: [["radio"]],
+  // Songs that are not in the library: the server also says with it that the explore page is there.
+  radio: [["radio"], ["explore", "today"]],
 };
 
 export class KnownVersions {

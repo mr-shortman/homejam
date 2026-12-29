@@ -18,6 +18,7 @@ final class Account {
     let answers: AnswerCache
     let images: ImageStore
     @ObservationIgnored let recent: RecentSongs
+    @ObservationIgnored private var direct = DirectSongs()
     let downloads: Downloads
     let party: PartySync
     private let plays: PlayOutbox
@@ -51,6 +52,7 @@ final class Account {
         let api = API(
             server: login.server, token: login.token, clientId: randomId(), gate: NetworkGate(closed: offlineMode))
         self.api = api
+        api.gate.directSongs = login.user.directSongs == true
         let connectivity = Connectivity(api: api, offlineMode: offlineMode)
         self.connectivity = connectivity
         answers = AnswerCache()
@@ -74,10 +76,17 @@ final class Account {
         let sound = SoundSession()
         engine = AudioEngine(account: self, sound: sound)
         speaker = PartySound(account: self, sound: sound)
+        sync.onChoice = { [weak self] in self?.forgetInstant() }
         changes.onWaiting = { [weak self] in self?.sendChanges() }
         changes.onSent = { [weak self] in self?.changesSent(refused: $0) }
         party.onTimeline = { [weak self] in self?.speaker.set($0) }
-        party.onMessage = { [weak self] in self?.toast = Toast(text: partyText($0)) }
+        party.onMessage = { [weak self] message in
+            guard let self else { return }
+            // Only who added the song hears of it.
+            if case .notLoaded(let failure) = message,
+                failure.addedBy?.kind != "user" || failure.addedBy?.id != self.me.id { return }
+            self.toast = Toast(text: partyText(message))
+        }
         stream = ServerStream(
             api: api, path: { [weak self] in self?.streamPath ?? "" },
             handlers: .init(
@@ -116,6 +125,7 @@ final class Account {
     }
 
     func close() {
+        forgetInstant()
         sendsChanges?.cancel()
         network.cancel()
         stream.stop()
@@ -331,18 +341,42 @@ final class Account {
 
     private var playsHere: Bool { makesSound && player.isPlaying }
 
+    /// Seconds a stream is loaded ahead: enough for a tunnel or a change of network.
+    static let streamAhead = 120.0
+
     /// A track for a player: the downloaded file, the copy of a song heard before, or the stream with the login. `isLocal`
-    /// says that it is a download.
-    func playerItem(_ track: Track, lossless: Bool = false) -> (item: AVPlayerItem, isLocal: Bool) {
-        if let file = downloads.audioFile(track.youtubeId) { return (AVPlayerItem(url: file), true) }
-        if !lossless, let file = recent.file(track.youtubeId) { return (AVPlayerItem(url: file), false) }
+    /// says that it is a download, `isDirect` that it comes from a node, without the login.
+    func playerItem(_ track: Track, lossless: Bool = false) -> (item: AVPlayerItem, isLocal: Bool, isDirect: Bool) {
+        if let file = downloads.audioFile(track.youtubeId) { return (AVPlayerItem(url: file), true, false) }
+        if !lossless, let file = recent.file(track.youtubeId) { return (AVPlayerItem(url: file), false, false) }
+        if let url = direct.url(track, lossless: lossless) {
+            let item = AVPlayerItem(url: url)
+            item.preferredForwardBufferDuration = Self.streamAhead
+            return (item, false, true)
+        }
         let asset = AVURLAsset(
             url: api.url(MediaPath.stream(track, lossless: lossless)), options: ["AVURLAssetHTTPHeaderFieldsKey": api.headers])
         let item = AVPlayerItem(asset: asset)
-        // Enough for a tunnel or a change of network.
-        item.preferredForwardBufferDuration = 120
-        return (item, false)
+        item.preferredForwardBufferDuration = Self.streamAhead
+        return (item, false, false)
     }
+
+    /// Asks for the way to a node that has this song. False while the answer is on its way, `ready` says when it is there.
+    func knowsWay(to track: Track, lossless: Bool, ready: @escaping @MainActor () -> Void) -> Bool {
+        guard me.directSongs == true, downloads.audioFile(track.youtubeId) == nil, !connectivity.offlineMode else { return true }
+        if direct.shouldAsk(track, lossless: lossless) {
+            Task {
+                let answer: DirectAddress? = try? await api.get(DirectSongs.path(track, lossless: lossless))
+                direct.answered(track, lossless: lossless, answer?.url)
+                ready()
+            }
+        }
+        return !direct.isAsking(track, lossless: lossless)
+    }
+
+    func directWorked() { direct.worked() }
+    func directFailed(_ track: Track) { direct.hasFailed(track) }
+    func directAgain() { direct.reset() }
 
     private func playerChanged() {
         engine.update()
@@ -420,6 +454,7 @@ final class Account {
         // The default was changed in the web app: it counts again.
         if let known = self.me.importPrivate, known != me.importPrivate { chosenPrivate = nil }
         self.me = me
+        api.gate.directSongs = me.directSongs == true
         login.user = me
         Keychain.write(login)
         engine.update()
@@ -504,6 +539,97 @@ final class Account {
         let job: JobDetail = try await api.post(path, body)
         live.bump(["jobs"])
         return job
+    }
+
+    // MARK: Playing what is not in the library
+
+    private func forgetInstant() {
+        instantTask?.cancel()
+        instant = nil
+    }
+
+    /// The link of the song, or the key of the list, that plays as soon as it is loaded.
+    private(set) var instant: String?
+    private var instantTask: Task<Void, Never>?
+
+    /// The server borrows the song like one of a radio and answers when it can be played. Only the last choice counts, and
+    /// what another device started meanwhile goes on. In a party the song joins the queue instead, or plays `now`.
+    func playNow(_ result: YtMusicTrack, now: Bool = false) {
+        guard let song = InstantSong(result) else { return }
+        if player.role == .party { return addToParty(song, now: now) }
+        choose(song.url) { isWanted in
+            try await self.play(song, isWanted) { _ in PlayerContext(type: "search") }
+        }
+    }
+
+    private func addToParty(_ song: InstantSong, now: Bool) {
+        guard instant != song.url else { return }
+        instant = song.url
+        attempt {
+            defer { if self.instant == song.url { self.instant = nil } }
+            try await self.party.addSong(song, now: now)
+        }
+    }
+
+    /// Plays a song of a list of YouTube Music, and then the others, which the server adds to the queue. Without `index` the
+    /// list from its beginning. A party gets only the song that was tapped.
+    func playList(_ songs: [YtMusicTrack], from index: Int? = nil) {
+        if player.role == .party {
+            if let index { playNow(songs[index]) }
+            return
+        }
+        guard let song = InstantSong(songs, from: index, shuffle: player.shuffle) else { return }
+        choose(song.url) { isWanted in try await self.playFirst(song, isWanted) }
+    }
+
+    /// Plays an album whose songs have to be looked up first; `key` stands in `instant` meanwhile.
+    func playAlbum(_ id: String, key: String) {
+        choose(key) { isWanted in
+            let album: YtMusicAlbum = try await self.api.get("/api/ytmusic/albums/\(escaped(id))")
+            guard let song = InstantSong(album.tracks, shuffle: self.player.shuffle) else { return }
+            try await self.playFirst(song, isWanted)
+        }
+    }
+
+    private func playFirst(_ song: InstantSong, _ isWanted: IsWanted) async throws {
+        if me.canExplore == true {
+            return try await play(song, isWanted) { PlayerContext(type: PlayerContext.explore, id: $0.id) }
+        }
+        var alone = song
+        alone.then = nil
+        try await play(alone, isWanted) { _ in PlayerContext(type: "search") }
+    }
+
+    private typealias IsWanted = @MainActor () -> Bool
+
+    private func choose(_ key: String, _ run: @escaping @MainActor (@escaping IsWanted) async throws -> Void) {
+        guard instant != key, player.role != .party else { return }
+        forgetInstant()
+        instant = key
+        let before = player.context
+        let isWanted: IsWanted = { !Task.isCancelled && self.player.context == before && self.player.role != .party }
+        instantTask = Task {
+            do {
+                try await run(isWanted)
+            } catch is CancellationError {
+            } catch { if isWanted() { toast = Toast(text: errorText(error)) } }
+            if !Task.isCancelled { instant = nil }
+        }
+    }
+
+    private func play(_ song: InstantSong, _ isWanted: IsWanted, _ context: (Track) -> PlayerContext) async throws {
+        // One request waits up to eight seconds for the song.
+        var asked = song
+        for _ in 0..<12 where isWanted() {
+            let track: Track = try await api.post("/api/instant", asked)
+            guard track.isReady else {
+                asked.again = true
+                continue
+            }
+            if isWanted() { sync.playContext([track], context: context(track)) }
+            return
+        }
+        if isWanted() { toast = Toast(text: String(localized: "Could not be downloaded")) }
     }
 
     // MARK: Queue

@@ -15,6 +15,7 @@ from homejam.importer import JobDetailOut, job_detail_out
 from homejam.models import User
 from homejam.schemas import ApiModel
 from homejam.security import current_user
+from homejam.spotify_suggestions import SpotifySuggestions
 from homejam.visibility import existing_track_ids, wants_private
 from homejam.ytmusic import (
     ALBUM_ID_RE,
@@ -105,7 +106,7 @@ def _artist_ids(item: YtmTrack | YtmRelease) -> list[str | None]:
     return list(item.artist_ids) or [None] * len(item.artists)
 
 
-def _track_outs(db: Session, user: User, tracks: Sequence[YtmTrack]) -> list[YtmTrackOut]:
+def ytm_track_outs(db: Session, user: User, tracks: Sequence[YtmTrack]) -> list[YtmTrackOut]:
     ids = [track.youtube_id for track in tracks if track.youtube_id is not None]
     existing = existing_track_ids(db, user.id, ids)
     return [
@@ -170,7 +171,7 @@ def search_ytmusic(
     except YtMusicError as exc:
         raise ytmusic_app_error(exc) from exc
     return YtmSearchOut(
-        songs=_track_outs(db, user, result.songs),
+        songs=ytm_track_outs(db, user, result.songs),
         albums=[_release_out(release) for release in result.albums],
         artists=[_artist_ref_out(artist) for artist in result.artists],
     )
@@ -189,7 +190,9 @@ def get_ytmusic_album(
         raise ytmusic_app_error(exc) from exc
     remember_releases(db, [album])
     db.commit()
-    return YtmAlbumOut(**_release_out(album.release).model_dump(), tracks=_track_outs(db, user, album.tracks))
+    return YtmAlbumOut(
+        **_release_out(album.release).model_dump(), tracks=ytm_track_outs(db, user, album.tracks)
+    )
 
 
 @router.post("/albums/{browse_id}/import", response_model=JobDetailOut, status_code=201)
@@ -241,6 +244,24 @@ def get_ytmusic_artist(
         truncated=artist.truncated,
         max_import_releases=MAX_IMPORT_RELEASES,
     )
+
+
+@router.get("/artists/{channel_id}/similar", response_model=list[YtmArtistRefOut])
+def get_similar_artists(
+    channel_id: ChannelId,
+    request: Request,
+    client: YtMusicClient = Depends(get_ytmusic),
+    user: User = Depends(current_user),
+) -> list[YtmArtistRefOut]:
+    """Of YouTube Music and Spotify; an own request, because the page of the artist must not wait for it."""
+    suggestions: SpotifySuggestions = request.app.state.spotify_suggestions
+    try:
+        similar = client.similar_artists(channel_id)
+    except YtMusicError as exc:
+        raise ytmusic_app_error(exc) from exc
+    return [
+        _artist_ref_out(artist) for artist in suggestions.artists(similar) if artist.channel_id != channel_id
+    ]
 
 
 @router.post("/artists/{channel_id}/import", response_model=JobDetailOut, status_code=201)

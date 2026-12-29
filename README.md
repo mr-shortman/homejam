@@ -9,11 +9,12 @@ Self-hosted music streaming for a household or circle of friends, in the style o
 ![The home page of the web app](docs/images/home.jpg)
 
 - **Fill it from anywhere:** search YouTube Music for songs, albums and whole artists, YouTube and SoundCloud for the rest, import Spotify playlists, upload your files, read
-  audio CDs, or play the collection you already have on the server.
+  audio CDs, or play the collection you already have on the server. A tap on a search result plays it at once.
 - **Listen everywhere:** browser, desktop (Linux, Windows), Android and iPhone, also offline. Lossless where the source is.
 - **Play together:** every device controls every other one, speakers at home (Chromecast, Sonos, DLNA, Snapcast), and parties where guests add
   songs without an account.
-- **Discover:** radios from a song, new releases of the artists you like, and a search by sound like "driving alone at night in the rain".
+- **Discover:** a page with new songs for you every day, similar artists, moods and genres, radios from a song, new releases of
+  the artists you like, and a search by sound like "driving alone at night in the rain".
 - **Private when you want it:** private songs are visible only to their owner.
 
 > Private use in a closed circle only. Downloading from YouTube violates YouTube's terms of service.
@@ -75,6 +76,9 @@ Each of these can run on the computer of the server or on another one. There, lo
   [More](docs/sound-search.md)
 - **Your music collection:** `./setup.sh server` → "More settings". Homejam plays the files where they are, or imports what arrives in a folder.
   [More](docs/server.md#music-folders)
+- **Backups in other places, and faster loading:** `./setup.sh node` on a computer at your parents' or with friends. It keeps an encrypted copy, and
+  loads songs over its own internet line, so that many people do not wait for each other. It can also keep the songs themselves and send them
+  directly to the listeners, when the line of the server is slow. [More](docs/nodes.md)
 - **CDs:** with the desktop app for Linux. [More](docs/server.md#audio-cds)
 
 ## Every day
@@ -84,12 +88,12 @@ Each of these can run on the computer of the server or on another one. There, lo
 | `./setup.sh update` | New version. Do this regularly, and first of all when downloads fail |
 | `./setup.sh backup` | Everything into one file now, or every night encrypted to another disk or computer |
 | `./setup.sh move` | Move the database or the music to another disk, for example to an SSD and an HDD |
-| `./setup.sh restore FILE` | Bring a backup back, also on a new computer |
+| `./setup.sh restore FILE` | Bring a backup back, also on a new computer. `restore node` takes it from a [node](docs/nodes.md) |
 | `./setup.sh status` | What runs, address, free space |
 | `./setup.sh logs` | What the server says, `logs bridge` for one part |
 | `./setup.sh server` | Change the address, folders and limits |
 
-The server writes a snapshot of its database every day, but next to the music on the same disk. Set up a real backup.
+The server writes a snapshot of its database every day, but next to the music on the same disk. Set up a real backup, best a [node](docs/nodes.md).
 
 ## Something does not work
 

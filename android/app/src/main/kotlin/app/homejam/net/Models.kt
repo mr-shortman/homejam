@@ -39,6 +39,10 @@ data class Me(
     val showRadios: Boolean = true,
     /** The smart shuffle adds one song after this many of the list. */
     val smartShuffleEvery: Int = 3,
+    /** The server has the explore page and goes on with lists; older ones do not. */
+    val canExplore: Boolean = false,
+    /** A node can send songs directly, see [DirectSongs]. */
+    val directSongs: Boolean = false,
 )
 
 @Serializable
@@ -298,6 +302,8 @@ data class HomeData(
     val unheard: List<Track> = emptyList(),
     /** Good songs to begin a radio with. */
     val radioSongs: List<Track> = emptyList(),
+    /** Pictures for the card that leads to the explore page; null: the server does not have that page yet. */
+    val exploreCovers: List<String>? = null,
 ) {
     val isEmpty: Boolean
         get() = recent.isEmpty() && recentlyAdded.isEmpty() && playlists.isEmpty() && rediscover.isEmpty()
@@ -481,6 +487,53 @@ data class YtMusicSearchResult(
     val isEmpty: Boolean get() = songs.isEmpty() && albums.isEmpty() && artists.isEmpty()
 }
 
+// --- explore -----------------------------------------------------------------------------------------------
+
+@Serializable
+data class Explore(
+    /** The songs and artists of today are still being looked for; the topic `radio` says when they are there. */
+    val loading: Boolean = false,
+    /** The error code of why there are none today. */
+    val problem: String? = null,
+    val songs: List<YtMusicTrack> = emptyList(),
+    val artists: List<NewArtist> = emptyList(),
+    val releases: List<NewRelease> = emptyList(),
+)
+
+@Serializable
+data class NewArtist(
+    val channelId: String,
+    val name: String,
+    val thumbnailUrl: String? = null,
+    /** The artist of the user it is similar to. */
+    val similarTo: String = "",
+    val songs: List<YtMusicTrack> = emptyList(),
+)
+
+@Serializable
+data class MoodGroup(val title: String, val moods: List<Mood> = emptyList())
+
+@Serializable
+data class Mood(val id: String, val title: String)
+
+@Serializable
+data class MoodPage(val title: String, val groups: List<MixGroup> = emptyList())
+
+@Serializable
+data class MixGroup(val title: String, val mixes: List<MixRef> = emptyList())
+
+@Serializable
+data class MixRef(val id: String, val title: String, val thumbnailUrl: String? = null)
+
+@Serializable
+data class Mix(
+    val id: String,
+    val title: String,
+    val description: String? = null,
+    val thumbnailUrl: String? = null,
+    val songs: List<YtMusicTrack> = emptyList(),
+)
+
 /** A regular YouTube video in the search. */
 @Serializable
 data class YoutubeVideo(
@@ -502,6 +555,51 @@ data class SoundcloudTrack(
     val thumbnailUrl: String? = null,
     val existingTrackId: Long? = null,
 )
+
+/** A search result to play at once: what the search said about it, so that the server has to ask nobody again. */
+@Serializable
+data class InstantSong(
+    val url: String,
+    val title: String,
+    /** Only of a song of YouTube Music; the server takes the title of a video apart. */
+    val artists: List<String> = emptyList(),
+    val album: String? = null,
+    val channel: String = "",
+    val durationS: Int? = null,
+    /** This tap was asked about before, and the song was still loading. */
+    val again: Boolean = false,
+    /** The songs after it in a list; the server adds them to the queue. null: it plays alone. */
+    val then: List<NextSong>? = null,
+) {
+    fun isSource(track: Track): Boolean = track.sourceUrl == url
+
+    companion object {
+        /** null when the song is not available. */
+        fun of(song: YtMusicTrack): InstantSong? =
+            song.youtubeId?.let { InstantSong(youtubeUrl(it), song.title, song.artists, song.album, durationS = song.durationS) }
+    }
+}
+
+@Serializable
+data class NextSong(
+    val youtubeId: String,
+    val title: String,
+    val artists: List<String>,
+    val album: String? = null,
+    val durationS: Int? = null,
+) {
+    companion object {
+        /** The server takes no more. */
+        private const val MOST = 200
+
+        /** What plays after the song at [index]: the rest of the list, or with the shuffle all others. */
+        fun after(index: Int, songs: List<YtMusicTrack>, shuffle: Boolean): List<NextSong> =
+            songs.filterIndexed { at, _ -> at > index || shuffle && at != index }.mapNotNull { song ->
+                val id = song.youtubeId ?: return@mapNotNull null
+                NextSong(id, song.title, song.artists.ifEmpty { return@mapNotNull null }, song.album, song.durationS)
+            }.take(MOST)
+    }
+}
 
 @Serializable
 data class VideoPreview(
@@ -582,6 +680,9 @@ data class PlayerContext(val type: String? = null, val id: Long? = null) {
     companion object {
         /** The id is the one of the track it began with. */
         const val RADIO = "radio"
+
+        /** Songs from outside the library, which the server adds one after the other; the id is that of the first one. */
+        const val EXPLORE = "explore"
     }
 }
 
@@ -706,6 +807,10 @@ data class PartySpeaker(
 @Serializable
 data class PartyGuest(val id: Long, val name: String? = null)
 
+/** A song that could not be loaded and left the queue. */
+@Serializable
+data class PartyFailure(val id: Long, val title: String, val code: String, val addedBy: PartyAddedBy? = null)
+
 @Serializable
 data class Party(
     val id: String,
@@ -715,6 +820,10 @@ data class Party(
     val members: List<UserRef> = emptyList(),
     val invited: List<UserRef> = emptyList(),
     val guests: List<PartyGuest> = emptyList(),
+    /** Whether guests may also add songs the server has to load first. Older servers do not say it. */
+    val guestsOnline: Boolean? = null,
+    /** The last one. */
+    val failure: PartyFailure? = null,
     val queueRevision: Long,
     val entryId: Long? = null,
     val nextEntryId: Long? = null,
@@ -733,7 +842,10 @@ data class Party(
     /** The speakers tick for matching them by ear, the music waits meanwhile. */
     val calibrationAtMs: Double? = null,
     val speakers: List<PartySpeaker> = emptyList(),
-)
+) {
+    /** Nothing is left to play, so the next song that is there starts. */
+    val isIdle: Boolean get() = !isPlaying && (entryId == null || positionMs >= (durationMs ?: Long.MAX_VALUE))
+}
 
 @Serializable
 data class PartyInvitation(val partyId: String, val host: UserRef)
@@ -746,6 +858,8 @@ data class PartyView(
     val invitations: List<PartyInvitation> = emptyList(),
     /** Only in the answer to a command. */
     val added: Int? = null,
+    /** Only after adding a song that a search found: whether the server has to load it first. */
+    val loading: Boolean = false,
 )
 
 @Serializable

@@ -316,6 +316,11 @@ function Incoming({ transfer, code, onNewCode }: IncomingProps) {
               <p className="text-sm" role="status">
                 {t("waiting")}
               </p>
+              {transfer.error_code !== null && (
+                <p className="text-sm text-danger" role="alert">
+                  {errorMessage(transfer.error_code, locale)}
+                </p>
+              )}
             </>
           )}
         </>
@@ -584,6 +589,11 @@ function Examples({ songs }: { songs: TransferPreview["examples"] }) {
 function Outgoing({ transfer }: { transfer: OutgoingTransfer }) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
+  const queryClient = useQueryClient();
+  const retry = useMutation({
+    mutationFn: () => api.post<Transfers>(`${PATH}/outgoing/retry`),
+    onSuccess: (answer) => queryClient.setQueryData(QUERY_KEY, answer),
+  });
   const { status } = transfer;
   return (
     <div className="card space-y-5">
@@ -605,7 +615,18 @@ function Outgoing({ transfer }: { transfer: OutgoingTransfer }) {
           {errorMessage(transfer.error_code, locale)}
         </p>
       )}
-      <Actions direction="outgoing" status={status} />
+      {retry.isError && (
+        <p className="text-sm text-danger" role="alert">
+          {errorMessage(retry.error, locale)}
+        </p>
+      )}
+      <Actions direction="outgoing" status={status}>
+        {transfer.can_retry && (
+          <Button variant="primary" disabled={retry.isPending} onClick={() => retry.mutate()}>
+            {t("retry")}
+          </Button>
+        )}
+      </Actions>
     </div>
   );
 }

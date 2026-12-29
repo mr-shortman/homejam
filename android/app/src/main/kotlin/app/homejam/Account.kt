@@ -15,6 +15,10 @@ import app.homejam.net.ChangedEvent
 import app.homejam.net.Connectivity
 import app.homejam.net.CoverColor
 import app.homejam.net.KnownVersions
+import app.homejam.net.InstantSong
+import app.homejam.net.NextSong
+import app.homejam.net.YtMusicAlbum
+import app.homejam.net.YtMusicTrack
 import app.homejam.net.Me
 import app.homejam.net.PartyView
 import app.homejam.net.PlayerContext
@@ -62,6 +66,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /** A short message at the edge of the screen. */
@@ -113,6 +119,11 @@ class Account(private val app: App, me: Me) {
         save = ::saveSession,
         deviceId = settings.deviceId,
     )
+
+    init {
+        sync.onChoice = ::forgetInstant
+    }
+
     val party = PartySync(player, sync, api, app.clientId, scope, clock, ::showPartyMessage)
     val partyPlayer = PartyPlayer(
         core = app.core,
@@ -732,6 +743,97 @@ class Account(private val app: App, me: Me) {
         }
     }
 
+    private fun forgetInstant() {
+        instantJob?.cancel()
+        instant = null
+    }
+
+    /** The link of the song, or the key of the list, that plays as soon as it is loaded. */
+    var instant by mutableStateOf<String?>(null)
+        private set
+    private var instantJob: Job? = null
+
+    /**
+     * Plays a song that is not in the library. The server borrows it like a song of a radio and answers when it can be
+     * played. Only the last choice counts, and what another device started meanwhile goes on. In a party the song joins the
+     * queue instead, or plays [now].
+     */
+    fun playNow(song: InstantSong, now: Boolean = false) {
+        if (player.role == PlayerRole.PARTY) return addToParty(song, now)
+        choose(song.url) { isWanted -> play(song, isWanted) { PlayerContext("search") } }
+    }
+
+    private fun addToParty(song: InstantSong, now: Boolean) {
+        if (instant == song.url) return
+        instant = song.url
+        attempt {
+            try {
+                party.addSong(song, now)
+            } finally {
+                if (instant == song.url) instant = null
+            }
+        }
+    }
+
+    /**
+     * Plays a song of a list of YouTube Music, and then the others, which the server adds to the queue. Without [index] the
+     * list from its beginning, or with the shuffle from any of its songs. A party gets only the song that was tapped.
+     */
+    fun playList(songs: List<YtMusicTrack>, index: Int? = null) {
+        if (player.role == PlayerRole.PARTY && index == null) return
+        val (song, following) = startOf(songs, index) ?: return
+        if (player.role == PlayerRole.PARTY) return addToParty(song, now = false)
+        choose(song.url) { isWanted -> playFirst(song, following, isWanted) }
+    }
+
+    /** Plays a list whose songs have to be looked up first; [key] stands in [instant] meanwhile. */
+    fun playAlbum(id: String, key: String) = choose(key) { isWanted ->
+        val album: YtMusicAlbum = api.get("/api/ytmusic/albums/${escaped(id)}")
+        val (song, following) = startOf(album.tracks, null) ?: return@choose
+        playFirst(song, following, isWanted)
+    }
+
+    private suspend fun playFirst(song: InstantSong, following: List<NextSong>, isWanted: () -> Boolean) =
+        if (me.canExplore) play(song.copy(then = following), isWanted) { PlayerContext(PlayerContext.EXPLORE, it.id) }
+        else play(song, isWanted) { PlayerContext("search") }
+
+    private fun startOf(songs: List<YtMusicTrack>, index: Int?): Pair<InstantSong, List<NextSong>>? {
+        val shuffle = player.state.shuffle
+        val available = songs.filter { it.youtubeId != null }
+        val first = if (index != null) available.indexOf(songs[index]) else if (shuffle) available.indices.randomOrNull() ?: -1 else 0
+        val song = available.getOrNull(first) ?: return null
+        return InstantSong.of(song)?.let { it to NextSong.after(first, available, shuffle) }
+    }
+
+    private fun choose(key: String, run: suspend (isWanted: () -> Boolean) -> Unit) {
+        if (instant == key || player.role == PlayerRole.PARTY) return
+        forgetInstant()
+        instant = key
+        val before = player.state.context
+        fun isWanted() = player.state.context == before && player.role != PlayerRole.PARTY
+        instantJob = scope.launch {
+            try {
+                run(::isWanted)
+            } catch (e: IOException) {
+                if (isWanted()) fail(e)
+            }
+            instant = null
+        }
+    }
+
+    private suspend fun play(song: InstantSong, isWanted: () -> Boolean, context: (Track) -> PlayerContext) {
+        var tries = 0
+        while (isWanted()) {
+            val body = ApiJson.encodeToJsonElement(song.copy(again = tries > 0)).jsonObject
+            val track: Track = api.request("POST", "/api/instant", body)
+            if (track.isReady) {
+                if (isWanted()) sync.playContext(listOf(track), 0, context(track))
+                return
+            }
+            if (++tries == INSTANT_TRIES) return say(R.string.error_unknown)
+        }
+    }
+
     // --- messages ------------------------------------------------------------------------------------------
 
     private fun showNotice(notice: PlayerNotice) {
@@ -753,6 +855,11 @@ class Account(private val app: App, me: Me) {
         is PartyMessage.Added -> say(R.string.party_added, message.title)
         is PartyMessage.AddedMany ->
             toast = Toast(app.resources.getQuantityString(R.plurals.party_added_many, message.count, message.count))
+        is PartyMessage.Loading -> say(if (message.now) R.string.party_loading_now else R.string.party_loading, message.title)
+        // Only who added the song hears of it.
+        is PartyMessage.NotLoaded -> message.failure.run {
+            if (addedBy?.kind == "user" && addedBy.id == me.id) say(R.string.party_not_loaded, title, app.errorText(code)) else Unit
+        }
         PartyMessage.NotAdded -> say(R.string.party_not_added)
         PartyMessage.Ended -> say(R.string.party_ended)
         is PartyMessage.Failed -> fail(message.error)
@@ -762,6 +869,9 @@ class Account(private val app: App, me: Me) {
         const val FIRST_PAUSE_MS = 2000L
         private const val UNKNOWN = "?"
         const val MAX_PAUSE_MS = 30_000L
+
+        /** One request waits up to eight seconds for the song. */
+        private const val INSTANT_TRIES = 12
         private const val LIBRARY_LISTS = "/api/playlists?scope=library"
         private val TRACK_PLAYLISTS = Regex("/api/tracks/(\\d+)/playlists")
         private const val TABLET_DP = 600

@@ -1,0 +1,6 @@
+# Lets listeners get songs directly from a node through a proxy of your own (docs/nodes.md). Append to COMPOSE_FILE behind
+# compose.node.yaml, set NODE_PUBLIC_URL, and let the proxy with HTTPS pass that address on to this port.
+services:
+  node:
+    ports:
+      - "127.0.0.1:${NODE_PORT:-8090}:8080"

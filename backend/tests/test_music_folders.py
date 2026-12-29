@@ -207,7 +207,8 @@ def test_files_move_change_and_disappear(
     assert found["duration_s"] == 5 and found["liked"] and found["title"] == "Corrected"
     assert not paths.absolute(settings, paths.audio_rel_path(song["youtube_id"])).exists()
 
-    # Without its file the song still plays, only not lossless.
+    # Without its file the song still plays from its AAC copy.
+    assert c.get(f"/api/tracks/{song['id']}/stream").status_code == 200
     second = make_file(moved / "03 - Two.flac", seconds=2)
     scan()
     hidden = music.with_name("elsewhere")

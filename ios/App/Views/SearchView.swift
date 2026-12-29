@@ -253,14 +253,15 @@ private struct SongResults: View {
             } else if songs?.isEmpty == true {
                 Text("Nothing found.").style(.second).foregroundStyle(palette(.muted))
             } else if onSoundcloud {
-                Text("A tap on a song opens it on SoundCloud. Many official songs are missing, because SoundCloud only plays them in its own app.")
+                Text("A tap on a cover opens the song on SoundCloud. Many official songs are missing, because SoundCloud only plays them in its own app.")
                     .style(.second).foregroundStyle(palette(.muted))
             } else {
-                Text("A tap on a video opens it on YouTube.").style(.second).foregroundStyle(palette(.muted))
+                Text("A tap on a picture opens the video on YouTube.").style(.second).foregroundStyle(palette(.muted))
             }
         }
         .plainRow()
         .task(id: query) { await load() }
+        .preparesForParty(loadedFor == query ? songs?.first : nil)
         if let songs, error == nil {
             ForEach(songs, id: \.link) { song in
                 MusicTrackRow(song: song, page: song.link.flatMap { URL(string: $0) }).plainRow()
@@ -286,6 +287,29 @@ private struct SongResults: View {
         } catch is CancellationError {
         } catch { self.error = errorText(error) }
     }
+}
+
+/// Loads the best result in advance while nothing plays in the party, because somebody would wait for it.
+private struct PreparesForParty: ViewModifier {
+    let best: YtMusicTrack?
+    @Environment(Account.self) private var account
+
+    private var link: String? {
+        account.party.party?.isIdle == true && best?.existingTrackId == nil ? best?.link : nil
+    }
+
+    func body(content: Content) -> some View {
+        content.task(id: link) {
+            guard link != nil, let best, let song = InstantSong(best),
+                (try? await Task.sleep(for: .milliseconds(800))) != nil
+            else { return }
+            await account.party.prepare(song)
+        }
+    }
+}
+
+extension View {
+    fileprivate func preparesForParty(_ best: YtMusicTrack?) -> some View { modifier(PreparesForParty(best: best)) }
 }
 
 private struct MusicResults: View {
@@ -315,6 +339,7 @@ private struct MusicResults: View {
             }
             .plainRow()
             .task(id: query) { await load() }
+            .preparesForParty(loadedFor == query ? result?.songs.first : nil)
             if let result, error == nil {
                 if !result.artists.isEmpty { MusicArtists(artists: result.artists).plainRow() }
                 ForEach(Array(result.songs.prefix(8).enumerated()), id: \.offset) { _, song in
@@ -353,8 +378,8 @@ private struct MusicResults: View {
     }
 }
 
-/// The artists of a search in one line; each of them can be imported as a whole.
-private struct MusicArtists: View {
+/// Artists of YouTube Music in one line; each of them can be imported as a whole.
+struct MusicArtists: View {
     let artists: [YtMusicArtistRef]
     @Environment(\.palette) private var palette
 
@@ -394,6 +419,7 @@ func kindName(_ kind: String) -> String {
 struct ResultRow<Picture: View>: View {
     let title: String
     let second: String?
+    var isCurrent = false
     @ViewBuilder let picture: Picture
     @Environment(\.palette) private var palette
 
@@ -401,7 +427,7 @@ struct ResultRow<Picture: View>: View {
         HStack(spacing: 12) {
             picture.frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).style(.title)
+                Text(title).style(.title).foregroundStyle(palette(isCurrent ? .accent : .text))
                 if let second { Text(second).style(.second).foregroundStyle(palette(.muted)) }
             }
             .lineLimit(1)
@@ -411,25 +437,49 @@ struct ResultRow<Picture: View>: View {
     }
 }
 
-/// A song of YouTube Music or SoundCloud, or a video, with a button that imports it. Swiped like any other song it joins the queue, which
+/// A song of YouTube Music or SoundCloud, or a video: a tap plays it, the button imports it. Swiped like any other song it joins the queue, which
 /// imports it as well.
 struct MusicTrackRow: View {
     let song: YtMusicTrack
-    /// Where to look at it first.
+    /// Where a tap on the picture leads.
     var page: URL?
+    /// Instead of the song alone.
+    var onPlay: (() -> Void)?
     @Environment(\.openURL) private var openURL
     @Environment(Account.self) private var account
     @Environment(\.palette) private var palette
     @State private var requested = false
 
     private var isKnown: Bool { song.existingTrackId != nil || requested }
+    private var isCurrent: Bool { account.player.current.map(song.isSource(of:)) ?? false }
+    /// There a tap adds the song to the queue of everybody.
+    private var inParty: Bool { account.player.role == .party }
+    private var isLoading: Bool {
+        (song.link != nil && account.instant == song.link)
+            || (inParty && account.player.queue.contains { !$0.isReady && song.isSource(of: $0) })
+    }
 
     var body: some View {
         HStack(spacing: 12) {
-            let row = ResultRow(title: song.title, second: song.artists.joined(separator: ", ")) { ForeignCover(url: song.thumbnailUrl) }
-            if let page { Button { openURL(page) } label: { row }.accessibilityHint(Text(song.url == nil ? "Opens YouTube" : "Opens SoundCloud")) } else { row }
+            Button {
+                if isCurrent { account.sync.toggle() } else if let onPlay { onPlay() } else { account.playNow(song) }
+            } label: {
+                ResultRow(title: song.title, second: song.artists.joined(separator: ", "), isCurrent: isCurrent) { picture }
+            }
+            .disabled(song.link == nil)
+            .accessibilityHint(inParty ? "Adds the song to the party" : "")
+            .accessibilityIdentifier("play-\(song.title)")
+            .accessibilityActions {
+                if let page { Button(song.url == nil ? "Open on YouTube" : "Open on SoundCloud") { openURL(page) } }
+            }
             if let seconds = song.durationS {
                 Text(verbatim: duration(ms: seconds * 1000)).style(.second).monospacedDigit().foregroundStyle(palette(.muted))
+            }
+            if inParty && song.link != nil {
+                Button { account.playNow(song, now: true) } label: {
+                    Image(systemName: "play.fill").frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .accessibilityLabel("Play now for everybody")
             }
             if isKnown {
                 Image(systemName: "checkmark").foregroundStyle(palette(.accent)).frame(width: 44, height: 44)
@@ -451,6 +501,17 @@ struct MusicTrackRow: View {
         }
     }
 
+    @ViewBuilder private var picture: some View {
+        if isLoading {
+            ProgressView()
+        } else if let page {
+            ForeignCover(url: song.thumbnailUrl)
+                .highPriorityGesture(TapGesture().onEnded { openURL(page) })
+        } else {
+            ForeignCover(url: song.thumbnailUrl)
+        }
+    }
+
     private func importSong() {
         guard let link = song.link else { return }
         requested = true
@@ -458,6 +519,7 @@ struct MusicTrackRow: View {
     }
 
     private func queue() {
+        if inParty { return account.playNow(song) }
         let before = requested
         requested = true
         account.addToQueue(song) { requested = before }

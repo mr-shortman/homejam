@@ -29,6 +29,7 @@ struct HomeView: View {
                             ForEach(home.playlists) { playlist($0) }
                         }
                     }
+                    if account.connectivity.online, let covers = home.exploreCovers { ExploreCard(covers: covers) }
                     if !home.newReleases.isEmpty {
                         section("New releases") {
                             ForEach(home.newReleases) { newRelease($0) }

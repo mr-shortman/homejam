@@ -11,7 +11,7 @@ import { useAction } from "./useAction";
 const messages = defineMessages({
   en: {
     title: "Link for guests",
-    hint: "Whoever has this link can add songs of the shared library until the party ends. No account needed.",
+    hint: "Whoever has this link can add songs until the party ends. No account needed.",
     qr: "QR code of the link",
     link: "Link",
     copy: "Copy",
@@ -23,7 +23,7 @@ const messages = defineMessages({
   },
   de: {
     title: "Link für Gäste",
-    hint: "Wer diesen Link hat, kann bis zum Ende der Party Songs der gemeinsamen Bibliothek hinzufügen. Ein Konto ist nicht nötig.",
+    hint: "Wer diesen Link hat, kann bis zum Ende der Party Songs hinzufügen. Ein Konto ist nicht nötig.",
     qr: "QR-Code des Links",
     link: "Link",
     copy: "Kopieren",

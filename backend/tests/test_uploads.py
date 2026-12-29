@@ -391,7 +391,9 @@ def test_own_file_starts_while_a_download_runs(admin_client: TestClient, tmp_pat
     release = threading.Event()
 
     class BlockedDownloader(FakeDownloader):
-        def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
+        def download(
+            self, video_id: str, work_dir: Path, progress: ProgressCallback, *, urgent: bool = False
+        ) -> DownloadResult:
             assert release.wait(30)
             return super().download(video_id, work_dir, progress)
 
@@ -536,7 +538,7 @@ def test_replace_keeps_everything_but_the_audio(
 
 
 def break_audio(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(*_args: object) -> None:
+    def fail(*_args: object, **_options: object) -> None:
         raise media.MediaError("broken")
 
     monkeypatch.setattr(media, "to_m4a", fail)

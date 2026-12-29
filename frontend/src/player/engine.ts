@@ -1,10 +1,11 @@
 import { useEffect } from "react";
 import { checkConnection, useConnection } from "../lib/connection";
-import { isIos } from "../lib/platform";
+import { hasDataPlan, isIos } from "../lib/platform";
 import type { Track } from "../lib/types";
 import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import { crossfadeMs, fadeGains, useCrossfade } from "./crossfade";
+import { DIRECT_WAIT_MS, directFailed, directWorked, isDirect, resetDirect } from "./direct";
 import { JOIN_AHEAD_MS, StartDelay } from "./gapless";
 import { effectiveVolume, useNormalization } from "./normalization";
 import type { PlayerStoreState } from "./store";
@@ -14,8 +15,10 @@ import { automatically, currentTrack, usePlayer } from "./store";
 type AudioFactory = () => HTMLAudioElement;
 type Unsubscribe = () => void;
 
-/** The next track is loaded at least this long before it begins. */
+/** The next track is loaded at least this long before it begins, however slow the connection is. */
 const PRELOAD_AHEAD_MS = 15_000;
+/** Usually much earlier, for a skip: as soon as the current track is loaded this far ahead. */
+const RESERVE_S = 20;
 /** With less than this left, for example after a seek, the track simply ends. */
 const MIN_FADE_MS = 300;
 const FADE_STEP_MS = 50;
@@ -27,6 +30,18 @@ const JOIN_SLACK_MS = 8;
 /** Gets its sound from the server and not from this device. */
 function isStream(element: HTMLAudioElement): boolean {
   return element.src.includes("/api/tracks/");
+}
+
+/** The current track is loaded far enough that the next one may share the connection. */
+function hasReserve(audio: HTMLAudioElement): boolean {
+  // The browser has loaded as much as it wants to: of a FLAC that is less than the reserve.
+  if (audio.networkState === audio.NETWORK_IDLE && audio.readyState === audio.HAVE_ENOUGH_DATA) return true;
+  for (let range = 0; range < audio.buffered.length; range += 1) {
+    const end = audio.buffered.end(range);
+    if (audio.buffered.start(range) > audio.currentTime || end < audio.currentTime) continue;
+    return end - audio.currentTime >= RESERVE_S || end >= audio.duration - 0.5;
+  }
+  return false;
 }
 
 /** Also stops what the browser loads ahead. */
@@ -69,6 +84,8 @@ export class AudioEngine {
   private errorCount = 0;
   private trackChangePending = false;
   private silenced = false;
+  /** The element may play without a tap from now on. */
+  private primed = false;
   /** Set while `ended()` changes the track before the end of the current one. */
   private upcomingFade: Pick<Fade, "ms" | "gapless" | "outgoingGainDb"> | null = null;
   private joinTimer: ReturnType<typeof setTimeout> | null = null;
@@ -88,6 +105,7 @@ export class AudioEngine {
 
   /** Songs whose FLAC stream could not be played: they come as AAC until the connection is back. */
   private readonly failedFlac = new Set<string>();
+  private directTimer: ReturnType<typeof setTimeout> | undefined;
 
   private url(track: Track): string {
     const native = track.source_audio?.flac && !this.failedFlac.has(track.youtube_id) &&
@@ -130,6 +148,7 @@ export class AudioEngine {
     this.endFade();
     this.cancelJoin();
     this.startDelay.cancel();
+    clearTimeout(this.directTimer);
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.unsubscribeNormalization?.();
@@ -147,6 +166,15 @@ export class AudioEngine {
       element.removeEventListener("playing", this.handlePlaying);
       element.pause();
     }
+  }
+
+  /** Safari only lets an element play without a tap when `play()` or `load()` was called on it in one. */
+  prime(): void {
+    const state = usePlayer.getState();
+    if (this.primed || !this.started || state.role !== "local" || state.isPlaying) return;
+    this.primed = true;
+    if (this.current.src) this.resumeAtMs = state.positionMs;
+    this.current.load();
   }
 
   private sync(state: PlayerStoreState): void {
@@ -181,6 +209,8 @@ export class AudioEngine {
           const oldCurrent = this.current;
           this.current = this.preload;
           this.preload = oldCurrent;
+          this.current.preload = "auto";
+          this.watchDirect(url);
           if (this.upcomingFade !== null) this.beginFade(this.upcomingFade);
           else oldCurrent.pause();
           if (this.current.currentTime > 0) this.current.currentTime = 0;
@@ -189,8 +219,7 @@ export class AudioEngine {
           this.restoredSeekFor = trackId;
           if (state.isPlaying) this.startDelay.measure(this.current);
         } else {
-          this.current.src = url;
-          this.current.currentTime = 0;
+          this.load(url);
           this.trackChangePending = true;
         }
       }
@@ -381,19 +410,41 @@ export class AudioEngine {
     this.resumeAtMs = state.positionMs;
     this.needsReload = false;
     if (state.waitingForNetwork) usePlayer.setState({ waitingForNetwork: false });
-    this.current.src = this.url(track);
-    this.current.currentTime = 0;
+    this.load(this.url(track));
     if (state.isPlaying) this.startPlay();
+  }
+
+  private load(url: string): void {
+    this.current.src = url;
+    this.current.currentTime = 0;
+    this.watchDirect(url);
+  }
+
+  /** Browsers wait for minutes for a node that is gone. */
+  private watchDirect(url: string): void {
+    clearTimeout(this.directTimer);
+    if (!isDirect(url)) return;
+    const element = this.current;
+    this.directTimer = setTimeout(() => {
+      const track = currentTrack(usePlayer.getState());
+      if (!track || element !== this.current || !element.src.endsWith(url) || element.readyState > 0) return;
+      if (!useConnection.getState().online) return;
+      directFailed(track.youtube_id);
+      this.reload();
+    }, DIRECT_WAIT_MS);
   }
 
   private handleOnline(): void {
     this.failedFlac.clear();
+    resetDirect();
     const state = usePlayer.getState();
     if (!state.isPlaying || state.role !== "local") return;
     if (this.needsReload || this.current.readyState < 3) this.reload();
   }
 
-  private maybePreload(): void {
+  /** `soon`: the next track is about to begin. Before that it is only for a skip, and does not cost a data plan more than its
+   * beginning. */
+  private maybePreload(soon: boolean): void {
     // During a crossfade the spare element still plays.
     if (!this.preload || this.fade !== null) return;
     const state = usePlayer.getState();
@@ -402,6 +453,8 @@ export class AudioEngine {
     const nextTrack = state.queue[next];
     if (!nextTrack) return;
     const url = this.url(nextTrack);
+    const amount = soon || !hasDataPlan() ? "auto" : "metadata";
+    if (this.preload.preload !== amount && (soon || this.preloadRequestedFor !== url)) this.preload.preload = amount;
     if (this.preloadRequestedFor === url) return;
     this.preloadRequestedFor = url;
     if (!this.preload.src.endsWith(url)) this.preload.src = url;
@@ -428,7 +481,8 @@ export class AudioEngine {
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
       const leftMs = (audio.duration - audio.currentTime) * 1000;
       const fadeMs = this.crossfadeLength(audio.duration * 1000);
-      if (audio.currentTime / audio.duration >= 0.8 || leftMs <= fadeMs + PRELOAD_AHEAD_MS) this.maybePreload();
+      const soon = audio.currentTime / audio.duration >= 0.8 || leftMs <= fadeMs + PRELOAD_AHEAD_MS;
+      if (soon || hasReserve(audio)) this.maybePreload(soon);
       if (fadeMs > 0 && leftMs <= fadeMs && leftMs >= MIN_FADE_MS) this.overlap(leftMs, false);
       else if (fadeMs === 0 || leftMs < MIN_FADE_MS) this.joinAt(leftMs);
     }
@@ -487,6 +541,8 @@ export class AudioEngine {
 
   private handlePlaying = (event: Event): void => {
     if (this.ignores(event)) return;
+    this.primed = true;
+    if (isDirect(this.current.src)) directWorked();
     if (!this.current.paused && !usePlayer.getState().isPlaying) {
       usePlayer.getState().play();
     }
@@ -503,6 +559,11 @@ export class AudioEngine {
   private handlePreloadError(): void {
     const next = nextPlayable(usePlayer.getState());
     const track = next === null ? undefined : usePlayer.getState().queue[next];
+    if (track && this.preload && isDirect(this.preload.src)) {
+      directFailed(track.youtube_id);
+      this.preloadRequestedFor = null;
+      return;
+    }
     if (!track || !this.preload?.src.includes("/stream.flac?") || !this.preload.src.endsWith(this.url(track))) return;
     this.failedFlac.add(track.youtube_id);
     this.preloadRequestedFor = null;
@@ -521,6 +582,12 @@ export class AudioEngine {
     const trackId = this.lastTrackId;
     const index = state.index;
     const track = currentTrack(state);
+    if (track && isDirect(this.current.src)) {
+      // The node is gone or out of reach. The server has the song as well.
+      directFailed(track.youtube_id);
+      this.reload();
+      return;
+    }
     if (track && this.current.src.includes("/stream.flac?") && !this.failedFlac.has(track.youtube_id)) {
       this.failedFlac.add(track.youtube_id);
       this.reload();
@@ -561,10 +628,21 @@ export class AudioEngine {
   };
 }
 
+let running: AudioEngine | null = null;
+
+/** Call it in a tap after which something will play only later, when it is loaded. */
+export function primeSound(): void {
+  running?.prime();
+}
+
 export function useAudioEngine(): void {
   useEffect(() => {
     const engine = new AudioEngine();
     engine.start();
-    return () => engine.stop();
+    running = engine;
+    return () => {
+      engine.stop();
+      running = null;
+    };
   }, []);
 }

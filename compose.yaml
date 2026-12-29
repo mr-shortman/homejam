@@ -24,12 +24,14 @@ services:
       IMPORT_PRIVATE:
       IMPORT_SCAN_SECONDS:
       MUSIC_SCAN_MINUTES:
+      MUSIC_COPIES_GB:
       MIN_FREE_SPACE_MB:
       DOWNLOAD_PAUSE_S:
       SEARCH_PAUSE_S:
       SOUND_SEARCH:
       SPOTIFY_PLAYLIST_QUERY_HASH:
       SPOTIFY_ARTIST_QUERY_HASH:
+      SPOTIFY_SEARCH_QUERY_HASH:
       LOG_LEVEL:
     ports:
       # Only this computer: from outside the way leads through the proxy with HTTPS. Docker opens ports past ufw.

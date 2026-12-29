@@ -28,6 +28,7 @@ EMPTY_ROWS: dict[str, Any] = {
     "albums": [],
     "unheard": [],
     "radio_songs": [],
+    "explore_covers": [],
 }
 
 

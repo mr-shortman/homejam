@@ -18,6 +18,7 @@ import type {
   PartyView,
   Track,
 } from "../lib/types";
+import type { InstantSong } from "../player/instant";
 import { effectiveVolume, useNormalization } from "../player/normalization";
 import { nextRepeat, trackUrl, type QueueTrack } from "../player/queue";
 import { playerSync } from "../player/session";
@@ -31,13 +32,19 @@ const messages = defineMessages({
   en: {
     added: "“{title}” is in the party queue",
     addedMany: "{count} songs are in the party queue",
-    notAdded: "Private songs cannot be played in a party",
+    adding: "“{title}” is loading and then plays in the party",
+    now: "“{title}” plays as soon as it is loaded",
+    notAdded: "Private files cannot be played in a party",
+    failed: "“{title}” could not be loaded. {reason}",
     ended: "The party is over",
   },
   de: {
     added: "„{title}“ ist in der Party-Warteschlange",
     addedMany: "{count} Songs sind in der Party-Warteschlange",
-    notAdded: "Private Songs lassen sich in einer Party nicht abspielen",
+    adding: "„{title}“ wird geladen und läuft dann in der Party",
+    now: "„{title}“ läuft, sobald der Song geladen ist",
+    notAdded: "Private Dateien lassen sich in einer Party nicht abspielen",
+    failed: "„{title}“ ließ sich nicht laden. {reason}",
     ended: "Die Party ist vorbei",
   },
 });
@@ -108,6 +115,7 @@ export class PartySync {
   private loadingQueue = false;
   /** The user leaves on purpose and needs no message. */
   private leaving = false;
+  private userId: number | null = null;
   private anchor = { positionMs: 0, at: 0 };
   private volumeSetAt = -Infinity;
   private volumeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -119,9 +127,10 @@ export class PartySync {
     private readonly createFollower = (clock: ServerClock, onBlocked: () => void) => new Follower(clock, onBlocked),
   ) {}
 
-  start(): void {
+  start(userId: number | null = null): void {
     this.stop();
     this.running = true;
+    this.userId = userId;
     const ticker = setInterval(() => this.tick(), TICK_MS);
     this.cleanups = [
       () => clearInterval(ticker),
@@ -180,10 +189,20 @@ export class PartySync {
       return;
     }
     if (before?.id !== party.id) this.enter();
+    else this.sayFailure(party, before);
     const { start_at_ms: startAtMs, now_ms: nowMs, position_ms: pausedMs } = party;
     this.anchor = { positionMs: startAtMs === null ? pausedMs : nowMs - startAtMs, at: performance.now() };
     if (party.queue_revision !== this.queueRevision) void this.loadQueue();
     this.show(party);
+  }
+
+  /** Only who added the song hears of it. */
+  private sayFailure({ failure }: Party, before: Party): void {
+    if (failure === null || failure.id === before.failure?.id) return;
+    if (failure.added_by?.kind !== "user" || failure.added_by.id !== this.userId) return;
+    const { locale } = useLocale.getState();
+    const reason = errorMessage(failure.code, locale);
+    useToast.getState().show(translator(messages, locale)("failed", { title: failure.title, reason }));
   }
 
   private enter(): void {
@@ -446,10 +465,37 @@ export class PartySync {
     }
   }
 
-  private async add(tracks: Track[], atFront = false): Promise<void> {
+  /** Interrupts what plays, for everybody. */
+  async playNow(track: Track): Promise<void> {
+    await this.add([track], true, true);
+  }
+
+  /** A song that a search found. The server loads it while others play; it throws when it refuses. */
+  async addSong(song: InstantSong, now = false): Promise<void> {
+    const answer = await api.post<PartyView & { loading: boolean }>("/api/party/songs", { ...song, now });
+    this.receive(answer);
+    const { loading, party } = answer;
+    // It already plays, and everybody hears that it worked.
+    if (now && !loading) return;
+    const t = translator(messages, useLocale.getState().locale);
+    const text = now ? "now" : loading && !party?.is_playing ? "adding" : "added";
+    useToast.getState().show(t(text, { title: song.title }));
+  }
+
+  /** The server may load what the user will probably choose, so that an empty party starts at once. */
+  prepare(song: InstantSong): void {
+    void api.post("/api/party/songs/prepare", { ...song }).catch(() => {});
+  }
+
+  private async add(tracks: Track[], atFront = false, now = false): Promise<void> {
     const ids = tracks.filter((track) => track.status === "ready").map((track) => track.id);
     if (ids.length === 0) return;
-    const added = await this.send({ type: "add", track_ids: ids.slice(0, MAX_TRACKS), at_front: atFront });
+    const added = await this.send({
+      type: "add",
+      track_ids: ids.slice(0, MAX_TRACKS),
+      at_front: atFront,
+      ...(now && { now }),
+    });
     if (added < 0) return;
     const t = translator(messages, useLocale.getState().locale);
     const [first] = tracks;
@@ -491,7 +537,7 @@ export class PartySync {
       const track = tracks[startIndex];
       if (track !== undefined) void this.add([track]);
     },
-    // There is none in a party: its songs are private.
+    // There is none in a party: several people decide what comes.
     startRadio: () => {},
     playNext: (tracks) => void this.add(tracks, true),
     addToQueue: (tracks) => void this.add(tracks),
@@ -553,7 +599,7 @@ export const partySync = new PartySync();
 export function usePartySync(userId: number | null): void {
   useEffect(() => {
     if (userId === null) return;
-    partySync.start();
+    partySync.start(userId);
     return () => partySync.stop();
   }, [userId]);
 }

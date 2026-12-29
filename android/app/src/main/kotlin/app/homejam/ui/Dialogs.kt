@@ -39,6 +39,7 @@ import app.homejam.net.Track
 import app.homejam.net.TrackPlaylist
 import app.homejam.net.request
 import app.homejam.offline.OfflineSource
+import app.homejam.player.PlayerRole
 import app.homejam.ringtone.Ringtones
 import java.io.IOException
 import kotlinx.coroutines.launch
@@ -117,6 +118,10 @@ private fun ColumnScope.TrackMenuItems(menu: TrackMenu) {
         // Loaded by the radio: it may be gone in two days, so there is nothing to download or to share yet.
         val borrowed = account.isBorrowed(track)
         if (borrowed) MenuItem(Icons.BookmarkPlus, text(R.string.radio_keep), then { account.keep(track) }, online)
+        // A tap on a song only adds it there.
+        if (account.player.role == PlayerRole.PARTY) {
+            MenuItem(Icons.Play, text(R.string.party_play_now), then { account.party.playNow(track) }, playable)
+        }
         MenuItem(Icons.CornerDownRight, text(R.string.track_next), then { account.playNext(track) }, playable)
         MenuItem(Icons.ListEnd, text(R.string.track_queue), then { account.addToQueue(listOf(track)) }, playable)
         val liked = account.isLiked(track)

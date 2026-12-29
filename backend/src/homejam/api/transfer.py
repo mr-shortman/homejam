@@ -1,7 +1,9 @@
 """Taking over the library of another server: what admins do, and the protocol between the two servers."""
 
 import hashlib
+import logging
 import secrets
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
@@ -9,6 +11,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from homejam import paths
@@ -19,9 +22,12 @@ from homejam.errors import AppError
 from homejam.models import User
 from homejam.schemas import UserRefOut
 from homejam.security import require_admin, token_transfer
+from homejam.storage_errors import storage_error
 from homejam.transfer import Choices, PreviewOut, ResultOut
-from homejam.transfer_receiver import ProgressOut, TransferReceiver, WantedFile, is_expired
+from homejam.transfer_receiver import PART_BYTES, ProgressOut, TransferReceiver, WantedFile, is_expired
 from homejam.transfer_sender import TransferSender
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["transfer"])
 
@@ -65,6 +71,7 @@ class OutgoingOut(BaseModel):
     total_bytes: int
     result: ResultOut | None
     error_code: str | None
+    can_retry: bool
 
 
 class TransferOut(BaseModel):
@@ -102,7 +109,9 @@ def _transfer_out(request: Request, db: Session) -> TransferOut:
     return TransferOut(
         incoming=incoming,
         # Without the code.
-        outgoing=OutgoingOut.model_validate(outgoing.model_dump()) if outgoing is not None else None,
+        outgoing=OutgoingOut.model_validate({**outgoing.model_dump(), "can_retry": outgoing.can_retry})
+        if outgoing is not None
+        else None,
     )
 
 
@@ -154,6 +163,14 @@ def send(
     return _transfer_out(request, db)
 
 
+@router.post("/api/admin/transfer/outgoing/retry", response_model=TransferOut)
+def retry(
+    request: Request, db: Session = Depends(get_db), _admin: User = Depends(require_admin)
+) -> TransferOut:
+    get_sender(request).retry()
+    return _transfer_out(request, db)
+
+
 @router.delete("/api/admin/transfer/outgoing", status_code=204)
 def discard_outgoing(
     _admin: User = Depends(require_admin), sender: TransferSender = Depends(get_sender)
@@ -175,24 +192,48 @@ def get_progress(
     return receiver.progress()
 
 
-async def _receive(request: Request, sha256: str, max_bytes: int, take: Callable[[Path], None]) -> None:
-    settings: Settings = request.app.state.settings
-    temporary = paths.tmp_dir(settings) / f"transfer-{secrets.token_hex(8)}"
+class ReceivedOut(BaseModel):
+    # The other server goes on from here; all of it when nothing more is needed.
+    received: int
 
-    def store() -> None:
-        with temporary.open("rb") as file:
-            if hashlib.file_digest(file, "sha256").hexdigest() != sha256:
-                raise AppError(408, "upload_incomplete", "The file did not arrive completely")
+
+async def _receive[T](
+    request: Request, folder: Path, max_bytes: int, take: Callable[[Path], T], sha256: str | None = None
+) -> T:
+    """`folder` has to be on the disk where the file stays."""
+    settings: Settings = request.app.state.settings
+    temporary = folder / f"transfer-{secrets.token_hex(8)}"
+
+    def store() -> T:
+        if sha256 is not None:
+            with temporary.open("rb") as file:
+                if hashlib.file_digest(file, "sha256").hexdigest() != sha256:
+                    raise AppError(408, "upload_incomplete", "The file did not arrive completely")
         with request.app.state.sessionmaker() as session:
             # The admin may have cancelled during the transfer.
             token_transfer(request, session)
-        take(temporary)
+        return take(temporary)
 
     try:
+        await run_in_threadpool(folder.mkdir, parents=True, exist_ok=True)
+        if folder != paths.tmp_dir(settings) and not paths.has_space(settings, covers=_length(request)):
+            raise AppError(507, "storage_full", "No space left on the server")
         await receive_body(request, temporary, max_bytes)
-        await run_in_threadpool(store)
+        return await run_in_threadpool(store)
+    except (OSError, sqlite3.Error, SQLAlchemyError) as exc:
+        known = storage_error(exc)
+        if known is None:
+            raise
+        logger.warning("Cannot store what the other server sent", exc_info=exc)
+        raise known from exc
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _length(request: Request) -> int:
+    length = request.headers.get("content-length", "0")
+    # `receive_body` refuses everything else.
+    return int(length) if length.isdecimal() and len(length) <= 20 else 0
 
 
 # `receive_body` has the real limits; it reads the body only after the code was checked.
@@ -206,7 +247,7 @@ async def put_library(
     receiver: TransferReceiver = Depends(get_receiver),
 ) -> None:
     db.close()
-    await _receive(request, sha256, MAX_LIBRARY_BYTES, receiver.take_library)
+    await _receive(request, receiver.library_folder, MAX_LIBRARY_BYTES, receiver.take_library, sha256)
 
 
 @router.get("/api/transfer/files", response_model=list[WantedFile])
@@ -228,8 +269,47 @@ async def put_file(
 ) -> None:
     db.close()
     if await run_in_threadpool(receiver.expects, path):
-        await _receive(request, sha256, MAX_FILE_BYTES, lambda file: receiver.take_file(path, file))
+        folder = paths.tmp_dir(request.app.state.settings)
+        await _receive(request, folder, MAX_FILE_BYTES, lambda file: receiver.take_file(path, file), sha256)
     # Sent twice after a lost answer, or no longer needed: nothing to do.
+
+
+@router.get("/api/transfer/parts", response_model=ReceivedOut)
+def get_received(
+    size: int = Query(ge=1),
+    path: str | None = Query(default=None, max_length=300),
+    sha256: str = Sha256,
+    _token: None = Depends(token_transfer),
+    receiver: TransferReceiver = Depends(get_receiver),
+) -> ReceivedOut:
+    if path is not None and not receiver.expects(path):
+        return ReceivedOut(received=size)
+    return ReceivedOut(received=receiver.received(path, sha256, size))
+
+
+@router.put("/api/transfer/parts", response_model=ReceivedOut, max_body_size=2 * PART_BYTES)
+async def put_part(
+    request: Request,
+    size: int = Query(ge=1),
+    offset: int = Query(ge=0),
+    path: str | None = Query(default=None, max_length=300),
+    sha256: str = Sha256,
+    _token: None = Depends(token_transfer),
+    _slot: None = Depends(upload_slot),
+    db: Session = Depends(get_db),
+    receiver: TransferReceiver = Depends(get_receiver),
+) -> ReceivedOut:
+    """A piece of a file, or of the library when there is no path. The hash is the one of the whole file."""
+    db.close()
+    if size > (MAX_LIBRARY_BYTES if path is None else MAX_FILE_BYTES):
+        raise AppError(413, "too_large", "The file is too large")
+    if path is not None and not await run_in_threadpool(receiver.expects, path):
+        return ReceivedOut(received=size)
+    folder = receiver.library_folder if path is None else paths.tmp_dir(request.app.state.settings)
+    received = await _receive(
+        request, folder, PART_BYTES, lambda piece: receiver.take_part(path, sha256, size, offset, piece)
+    )
+    return ReceivedOut(received=received)
 
 
 @router.post("/api/transfer/missing", status_code=204)

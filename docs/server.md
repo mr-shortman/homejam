@@ -124,7 +124,8 @@ seek in it and check live updates in another tab. The health check only tests th
 - Give accounts only to people you trust. Every user can edit shared songs and consume storage. Monitor free space and
   set a filesystem quota if needed. The free-space checks leave headroom for SQLite but cannot reserve space atomically.
 - A public party opens a page without a login (`/party/…`) for everybody who has its link, until the host closes it: guests can search the
-  shared library and add songs, but not listen.
+  shared library and add songs, but not listen. Unless the host switches it off, they also search YouTube Music, YouTube and SoundCloud, and
+  your server downloads what they choose: at most 5 waiting songs of 15 minutes per guest.
 - Use a password that you use nowhere else, above all for the admin.
 - Restrict access to logs, `.env`, the certificate volume and `data/`, including cookies and database backups. Keep an
   encrypted off-host copy and test restoring it. The daily database snapshot excludes audio.
@@ -183,7 +184,10 @@ By hand: stop the server, move `audio`, `music` and `uploads`, append `:compose.
 music plays on. `./setup.sh restore FILE` brings it back, also on a new computer: put `setup.sh` there and run it. The data that is there
 before is only renamed.
 
-**Every night, encrypted:**
+**To other places, with everything in the app:** [nodes](nodes.md). A small program on another computer keeps an encrypted copy, and the admin area shows and
+controls it. This is what most people want.
+
+**Every night with a timer of your own, encrypted:**
 
 The server writes a snapshot of its database to `data/backups/` every day and keeps the 7 newest. They do not help when the disk
 breaks, and they leave out the music. `scripts/backup.sh` copies everything to another computer with [restic](https://restic.net),
@@ -238,6 +242,11 @@ Only files that are missing are copied. Both servers can be used meanwhile, a re
 changes at the very end, all at once. Before that the database is saved as `data/backups/before-transfer.db`. The sending server is not
 changed. Repeat it later to bring over what was added there since: nothing appears twice.
 
+When it stops, both sides show the reason, and the log has the details. The sending server tries again by itself when a disk is full or a
+connection breaks, and continues in the middle of large files. After other errors, such as different versions, fix the reason and press
+**Try again** on the sending server; the code stays valid. A proxy in front of the receiving server has to allow requests of 5 MB. Songs whose
+file cannot be read stay behind and are named in the log of the sending server.
+
 Not taken over: logins, API tokens, speakers, bridges, analyzers, `cookies.txt`, the list of imports, queues and radios. New accounts keep
 their password and are never admins.
 
@@ -279,6 +288,7 @@ Environment variables of the server, in `.env`:
 | `MUSIC_FOLDER`, `MUSIC_FOLDER_2` to `_5` | unset | Host folders for `compose.folders.yaml`, see [Music folders](#music-folders) |
 | `MUSIC_FOLDERS` | unset | The same without Docker: absolute paths with `;` between them |
 | `MUSIC_SCAN_MINUTES` | `15` | Time between two searches for changes in the music folders |
+| `MUSIC_COPIES_GB` | `5` | AAC files of lossless songs in music folders that stay for the next time. About 130 songs per GB |
 | `LIBRARY_FOLDER` | `music` next to `audio` | Where originals get readable names. With Compose, the host path for `compose.library.yaml` |
 | `IMPORT_USER` | unset | Name of the account that owns the automatic imports. Required with `IMPORT_FOLDER` |
 | `IMPORT_FOLDER` | unset | Absolute music directory outside the data directory. With Compose, the host path for `compose.music.yaml` |
@@ -286,10 +296,11 @@ Environment variables of the server, in `.env`:
 | `IMPORT_SCAN_SECONDS` | `60` | Delay after a scan until the next one, minimum 5 seconds |
 | `MIN_FREE_SPACE_MB` | `512` | Free space in MiB to leave when accepting audio, models and downloads |
 | `YTDLP_UPDATES` | `false` | Only for a writable installation outside Docker with uv and a supervisor. Enables daily and admin-triggered in-place upgrades |
-| `DOWNLOAD_PAUSE_S` | `7` | Minimum seconds between two download starts on average (after a rest three start at once), `0` = no pause. Guards against YouTube's limit. While the server has to use the slower way to YouTube, the pause is half as long again |
+| `DOWNLOAD_PAUSE_S` | `7` | Minimum seconds between two download starts on average (after a rest three start at once), `0` = no pause. Guards against YouTube's limit. While the server has to use the slower way to YouTube, the pause is half as long again. Every [node](nodes.md) in another place has a pace of its own, so more nodes load more songs |
 | `SEARCH_PAUSE_S` | `3` | Minimum seconds between two searches of a Spotify import, `0` = no pause |
 | `SOUND_SEARCH` | `true` | `false` switches off the search by a description of the sound. It needs up to 2 GB of memory while somebody uses it, too much for a Raspberry Pi with 2 GB. "Sounds similar" works without it |
 | `SPOTIFY_PLAYLIST_QUERY_HASH`, `SPOTIFY_ARTIST_QUERY_HASH` | in `config.py` | Query hashes of Spotify's web player. Update them when Spotify imports fail with `spotify_unavailable` |
+| `SPOTIFY_SEARCH_QUERY_HASH` | in `config.py` | The same for the songs and artists Spotify suggests next to YouTube Music. Update it when the log says "No suggestions from Spotify" for days. Empty: Spotify is only asked for imports |
 | `FRONTEND_DIST` | unset (image: `/app/frontend`) | Built web app to serve |
 | `LOG_LEVEL` | `INFO` | |
 
@@ -349,9 +360,13 @@ appear as they are read. Homejam looks for changes every 15 minutes and when you
 - The files have to be readable for the user 1000 of the container (`chmod -R o+rX`).
 - Tags count first. What they do not say comes from the place of the file, `Artist/Album/01 - Title.flac`, also with `CD 1` in between or a year
   as in `Album (1999)`. `cover.jpg`, `folder.jpg` and the like are used when a file has no picture of its own.
-- `data/` gets an AAC copy and the cover of every song, because phones, parties and speakers need them. That is about 2 MB per minute.
-  Lossless formats other than FLAC also get a FLAC copy.
-- Move, rename or retag files as you like. A song whose file is gone still plays, but not lossless; the admin area shows how many there are.
+- `data/` gets the cover of every song. Lossy formats such as MP3 also get an AAC copy, lossless formats other than FLAC a FLAC copy.
+- FLAC files are played as they are. Offline downloads, parties, speakers and devices without FLAC need AAC: Homejam converts a lossless song when
+  somebody needs it for the first time, which takes about 2 seconds on a PC and 10 on a Raspberry Pi 4. The copies that were used last stay, about
+  5 GB (`MUSIC_COPIES_GB`).
+- **Admin → Music folders → Convert all songs in advance** makes the copies of all songs at once instead, so nobody ever waits. That needs about 2 MB
+  per minute of music. When you switch it off, the copies above the limit are deleted.
+- Move, rename or retag files as you like. A song whose file is gone only plays while there is an AAC copy; the admin area shows how many there are.
 - A song that the library already has from elsewhere waits under **Downloads → Audio quality**.
 - "Stop using" removes the songs from the library, and from playlists and likes. The files stay.
 

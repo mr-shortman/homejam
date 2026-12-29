@@ -221,11 +221,11 @@ def test_run_loop_survives_a_busy_database(admin_client: TestClient, monkeypatch
     errors = {"claim": 1, "process": 1}
 
     def failing(name: str, original: Callable[..., Any]) -> Callable[..., Any]:
-        def call(*args: Any) -> Any:
+        def call(*args: Any, **options: Any) -> Any:
             if errors[name] > 0:
                 errors[name] -= 1
                 raise OperationalError("UPDATE", {}, Exception("database is locked"))
-            return original(*args)
+            return original(*args, **options)
 
         return call
 

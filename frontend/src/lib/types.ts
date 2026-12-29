@@ -10,7 +10,7 @@ export type Visibility = "private" | "shared" | "collaborative";
 export type JobStatus = "queued" | "running" | "done" | "failed";
 export type JobItemStatus = "queued" | "downloading" | "processing" | "done" | "reused" | "failed" | "skipped";
 export type RepeatMode = "off" | "all" | "one";
-export type ContextType = "playlist" | "album" | "artist" | "liked" | "tracks" | "search" | "radio";
+export type ContextType = "playlist" | "album" | "artist" | "liked" | "tracks" | "search" | "radio" | "explore";
 
 export interface UserRef {
   id: number;
@@ -37,6 +37,10 @@ export interface Me extends User {
   show_radios: boolean;
   /** The smart shuffle adds one song after this many of the list, 1 to 10. */
   smart_shuffle_every: number;
+  /** Only the phone apps need it, which can be newer than the server. */
+  can_explore?: boolean;
+  /** A node can send songs directly, see `player/direct.ts`. */
+  direct_songs?: boolean;
 }
 
 export interface ArtistRef {
@@ -671,6 +675,16 @@ export interface MusicFolder {
   songs: number;
   missing: number;
   unreadable: number;
+  /** Whether the backups on the nodes contain its files. */
+  backup: boolean;
+}
+
+/** The AAC files of lossless songs in music folders. */
+export interface MusicCopies {
+  /** All in advance, not only when a device needs one. */
+  ahead: boolean;
+  limit_bytes: number;
+  all_bytes: number;
 }
 
 /** A program on a stronger computer that listens to the songs. */
@@ -690,6 +704,153 @@ export interface Analyzers {
   analyzers: Analyzer[];
   /** `sound` is what a song sounds like, `words` a description of it. */
   progress: Array<{ kind: "sound" | "words"; done: number; failed: number; total: number }>;
+}
+
+/** A small program elsewhere that keeps encrypted backups (`nodes.py`). */
+export type NodeProblem =
+  | "offline"
+  | "damaged"
+  | "storage_gone"
+  | "storage_full"
+  | "backup_failed"
+  | "paused_long"
+  | "backup_old"
+  | "files_missing"
+  | "loads_nothing"
+  | "slow_connection"
+  | "slow_disk";
+
+/** How a node, or the server itself, takes part in loading music. */
+export interface MusicLoad {
+  /** `off`: by an admin. `refused`: whoever runs the node does not want it. */
+  state: "off" | "refused" | "ready" | "blocked" | "resting" | "failing";
+  /** The end of a block by YouTube. */
+  until: string | null;
+  /** In the last 24 hours. */
+  songs_today: number;
+  songs_now: number;
+}
+
+export type BackupPhase = "snapshot" | "connect" | "repair" | "upload" | "expire" | "prune" | "check";
+
+export interface NodeSpeeds {
+  rtt_ms: number | null;
+  /** From the node to the server, and the other way. */
+  up_mbit: number | null;
+  down_mbit: number | null;
+  /** Until the disk answers, and how fast it reads then. */
+  disk_ms: number | null;
+  disk_mb_s: number | null;
+}
+
+export interface NodeSample extends NodeSpeeds {
+  at: string;
+  free_bytes: number | null;
+}
+
+export interface BackupRun {
+  id: number;
+  status: "running" | "done" | "failed" | "paused" | "cancelled" | "interrupted";
+  started_at: string;
+  finished_at: string | null;
+  steps: Array<{ phase: BackupPhase; started_at: string }>;
+  files: number | null;
+  total_bytes: number | null;
+  /** What was new and had to be sent. */
+  added_bytes: number | null;
+  unreadable: boolean;
+  error_code: string | null;
+  error_text: string | null;
+}
+
+export interface CurrentBackup {
+  run_id: number;
+  started_at: string;
+  phase: BackupPhase;
+  stopping: boolean;
+  files_done: number;
+  files_total: number;
+  bytes_done: number;
+  bytes_total: number;
+  seconds_left: number | null;
+  bytes_per_s: number | null;
+  /** What went over the line so far. Files are looked through faster than they can be sent. */
+  moved_bytes: number;
+}
+
+export interface BackupNode {
+  id: number;
+  name: string;
+  /** Empty: at the same place as the server. */
+  place: string;
+  online: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+  version: string | null;
+  storage: { total_bytes: number; free_bytes: number; used_bytes: number; deleted_bytes: number } | null;
+  speeds: NodeSpeeds;
+  problems: NodeProblem[];
+  paused_at: string | null;
+  limit_mbit: number | null;
+  queued: boolean;
+  current: CurrentBackup | null;
+  last_run: BackupRun | null;
+  last_backup_at: string | null;
+  last_check_at: string | null;
+  last_check_ok: boolean | null;
+  loads_music: boolean;
+  load: MusicLoad;
+  /** Whether it gets songs that can be played, and sends them to listeners. */
+  keeps_music: boolean;
+  delivers: boolean;
+  /** Whether the encrypted backup has the songs as well that nodes keep. */
+  songs_in_backup: boolean;
+  /** It is being emptied before it goes. */
+  leaving: boolean;
+  music: NodeMusic | null;
+}
+
+export interface NodeMusic {
+  /** Which songs whoever runs the node takes; null: it stores none. */
+  takes: "all" | "own" | null;
+  storage: { total_bytes: number; free_bytes: number; used_bytes: number; deleted_bytes: number } | null;
+  problem: string | null;
+  /** It also has the folder of another server. */
+  library: boolean;
+  songs: number;
+  bytes: number;
+  /** What it still gets, or what still has to come back while it is emptied. */
+  waiting: number;
+  waiting_bytes: number;
+  url: string | null;
+  reach: "off" | "unknown" | "ok" | "no_answer" | "wrong_answer" | "only_ipv6" | "at_home";
+  listeners: number;
+}
+
+/** The line of the server and the space for its music. */
+export interface Network {
+  /** null: nobody has said how fast it is. */
+  uplink_mbit: number | null;
+  listeners: number;
+  reserved_mbit: number;
+  /** null: all music stays on the server. */
+  music_limit_gb: number | null;
+}
+
+export interface BackupNodes {
+  nodes: BackupNode[];
+  available: boolean;
+  /** `new`: not stored by the admin yet. `missing`: stored, but the server has lost it. */
+  key: "new" | "saved" | "missing";
+  /** In UTC. */
+  hour: number;
+  next_at: string;
+  copies: number;
+  /** How many of the copies are away from the server, and in how many places. */
+  away: number;
+  places: number;
+  /** What the server loads itself. */
+  load: MusicLoad;
 }
 
 /** Taking over the library of another server (`transfer.py`). */
@@ -760,6 +921,8 @@ export interface OutgoingTransfer extends TransferProgress {
   status: "connecting" | "preparing" | "review" | "copying" | "merging" | "done" | "failed";
   url: string;
   offline: boolean;
+  /** After a failure: the code still works. */
+  can_retry: boolean;
 }
 
 export interface Transfers {
@@ -859,6 +1022,45 @@ export interface HomeData {
   unheard: Track[];
   /** Good songs to begin a radio with. */
   radio_songs: Track[];
+  /** Pictures for the card that leads to the explore page; missing in what the browser kept from an older server. */
+  explore_covers?: string[];
+}
+
+export interface Explore {
+  /** The songs and artists of today are still being looked for. */
+  loading: boolean;
+  /** The error code of why there are none today. */
+  problem: string | null;
+  songs: YtMusicTrack[];
+  artists: NewArtist[];
+  releases: NewRelease[];
+}
+
+export interface NewArtist extends YtMusicArtistRef {
+  /** The artist of the user it is similar to. */
+  similar_to: string;
+  songs: YtMusicTrack[];
+}
+
+export interface MoodGroup {
+  title: string;
+  moods: { id: string; title: string }[];
+}
+
+export interface MixRef {
+  id: string;
+  title: string;
+  thumbnail_url: string | null;
+}
+
+export interface MoodPage {
+  title: string;
+  groups: { title: string; mixes: MixRef[] }[];
+}
+
+export interface Mix extends MixRef {
+  description: string | null;
+  songs: YtMusicTrack[];
 }
 
 export interface AdminStats {
@@ -971,6 +1173,14 @@ export interface PartySpeaker {
   volume: number | null;
 }
 
+/** A song that could not be loaded and left the queue. */
+export interface PartyFailure {
+  id: number;
+  title: string;
+  code: string;
+  added_by: PartyAddedBy | null;
+}
+
 export interface Party {
   id: string;
   host: UserRef;
@@ -979,6 +1189,10 @@ export interface Party {
   members: UserRef[];
   invited: UserRef[];
   guests: { id: number; name: string | null }[];
+  /** Whether guests may also add songs the server has to load first. */
+  guests_online: boolean;
+  /** The last one. */
+  failure: PartyFailure | null;
   queue_revision: number;
   entry_id: number | null;
   track_id: number | null;
@@ -1020,7 +1234,7 @@ export interface PartyQueue {
 }
 
 export type PartyCommand =
-  | { type: "add"; track_ids: number[]; at_front?: boolean }
+  | { type: "add"; track_ids: number[]; at_front?: boolean; now?: boolean }
   | { type: "next" | "previous" | "jump" | "remove"; entry_id: number }
   | { type: "move"; entry_id: number; to_entry_id: number }
   | { type: "seek"; entry_id: number; position_ms: number }
@@ -1039,8 +1253,19 @@ export interface GuestTrack {
   duration_s: number | null;
 }
 
+/** A result of the online search of guests. */
+export interface GuestSong {
+  youtube_id: string;
+  title: string;
+  artist: string;
+  thumbnail_url: string | null;
+  duration_s: number | null;
+}
+
 export interface GuestEntry {
   id: number;
+  /** It is still being loaded, and others play before it. */
+  loading: boolean;
   track: GuestTrack;
   added_by: PartyAddedBy | null;
   mine: boolean;
@@ -1055,6 +1280,10 @@ export interface GuestView {
   position_ms: number;
   duration_ms: number;
   songs_left: number;
+  /** Whether the online search is allowed. */
+  online: boolean;
+  /** The last own song that could not be loaded. */
+  failure: PartyFailure | null;
   current: GuestEntry | null;
   upcoming: GuestEntry[];
 }

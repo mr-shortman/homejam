@@ -54,6 +54,16 @@
     <string name="new_releases">Neuerscheinungen</string>
     <string name="recently_played">Zuletzt gehört</string>
     <string name="recent_artists">Zuletzt gehörte Künstler</string>
+    <string name="explore">Entdecken</string>
+    <string name="explore_note">Jeden Tag neue Songs, Künstler wie deine, Stimmungen und Genres</string>
+    <string name="explore_searching">Suche Songs, die zu deinen passen …</string>
+    <string name="explore_nothing">Hör erst ein wenig Musik. Dann findest du hier Songs, die dazu passen.</string>
+    <string name="explore_songs">Neu für dich</string>
+    <string name="explore_songs_note">Nicht in deiner Bibliothek, jeden Tag andere</string>
+    <string name="explore_all">Alle %d anzeigen</string>
+    <string name="explore_artists">Künstler zum Kennenlernen</string>
+    <string name="explore_like">Wie %s</string>
+    <string name="explore_mix_note">Tippe auf einen Song, um ihn zu hören. In deine Bibliothek kommt nur, was du mit dem Plus auswählst.</string>
     <string name="for_you">Für dich</string>
     <string name="for_you_note">Aus deiner Bibliothek, jeden Tag neu</string>
     <string name="because_you_heard">Weil du „%1$s“ gehört hast</string>
@@ -329,6 +339,7 @@
     <string name="import_private">Privat</string>
     <string name="import_private_note">Nur du siehst und hörst diese Titel.</string>
     <string name="artist_complete">Alles von diesem Künstler ist in der Bibliothek</string>
+    <string name="similar_artists">Ähnliche Künstler</string>
     <string name="partly_in_library">Teilweise in der Bibliothek</string>
     <string name="import_collecting">Die Titel werden zusammengestellt. Das kann ein, zwei Minuten dauern.</string>
     <string name="import_artist_note">Single-Titel, die schon auf einem ausgewählten Album oder einer EP sind, werden übersprungen.</string>
@@ -438,7 +449,7 @@
     <string name="party_crossfade_note">Für alle in der Party. Lautsprecher wie Chromecast oder Sonos können nicht überblenden.</string>
     <string name="party_link">Link für Gäste</string>
     <string name="party_link_note">Ohne Konto; sie können Titel hinzufügen.</string>
-    <string name="party_link_text">Wer diesen Link hat, kann bis zum Ende der Party Titel der gemeinsamen Bibliothek hinzufügen. Ein Konto ist nicht nötig.</string>
+    <string name="party_link_text">Wer diesen Link hat, kann bis zum Ende der Party Titel hinzufügen. Ein Konto ist nicht nötig.</string>
     <string name="party_show_link">Link und QR-Code zeigen</string>
     <string name="party_new_link">Neuer Link</string>
     <string name="party_new_link_note">Der alte Link geht dann nicht mehr. Gäste, die schon da sind, bleiben.</string>
@@ -458,7 +469,13 @@
     <string name="party_start_open">Auch Gäste mit dem Link</string>
     <string name="party_add">Zur Party hinzufügen</string>
     <string name="party_added">„%1$s“ ist in der Party-Warteschlange</string>
-    <string name="party_not_added">Private Titel können nicht in einer Party gespielt werden</string>
+    <string name="party_not_added">Private Dateien können nicht in einer Party gespielt werden</string>
+    <string name="party_loading">„%1$s“ wird geladen und läuft dann in der Party</string>
+    <string name="party_loading_now">„%1$s“ läuft, sobald der Titel geladen ist</string>
+    <string name="party_not_loaded">„%1$s“ ließ sich nicht laden. %2$s</string>
+    <string name="party_play_now">Jetzt für alle spielen</string>
+    <string name="party_guests_online">Gäste dürfen jeden Titel hinzufügen</string>
+    <string name="party_guests_online_note">Auch von YouTube Music, YouTube und SoundCloud, bis 15 Minuten Länge. Sonst nur die gemeinsame Bibliothek.</string>
     <string name="party_ended">Die Party ist vorbei</string>
 
     <plurals name="party_people">
@@ -551,11 +568,13 @@
     <string name="error_sound_search_failed">Die Klangsuche funktioniert gerade nicht. Versuch es später noch einmal.</string>
     <string name="error_ytmusic_unavailable">YouTube Music ist nicht erreichbar. Versuch es später noch einmal.</string>
     <string name="error_ytmusic_rate_limited">YouTube Music begrenzt gerade die Anfragen. Versuch es in ein paar Minuten noch einmal.</string>
-    <string name="error_ytmusic_not_found">YouTube Music kennt dieses Album oder diesen Künstler nicht.</string>
+    <string name="error_ytmusic_not_found">Das gibt es auf YouTube Music nicht mehr.</string>
     <string name="error_soundcloud_unavailable">SoundCloud ist nicht erreichbar. Versuch es später noch einmal.</string>
+    <string name="error_too_many_borrowed">In deiner Warteschlange sind zu viele geliehene Titel. Leere sie und versuch es noch einmal.</string>
     <string name="error_party_not_found">Diese Party gibt es nicht mehr.</string>
     <string name="error_not_in_party">Du bist in keiner Party.</string>
     <string name="error_already_in_party">Du bist schon in einer Party.</string>
+    <string name="error_party_queue_full">Die Warteschlange der Party ist voll.</string>
     <string name="error_party_full">Die Party hat zu viele Gäste.</string>
     <string name="error_no_party_speaker">Schalte zuerst einen Lautsprecher ein.</string>
     <string name="error_device_not_supported">Dieses Gerät kann in einer Party nicht mitspielen.</string>

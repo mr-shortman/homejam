@@ -109,6 +109,7 @@ The simulator cannot show these:
 - [ ] Music goes on with a locked screen for a whole album; lock screen and headphone buttons work
 - [ ] A call pauses the music and it goes on afterwards; unplugging headphones pauses
 - [ ] Change between Wi-Fi and mobile network while playing
+- [ ] Skip a few seconds after a song began: the next one is heard at once, also in the mobile network, also with a crossfade
 - [ ] Without Wi-Fi a download waits, says so, and starts by itself in the Wi-Fi
 - [ ] A playlist heard for the second time sends no requests for its songs from the second one on, and there is still no gap between them
 - [ ] Flight mode: a downloaded playlist plays, afterwards the server knows the position

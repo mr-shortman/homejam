@@ -3,6 +3,7 @@ package app.homejam.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
@@ -24,6 +26,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.homejam.R
 import app.homejam.errorText
@@ -32,6 +35,7 @@ import app.homejam.net.JobDetail
 import app.homejam.net.JobItem
 import app.homejam.net.YtMusicAlbum
 import app.homejam.net.YtMusicArtist
+import app.homejam.net.YtMusicArtistRef
 import app.homejam.net.escaped
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -153,14 +157,15 @@ fun MusicAlbumPage(id: String) = Loaded<YtMusicAlbum>("/api/ytmusic/albums/${esc
                         Label((album.artists + listOfNotNull(album.year?.toString())).joinToString(" · "), style = Type.second)
                     }
                 }
-                MainButton(text(if (complete) R.string.in_library else R.string.import_album), {
+                PlayListButton(album.tracks)
+                QuietButton(text(if (complete) R.string.in_library else R.string.import_album), {
                     requested = true
                     account.import("/api/ytmusic/albums/${escaped(id)}/import", album.title, { requested = false })
                 }, icon = if (complete) Icons.Check else Icons.ArrowDownToLine, enabled = !requested && !complete && account.connectivity.online)
                 if (!complete) PrivateSwitch()
             }
         }
-        itemsIndexed(album.tracks) { index, song -> MusicTrackRow(song, index + 1) }
+        items(album.tracks.size) { MusicTrackRow(album.tracks, it, numbered = true) }
     }
 }
 
@@ -213,6 +218,7 @@ fun MusicArtistPage(id: String) = Loaded<YtMusicArtist>("/api/ytmusic/artists/${
                 if (missing.size > artist.maxImportReleases) Label(plural(R.plurals.import_limit, artist.maxImportReleases), style = Type.second)
             }
         }
+        item("similar") { SimilarArtists(id) }
         items(artist.releases, { it.browseId }) { release ->
             val on = release.browseId in chosen
             ResultRow(
@@ -229,6 +235,35 @@ fun MusicArtistPage(id: String) = Loaded<YtMusicArtist>("/api/ytmusic/artists/${
                     }
                 },
             ) { Remote(release.thumbnailUrl, it) }
+        }
+    }
+}
+
+/** Only an extra: without an answer, also from an older server, the page is complete as well. */
+@Composable
+private fun SimilarArtists(id: String) {
+    val ui = LocalUi.current
+    val answer = rememberAnswer<List<YtMusicArtistRef>>("/api/ytmusic/artists/${escaped(id)}/similar")
+    val artists = answer.value
+    if (artists.isNullOrEmpty()) {
+        // As high as the row from the beginning, so that the releases below do not move under the finger.
+        if (artists == null && answer.error == null) Spacer(Modifier.height(98.dp))
+        return
+    }
+    Column(Modifier.heightIn(min = 98.dp)) {
+        PartTitle(text(R.string.similar_artists))
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(artists, YtMusicArtistRef::channelId) { artist ->
+                Row(
+                    Modifier.clip(Shapes.round).ground(Role.RAISED).tap { ui.open(Route.MusicArtist(artist.channelId)) }
+                        .height(44.dp).padding(start = 6.dp, end = 16.dp),
+                    Arrangement.spacedBy(8.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    Remote(artist.thumbnailUrl, Modifier.size(32.dp), Shapes.round, Icons.User)
+                    Label(artist.name, style = Type.second.copy(fontWeight = FontWeight.Medium), lines = 1)
+                }
+            }
         }
     }
 }

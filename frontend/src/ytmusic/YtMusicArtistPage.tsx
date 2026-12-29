@@ -12,6 +12,7 @@ import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { messages } from "./messages";
 import { useImportArtist } from "./mutations";
+import { SimilarArtists } from "./SimilarArtists";
 import { Thumbnail } from "./Thumbnail";
 import { useImportToast } from "./useImportToast";
 import { YTMUSIC_STALE_MS } from "./YtMusicResults";
@@ -121,6 +122,8 @@ function ArtistView({ id }: { id: string }) {
           <p className="text-sm text-text-muted">{t("truncated", { count: artist.releases.length })}</p>
         )}
       </header>
+
+      <SimilarArtists id={id} />
 
       {groups.map((group) => (
         <section key={group.label}>

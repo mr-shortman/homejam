@@ -41,7 +41,9 @@ class App : Application(), SingletonImageLoader.Factory {
     val settings: Settings by lazy { Settings(this) }
     val offlineMode: Boolean get() = settings.offlineMode
 
-    val api: Api by lazy { Api({ settings.server }, { settings.token }, clientId, ::offlineMode) }
+    val api: Api by lazy {
+        Api({ settings.server }, { settings.token }, clientId, { account?.me?.directSongs == true }, ::offlineMode)
+    }
     val files: OfflineFiles by lazy {
         val root = File(filesDir, "offline")
         val places = settings.songPlaces.map { if (it == AppPlace.ID) AppPlace(File(root, "audio")) else FolderPlace(this, it) }

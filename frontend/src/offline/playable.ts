@@ -1,6 +1,7 @@
 /** Offline-aware playback helpers. */
 import { useConnection } from "../lib/connection";
 import type { RepeatMode, Track } from "../lib/types";
+import { directUrl } from "../player/direct";
 import { nextIndex, trackUrl } from "../player/queue";
 import { offlineAudioUrl } from "./places";
 import { useOffline } from "./store";
@@ -10,7 +11,7 @@ export function sourceUrl(track: Track, lossless = false): string {
   if (useOffline.getState().available.has(track.youtube_id)) {
     return offlineAudioUrl(track.youtube_id);
   }
-  return trackUrl(track, lossless);
+  return directUrl(trackUrl(track, lossless), track.youtube_id);
 }
 
 /** Ready and either online or downloaded on this device. */
@@ -64,14 +65,14 @@ export function previousPlayable({ queue, index }: { queue: Track[]; index: numb
   return null;
 }
 
-/** Next index, skipping tracks that are not downloaded while offline. */
+/** Next index, skipping tracks that are not downloaded while offline, or not loaded yet in a party. */
 export function nextPlayable(state: {
   queue: Track[];
   index: number;
   repeat: RepeatMode;
 }): number | null {
   const base = nextIndex(state.queue.length, state.index, state.repeat);
-  if (useConnection.getState().online || base === null) return base;
+  if (base === null || (useConnection.getState().online && state.queue[base]?.status === "ready")) return base;
   const length = state.queue.length;
   let position = base;
   for (let step = 0; step < length; step += 1) {

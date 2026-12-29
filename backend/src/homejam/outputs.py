@@ -496,6 +496,7 @@ class OutputHub:
         current, following = self.hub.tracks_in_a_row(db, session)
         offer = Offer(secrets.token_hex(8), None, 0, session.position_revision)
         if following is not None:
+            self.hub.prepare(following)
             normalize = item.kind in NORMALIZED_KINDS and self.hub.normalizes(db, session.user_id)
             offer.track = track_out(following, _duration_ms(following), normalize)
             user = db.get(User, session.user_id)

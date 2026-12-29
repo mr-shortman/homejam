@@ -26,6 +26,10 @@ public struct Me: Codable, Hashable, Sendable {
     public var smartShuffleEvery: Int?
     /// 0 is off. Missing in what older versions of the app stored.
     public var crossfadeS: Int?
+    /// The server has the explore page and goes on with lists; older ones do not say it.
+    public var canExplore: Bool?
+    /// A node can send songs directly, see `DirectSongs`. Older servers do not say it.
+    public var directSongs: Bool?
 }
 
 public struct Login: Codable, Sendable {
@@ -73,6 +77,10 @@ public struct SourceAudio: Codable, Hashable, Sendable {
     }
 }
 
+public struct TrackCut: Codable, Hashable, Sendable {
+    public var sourceId: String
+}
+
 public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var id: Int
     public var youtubeId: String
@@ -96,6 +104,9 @@ public struct Track: Codable, Hashable, Identifiable, Sendable {
     public var liked: Bool
     /// Missing in what older versions of the app stored.
     public var addedAt: String?
+    public var soundcloudUrl: String?
+    /// The part of a longer song that it plays.
+    public var cut: TrackCut?
     public var uploaded: Bool?
     public var `private`: Bool?
     /// Loaded by the radio; it disappears unless the user keeps it. Older servers know no radio.
@@ -335,9 +346,127 @@ public struct YtMusicTrack: Codable, Hashable, Sendable {
     public var existingTrackId: Int?
     /// Of a song that is not on YouTube.
     public var url: String?
+    /// Who uploaded a video or a song of SoundCloud; `artists` only repeats it then.
+    public var channel: String?
 
     /// What the server imports it from.
     public var link: String? { url ?? youtubeId.map { "https://www.youtube.com/watch?v=\($0)" } }
+
+    public func isSource(of track: Track) -> Bool {
+        // A cut has an id of its own.
+        track.soundcloudUrl.map { $0 == url } ?? ((track.cut?.sourceId ?? track.youtubeId) == youtubeId)
+    }
+}
+
+/// Body of `POST /api/instant`: what the search said about a song, so that the server has to ask nobody again.
+public struct InstantSong: Codable, Hashable, Sendable {
+    public var url: String
+    public var title: String
+    /// Only of a song of YouTube Music; the server takes the title of a video apart.
+    public var artists: [String]
+    public var album: String?
+    public var channel: String
+    public var durationS: Int?
+    /// This tap was asked about before, and the song was still loading.
+    public var again = false
+    /// The songs after it in a list; the server adds them to the queue. nil: it plays alone.
+    public var then: [NextSong]?
+
+    /// nil when there is nothing to load.
+    public init?(_ song: YtMusicTrack) {
+        guard let link = song.link else { return nil }
+        url = link
+        title = song.title
+        artists = song.channel == nil ? song.artists : []
+        album = song.album
+        channel = song.channel ?? ""
+        durationS = song.durationS
+    }
+
+    /// A song of a list and what follows it: the rest of the list, or with the shuffle all others. Without `index` the
+    /// list begins with its first song, or with the shuffle with any of them. nil when there is nothing to load.
+    public init?(_ songs: [YtMusicTrack], from index: Int? = nil, shuffle: Bool = false) {
+        let available = songs.indices.filter { songs[$0].youtubeId != nil }
+        guard let first = index ?? (shuffle ? available.randomElement() : available.first), let song = InstantSong(songs[first])
+        else { return nil }
+        self = song
+        let following = available.filter { shuffle ? $0 != first : $0 > first }
+        then = Array(following.compactMap { NextSong(songs[$0]) }.prefix(NextSong.most))
+    }
+}
+
+public struct NextSong: Codable, Hashable, Sendable {
+    /// The server takes no more.
+    static let most = 200
+
+    public var youtubeId: String
+    public var title: String
+    public var artists: [String]
+    public var album: String?
+    public var durationS: Int?
+
+    init?(_ song: YtMusicTrack) {
+        guard let id = song.youtubeId, !song.artists.isEmpty else { return nil }
+        (youtubeId, title, artists, album, durationS) = (id, song.title, song.artists, song.album, song.durationS)
+    }
+}
+
+// MARK: - Explore
+
+/// `GET /api/explore`: what is not in the library.
+public struct Explore: Codable, Hashable, Sendable {
+    /// The songs and artists of today are still being looked for; the topic `radio` says when they are there.
+    public var loading: Bool
+    /// The error code of why there are none today.
+    public var problem: String?
+    public var songs: [YtMusicTrack]
+    public var artists: [NewArtist]
+    public var releases: [NewRelease]
+}
+
+public struct NewArtist: Codable, Hashable, Identifiable, Sendable {
+    public var channelId: String
+    public var name: String
+    public var thumbnailUrl: String?
+    /// The artist of the user it is similar to.
+    public var similarTo: String
+    public var songs: [YtMusicTrack]
+
+    public var id: String { channelId }
+}
+
+public struct MoodGroup: Codable, Hashable, Sendable {
+    public var title: String
+    public var moods: [Mood]
+}
+
+public struct Mood: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+}
+
+public struct MoodPage: Codable, Hashable, Sendable {
+    public struct Group: Codable, Hashable, Sendable {
+        public var title: String
+        public var mixes: [MixRef]
+    }
+
+    public var title: String
+    public var groups: [Group]
+}
+
+public struct MixRef: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    public var thumbnailUrl: String?
+}
+
+public struct Mix: Codable, Hashable, Sendable {
+    public var id: String
+    public var title: String
+    public var description: String?
+    public var thumbnailUrl: String?
+    public var songs: [YtMusicTrack]
 }
 
 public struct YtMusicRelease: Codable, Hashable, Identifiable, Sendable {
@@ -431,7 +560,7 @@ public struct YoutubeVideo: Codable, Hashable, Sendable {
     public var song: YtMusicTrack {
         YtMusicTrack(
             youtubeId: youtubeId, title: title, artists: channel.isEmpty ? [] : [channel], durationS: durationS,
-            thumbnailUrl: thumbnailUrl, existingTrackId: existingTrackId)
+            thumbnailUrl: thumbnailUrl, existingTrackId: existingTrackId, channel: channel)
     }
 }
 
@@ -448,7 +577,7 @@ public struct SoundcloudTrack: Codable, Hashable, Sendable {
     public var song: YtMusicTrack {
         YtMusicTrack(
             title: title, artists: channel.isEmpty ? [] : [channel], durationS: durationS, thumbnailUrl: thumbnailUrl,
-            existingTrackId: existingTrackId, url: url)
+            existingTrackId: existingTrackId, url: url, channel: channel)
     }
 }
 
@@ -528,6 +657,8 @@ public struct HomeData: Codable, Hashable, Sendable {
     public var unheard: [Track] = []
     /// Good songs to begin a radio with.
     public var radioSongs: [Track] = []
+    /// Pictures for the card that leads to the explore page; nil: the server does not have that page yet.
+    public var exploreCovers: [String]?
 
     public var isEmpty: Bool {
         recent.isEmpty && recentlyAdded.isEmpty && playlists.isEmpty && rediscover.isEmpty
@@ -542,7 +673,8 @@ extension HomeData {
         self.init(
             recent: try row(.recent), recentArtists: try row(.recentArtists), recentlyAdded: try row(.recentlyAdded),
             newReleases: try row(.newReleases), playlists: try row(.playlists), rediscover: try row(.rediscover), similar: try row(.similar),
-            albums: try row(.albums), unheard: try row(.unheard), radioSongs: try row(.radioSongs))
+            albums: try row(.albums), unheard: try row(.unheard), radioSongs: try row(.radioSongs),
+            exploreCovers: try values.decodeIfPresent([String].self, forKey: .exploreCovers))
     }
 }
 
@@ -653,6 +785,8 @@ public enum RepeatMode: String, Codable, CaseIterable, Sendable {
 public struct PlayerContext: Codable, Hashable, Sendable {
     /// The type of the context of a radio; its id is the one of the track it began with.
     public static let radio = "radio"
+    /// Songs from outside the library, which the server adds one after the other; the id is that of the first one.
+    public static let explore = "explore"
 
     public var type: String?
     public var id: Int?

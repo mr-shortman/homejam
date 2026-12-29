@@ -8,6 +8,7 @@ brought and only adds what is new. `transfer_receiver.py` runs the steps."""
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shutil
 import sqlite3
@@ -56,7 +57,10 @@ from homejam.models import (
 from homejam.security import MAX_USERNAME_LENGTH, validate_username
 from homejam.sharing import AUDIO_FIELDS
 from homejam.sound import MODELS
+from homejam.storage_errors import storage_error
 from homejam.uploads import LibrarySongs, Song, is_busy
+
+logger = logging.getLogger(__name__)
 
 # What the sender adds to the snapshot: its files with their sizes, and two rows in `server_state`.
 FILES_TABLE = "transfer_files"
@@ -116,17 +120,24 @@ def prepare_snapshot(file: Path) -> None:
     """Check what another server sent and bring it to the schema of this one."""
     invalid = AppError(400, "transfer_invalid", "This is no library of a Homejam server")
     try:
-        with closing(sqlite3.connect(file)) as raw:
-            if raw.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-                raise invalid
-            # Homejam has neither, and nothing of somebody else should run here.
-            code = "SELECT count(*) FROM sqlite_master WHERE type IN ('trigger', 'view')"
-            if raw.execute(code).fetchone()[0]:
-                raise invalid
-            revision = raw.execute("SELECT version_num FROM alembic_version").fetchone()
-            raw.execute(f"SELECT path, size FROM {FILES_TABLE} LIMIT 1")
-    except sqlite3.Error as exc:
-        raise invalid from exc
+        _prepare_snapshot(file, invalid)
+    except (OSError, sqlite3.Error, SQLAlchemyError) as exc:
+        # A full or broken disk here says nothing about the library.
+        raise storage_error(exc) or invalid from exc
+
+
+def _prepare_snapshot(file: Path, invalid: AppError) -> None:
+    with closing(sqlite3.connect(file)) as raw:
+        damage = raw.execute("PRAGMA quick_check").fetchone()[0]
+        if damage != "ok":
+            logger.warning("The library of the other server is damaged: %s", damage)
+            raise invalid
+        # Homejam has neither, and nothing of somebody else should run here.
+        code = "SELECT count(*) FROM sqlite_master WHERE type IN ('trigger', 'view')"
+        if raw.execute(code).fetchone()[0]:
+            raise invalid
+        revision = raw.execute("SELECT version_num FROM alembic_version").fetchone()
+        raw.execute(f"SELECT path, size FROM {FILES_TABLE} LIMIT 1")
     if revision is None:
         raise invalid
     engine = make_engine(file)
@@ -137,10 +148,7 @@ def prepare_snapshot(file: Path) -> None:
             raise AppError(
                 409, "transfer_too_new", "The other server is newer. Update this one first"
             ) from exc
-        try:
-            upgrade_to_head(engine)
-        except SQLAlchemyError as exc:
-            raise invalid from exc
+        upgrade_to_head(engine)
     finally:
         engine.dispose()
     with open_snapshot(file) as source:
@@ -294,6 +302,14 @@ def _has(settings: Settings, files: Mapping[str, int], path: str) -> bool:
     return path in files or paths.absolute(settings, path).is_file()
 
 
+def _is_playable(settings: Settings, files: Mapping[str, int], song: Track) -> bool:
+    """Of a lossless song from a music folder the original is enough (`copies.py`)."""
+    if _has(settings, files, paths.audio_rel_path(song.youtube_id)):
+        return True
+    is_whole_flac = song.source_id is None and bool(song.source_audio and song.source_audio.get("flac"))
+    return is_whole_flac and _has(settings, files, paths.original_rel_path(song.youtube_id))
+
+
 def compare(
     db: Session, source: Session, settings: Settings, choices: Choices, files: Mapping[str, int]
 ) -> Plan:
@@ -321,7 +337,7 @@ def compare(
         owner = plan.accounts.get(song.private_to) if song.private_to is not None else None
         if song.private_to is not None and owner is None:
             plan.left_out += 1
-        elif song.status != "ready" or not _has(settings, files, paths.audio_rel_path(song.youtube_id)):
+        elif song.status != "ready" or not _is_playable(settings, files, song):
             plan.without_audio += 1
         else:
             by_owner.setdefault(owner, []).append(song)
@@ -645,7 +661,7 @@ def merge(
     check_choices(db, source, choices)
     plan = compare(db, source, settings, choices, files)
     for song in plan.songs:
-        if song.files and not paths.absolute(settings, song.files[0]).is_file():
+        if song.files and not _is_playable(settings, {}, song.song):
             raise NotReadyError
     return _Merge(db, source, settings, plan, staged).run(choices)
 
@@ -795,7 +811,9 @@ class _Merge:
             return paths.absolute(self.settings, path).is_file()
 
         track.file_path = paths.audio_rel_path(track.youtube_id)
-        track.file_size = paths.absolute(self.settings, track.file_path).stat().st_size
+        track.file_size = (
+            paths.absolute(self.settings, track.file_path).stat().st_size if exists(track.file_path) else None
+        )
         audio = track.source_audio
         # One from a music folder comes only as the original, which is enough for the streams.
         original = paths.absolute(self.settings, paths.original_rel_path(track.youtube_id))
@@ -939,7 +957,7 @@ class _Merge:
         return artists, albums
 
     def _add_plays(self) -> None:
-        # Radios stay behind, so a play of one has no context here.
+        # Radios stay behind, so a play of one has no context here, and neither has one of the explore page.
         contexts: dict[str, dict[int, int]] = {
             "playlist": self.playlists,
             "album": self.album_ids,
@@ -962,7 +980,7 @@ class _Merge:
             kind, context_id = play.context_type, None
             if kind in contexts and play.context_id is not None:
                 context_id = contexts[kind].get(play.context_id)
-            if kind == "radio" or (kind in contexts and context_id is None):
+            if kind in ("radio", "explore") or (kind in contexts and context_id is None):
                 kind = None
             rows.append(
                 {

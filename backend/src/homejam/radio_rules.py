@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from homejam.matching import comparable_title, normalize_text
+from homejam.matching import VERSION_WORDS, comparable_title, normalize_text
 
 # Songs of one round; the next round is asked for when only a few are left.
 SIZE = 25
@@ -27,6 +27,8 @@ PLACE_BASE = 10
 DISLIKED = 0.6
 # Recordings of one song are about the same length.
 SAME_LENGTH_S = 8
+# With the same title and artist the video may have an intro.
+SAME_TITLE_LENGTH_S = 20
 
 _BRACKETS = re.compile(r"\s*(?:\([^()]*\)|\[[^\[\]]*\])")
 
@@ -141,6 +143,28 @@ def is_same_song(a: RadioEntry, b: RadioEntry) -> bool:
         and b.duration_s is not None
         and abs(a.duration_s - b.duration_s) <= SAME_LENGTH_S
     )
+
+
+def is_same_recording(a: RadioEntry, b: RadioEntry) -> bool:
+    """The same song in two catalogs. Stricter than `is_same_song`: a remix is not the original, and the radio
+    of another song would be worse than none."""
+    same_title = _title(a.title) == _title(b.title)
+    if not same_title and (bare_title(a.title) != bare_title(b.title) or _versions(a) != _versions(b)):
+        return False
+    if not _artists(a) & _artists(b):
+        return False
+    if a.duration_s is None or b.duration_s is None:
+        return same_title
+    return abs(a.duration_s - b.duration_s) <= (SAME_TITLE_LENGTH_S if same_title else SAME_LENGTH_S)
+
+
+def _versions(entry: RadioEntry) -> set[str]:
+    title = f" {normalize_text(entry.title)} "
+    return {word for word in VERSION_WORDS if f" {word} " in title}
+
+
+def _artists(entry: RadioEntry) -> set[str]:
+    return {(normalize_text(name) or name.casefold()).replace(" ", "") for name in entry.artists}
 
 
 def select(

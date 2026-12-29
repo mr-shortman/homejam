@@ -29,10 +29,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -40,6 +43,7 @@ import app.homejam.Account
 import app.homejam.R
 import app.homejam.errorText
 import app.homejam.net.ImportPreview
+import app.homejam.net.InstantSong
 import app.homejam.net.PlayerContext
 import app.homejam.net.SearchResult
 import app.homejam.net.SoundSearchResult
@@ -51,6 +55,7 @@ import app.homejam.net.escaped
 import app.homejam.net.get
 import app.homejam.net.request
 import app.homejam.net.youtubeUrl
+import app.homejam.player.PlayerRole
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
@@ -186,6 +191,13 @@ private fun Results(query: String, list: androidx.compose.foundation.lazy.LazyLi
         if (!online || asked != "soundcloud") null
         else account.api.get<List<SoundcloudTrack>>("/api/soundcloud/search?q=${escaped(query.take(200))}")
     }
+    PrepareForParty(
+        when (asked) {
+            "youtube" -> youtube.first?.firstOrNull()?.takeIf { it.existingTrackId == null }?.toInstant()
+            "soundcloud" -> soundcloud.first?.firstOrNull()?.takeIf { it.existingTrackId == null }?.toInstant()
+            else -> music.first?.songs?.firstOrNull()?.takeIf { it.existingTrackId == null }?.toInstant()
+        },
+    )
     LaunchedEffect(query) {
         delay(1500)
         account.settings.recentSearches = (listOf(query) + account.settings.recentSearches.filter { it != query }).take(12)
@@ -262,6 +274,24 @@ private fun Results(query: String, list: androidx.compose.foundation.lazy.LazyLi
     }
 }
 
+private fun YoutubeVideo.toInstant() = InstantSong(youtubeUrl(youtubeId), title, channel = channel, durationS = durationS)
+
+private fun SoundcloudTrack.toInstant() = InstantSong(url, title, channel = channel, durationS = durationS)
+
+private fun YtMusicTrack.toInstant() = InstantSong.of(this)
+
+/** Loads the best result in advance while nothing plays in the party, because somebody would wait for it. */
+@Composable
+private fun PrepareForParty(best: InstantSong?) {
+    val party = LocalAccount.current.party
+    val idle = party.party?.isIdle == true
+    LaunchedEffect(best?.url, idle) {
+        if (best == null || !idle) return@LaunchedEffect
+        delay(800)
+        party.prepare(best)
+    }
+}
+
 @Composable
 private fun Waiting() = Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { Spinner() }
 
@@ -275,9 +305,8 @@ private fun LazyListScope.videoResults(videos: List<YoutubeVideo>?, error: IOExc
     if (videos.isEmpty()) return item("youtube-empty") { Label(text(R.string.nothing_found), Modifier.padding(16.dp), role = Role.MUTED) }
     items(videos, { "video-${it.youtubeId}" }) { video ->
         val ui = LocalUi.current
-        ImportRow(
-            video.title, video.channel, video.thumbnailUrl, video.durationS, youtubeUrl(video.youtubeId), video.existingTrackId,
-        ) { ui.browse(youtubeUrl(video.youtubeId)) }
+        val song = video.toInstant()
+        ImportRow(song, video.title, video.channel, video.thumbnailUrl, video.durationS, video.existingTrackId) { ui.browse(song.url) }
     }
 }
 
@@ -287,7 +316,7 @@ private fun LazyListScope.soundcloudResults(songs: List<SoundcloudTrack>?, error
     if (songs.isEmpty()) item("soundcloud-empty") { Label(text(R.string.nothing_found), Modifier.padding(16.dp), role = Role.MUTED) }
     items(songs, { "soundcloud-${it.url}" }) { song ->
         val ui = LocalUi.current
-        ImportRow(song.title, song.channel, song.thumbnailUrl, song.durationS, song.url, song.existingTrackId) { ui.browse(song.url) }
+        ImportRow(song.toInstant(), song.title, song.channel, song.thumbnailUrl, song.durationS, song.existingTrackId) { ui.browse(song.url) }
     }
     item("soundcloud-note") { Label(text(R.string.soundcloud_protected), Modifier.padding(16.dp), Type.second, Role.MUTED) }
 }
@@ -318,26 +347,47 @@ private fun LazyListScope.musicResults(result: YtMusicSearchResult?, error: IOEx
     }
 }
 
-/** A song that is not in the library yet, with a button that imports it; swiping to the right does the same. */
+/** A song that is not in the library yet: a tap plays it, the button imports it; swiping to the right does the same. */
 @Composable
-fun MusicTrackRow(song: YtMusicTrack, number: Int? = null) = ImportRow(
-    song.title, song.artists.joinToString(", "), song.thumbnailUrl, song.durationS, song.youtubeId?.let(::youtubeUrl), song.existingTrackId,
-    number = number,
+fun MusicTrackRow(song: YtMusicTrack) = MusicRow(song, null, true, null)
+
+/** One of a list: after it the others play. In a row that moves to the side it cannot be swiped. */
+@Composable
+fun MusicTrackRow(songs: List<YtMusicTrack>, index: Int, numbered: Boolean = false, swipes: Boolean = true) {
+    val account = LocalAccount.current
+    MusicRow(songs[index], if (numbered) index + 1 else null, swipes) { account.playList(songs, index) }
+}
+
+@Composable
+private fun MusicRow(song: YtMusicTrack, number: Int?, swipes: Boolean, onPlay: (() -> Unit)?) = ImportRow(
+    InstantSong.of(song), song.title, song.artists.joinToString(", "), song.thumbnailUrl, song.durationS, song.existingTrackId,
+    number = number, swipes = swipes, onPlay = onPlay,
 )
 
 @Composable
 private fun ImportRow(
+    /** What the server loads; null when there is nothing to load. */
+    song: InstantSong?,
     title: String,
     second: String,
     picture: String?,
     seconds: Int?,
-    /** What the server imports it from. */
-    link: String?,
     trackId: Long?,
     number: Int? = null,
+    swipes: Boolean = true,
+    /** Instead of the song alone. */
+    onPlay: (() -> Unit)? = null,
+    /** A tap on the picture. */
     onOpen: (() -> Unit)? = null,
 ) {
     val account = LocalAccount.current
+    val link = song?.url
+    val player = account.player
+    val current = player.current?.let { song?.isSource(it) } == true
+    // There a tap adds the song to the queue of everybody.
+    val inParty = player.role == PlayerRole.PARTY
+    val play = song?.let { { if (current) account.sync.toggle() else if (onPlay != null) onPlay() else account.playNow(it) } }
+    val loading = song != null && (account.instant == link || inParty && player.queue.any { !it.isReady && song.isSource(it) })
     var requested by remember(link) { mutableStateOf(false) }
     val done = trackId != null || requested
     fun import() {
@@ -345,18 +395,25 @@ private fun ImportRow(
         requested = true
         account.importLink(link, "video", title) { requested = false }
     }
-    val action = SwipeAction(Icons.ArrowDownToLine, text(R.string.import_it), run = ::import).takeIf { link != null && !done }
+    val action = SwipeAction(Icons.ArrowDownToLine, text(R.string.import_it), run = ::import).takeIf { link != null && !done && swipes }
     SwipeRow(action, null) {
-        ResultRow(title, second, enabled = link != null, onClick = onOpen, trailing = {
+        ResultRow(title, second, enabled = link != null, current = current, onClick = play, trailing = {
             if (seconds != null) Label(duration(seconds * 1000L), style = Type.second.tabular, role = Role.MUTED)
+            if (inParty && song != null) IconButton(Icons.Play, text(R.string.party_play_now), { account.playNow(song, now = true) })
             if (done) {
                 Box(Modifier.size(46.dp), Alignment.Center) { Glyph(Icons.Check, Role.ACCENT, label = text(R.string.in_library)) }
             } else if (link != null) {
                 IconButton(Icons.Plus, text(R.string.import_it), ::import)
             }
         }) {
-            if (number == null) Remote(picture, it) else {
-                Box(it, Alignment.Center) { Label("$number", style = Type.second.tabular, role = Role.MUTED) }
+            Box(it, Alignment.Center) {
+                if (loading) Spinner()
+                else if (number != null) Label("$number", style = Type.second.tabular, role = Role.MUTED)
+                else if (onOpen == null) Remote(picture)
+                else {
+                    val label = text(if ("soundcloud.com" in song?.url.orEmpty()) R.string.open_soundcloud else R.string.open_youtube)
+                    Remote(picture, Modifier.clip(Shapes.small).tap(onClick = onOpen).semantics { contentDescription = "$label: $title" })
+                }
             }
         }
     }

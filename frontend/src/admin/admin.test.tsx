@@ -99,6 +99,16 @@ const baseHandlers = {
   "GET /api/import/jobs": () => [],
   "GET /api/analyzers": () => ({ analyzers: [], progress: [] }),
   "GET /api/admin/music-folders": () => [],
+  "GET /api/nodes": () => ({
+    nodes: [],
+    available: true,
+    key: "new",
+    hour: 2,
+    next_at: "2026-01-02T02:00:00Z",
+    copies: 0,
+    away: 0,
+    places: 0,
+  }),
   "GET /api/admin/transfer": () => ({ incoming: null, outgoing: null }),
 };
 

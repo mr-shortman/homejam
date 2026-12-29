@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Heart, Pause, Play, Search } from "lucide-react";
 import { Link, useNavigate } from "react-router";
+import { NodeNotice } from "../admin/nodes/NodeNotice";
 import { TrackArtists } from "../artists/ArtistLink";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -17,6 +18,7 @@ import { coverId } from "../tracks/coverId";
 import { Button } from "../ui/Button";
 import { Logo } from "../ui/Logo";
 import { Row } from "../ui/Row";
+import { ExploreCard } from "../explore/ExploreCard";
 import { ForYou } from "./ForYou";
 import { greetingKey } from "./greeting";
 import { NewReleases } from "./NewReleases";
@@ -176,6 +178,7 @@ export function HomePage() {
   if (empty) {
     return (
       <div className="page mx-auto max-w-md pt-14! text-center">
+        <NodeNotice />
         <Logo className="mx-auto h-20 w-20 text-accent" />
         <h1>{t(online ? "welcomeTitle" : "offlineTitle")}</h1>
         <p className="text-text-muted">{t(online ? "welcomeBody" : "offlineBody")}</p>
@@ -185,6 +188,7 @@ export function HomePage() {
             {t("findMusic")}
           </Button>
         )}
+        {online && data.explore_covers && <ExploreCard covers={data.explore_covers} />}
       </div>
     );
   }
@@ -192,6 +196,7 @@ export function HomePage() {
   return (
     <div className="page">
       <h1 className={track ? "md:sr-only" : ""}>{t(greetingKey(new Date().getHours()))}</h1>
+      <NodeNotice />
       {home.isError && (
         <p className="text-sm text-danger" role="alert">
           {errorMessage(home.error, locale)}
@@ -204,6 +209,7 @@ export function HomePage() {
         <>
           <Shortcuts playlists={data.playlists} />
           <RecentRow items={data.recent} onPlay={playRow} />
+          {online && data.explore_covers && <ExploreCard covers={data.explore_covers} />}
           <NewReleases releases={data.new_releases} />
           {data.recently_added.length > 0 && (
             <Row title={t("recentlyAdded")} all={{ to: "/library/tracks", label: t("all") }}>

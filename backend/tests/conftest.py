@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from homejam.config import Settings
 from homejam.main import create_app
+from tests.fakes import FakeDownloader
 from tests.helpers import create_user, db_session
 
 ORIGIN = {"Origin": "http://testserver"}
@@ -19,12 +20,17 @@ def settings(tmp_path: Path) -> Settings:
         public_url="http://testserver",
         session_secret="test-secret",
         run_background_tasks=False,
+        # No suggestions from Spotify, which would be real requests.
+        spotify_search_query_hash="",
     )
 
 
 @pytest.fixture
 def app(settings: Settings) -> FastAPI:
-    return create_app(settings)
+    made = create_app(settings)
+    # A missing file is loaded again, and no test may ask the real YouTube for it.
+    made.state.downloader = FakeDownloader()
+    return made
 
 
 @pytest.fixture

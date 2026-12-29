@@ -203,7 +203,7 @@ def test_recovery_resets_interrupted_items(admin_client: TestClient) -> None:
         item1 = db.scalar(select(ImportJobItem).where(ImportJobItem.job_id == first.json()["id"]))
         assert item1 is not None
         assert item1.status == "queued"
-        assert item1.attempts == 1  # unchanged
+        assert item1.attempts == 0  # the one that the restart ended does not count
         assert item1.next_attempt_at is None
         assert item1.progress == 0.0
         track1 = db.get(Track, item1.track_id)

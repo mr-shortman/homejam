@@ -1,6 +1,7 @@
 /** Offline downloads: covers and lists in Cache Storage, the songs where `places.ts` says. */
 import { ApiError } from "../lib/api";
 import type { Album, Playlist, Track } from "../lib/types";
+import { directFailed, directUrl, isDirect } from "../player/direct";
 import { trackUrl } from "../player/queue";
 import { coverId } from "../tracks/coverId";
 import { deleteSong, deleteSongs, saveSong } from "./places";
@@ -89,13 +90,24 @@ export async function savePlaylistCover({ id, has_custom_cover: custom, updated_
   if ((await cache.match(url)) === undefined) await saveCover(url);
 }
 
+/** From a node when one has the song, otherwise from the server, which lets listeners go first. */
+async function fetchSong(track: Track, signal?: AbortSignal): Promise<Response> {
+  const options: RequestInit = { credentials: "same-origin", cache: "no-store", signal };
+  const url = `${trackUrl(track)}&offline=1`;
+  const first = directUrl(url, track.youtube_id);
+  try {
+    const response = await fetch(first, options);
+    if (response.ok || !isDirect(first)) return response;
+  } catch (error) {
+    if (signal?.aborted || !isDirect(first)) throw error;
+  }
+  directFailed(track.youtube_id);
+  return await fetch(url, options);
+}
+
 export async function saveTrack(track: Track, signal?: AbortSignal): Promise<number> {
   if (!hasCaches()) return 0;
-  const response = await fetch(trackUrl(track), {
-    credentials: "same-origin",
-    cache: "no-store",
-    signal,
-  });
+  const response = await fetchSong(track, signal);
   if (!response.ok) {
     throw new ApiError(
       response.status,

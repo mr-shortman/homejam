@@ -9,11 +9,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
-from homejam import paths
+from homejam import media, originals, paths
 from homejam.api.uploads import receive_body, upload_slot
 from homejam.config import Settings
 from homejam.db import get_db
@@ -31,6 +32,7 @@ from homejam.sound import (
     progress,
     unit_vector,
 )
+from homejam.uplink import Paced, Uplink, is_at_home
 
 router = APIRouter(prefix="/api/analyzer", tags=["analyzer"])
 
@@ -113,18 +115,41 @@ def take_work(
     return WorkOut(audio_ids=audio_ids, remaining=state.total - state.done - state.failed)
 
 
-@router.get("/audio/{audio_id}")
+@router.get("/audio/{audio_id}", response_class=FileResponse)
 def get_audio(
     audio_id: str,
     request: Request,
     analyzer: Analyzer = Depends(token_analyzer),
     db: Session = Depends(get_db),
-) -> FileResponse:
+) -> Response:
     track = _track(db, analyzer, audio_id)
-    path = paths.absolute(request.app.state.settings, track.file_path or "")
-    if not path.is_file():
-        raise AppError(404, "track_not_found", "The audio file is missing")
-    return send_file(db, path, "audio/mp4")
+    uplink: Uplink = request.app.state.uplink
+    settings: Settings = request.app.state.settings
+    path = paths.absolute(settings, track.file_path or "")
+    answer: Response
+    if path.is_file():
+        answer = send_file(db, path, "audio/mp4")
+        return answer if is_at_home(request) else Paced(answer, uplink)
+    # Of a song in a music folder there may be only the FLAC file. An AAC copy of the whole library is what
+    # `copies.py` avoids, so this one goes at once. The FLAC file itself is too much for the line of a home:
+    # an analyzer hears every song.
+    original = originals.locate(db, settings, audio_id)
+    db.close()
+    if original is None:
+        # Only a node has it.
+        answer = send_file(db, request.app.state.copies.path(audio_id), "audio/mp4")
+        return answer if is_at_home(request) else Paced(answer, uplink)
+    packed = paths.tmp_dir(settings) / f"analyzer-{secrets.token_hex(8)}.mp4"
+    try:
+        size = original.path.stat().st_size
+        if not paths.has_space(settings, size):
+            raise AppError(507, "storage_full", "No space for the audio file")
+        media.to_m4a(original.path, packed, fast=True)
+    except (media.MediaError, OSError) as exc:
+        packed.unlink(missing_ok=True)
+        raise AppError(404, "track_not_found", "The audio file is missing") from exc
+    answer = FileResponse(packed, media_type="audio/mp4", background=BackgroundTask(packed.unlink, True))
+    return answer if is_at_home(request) else Paced(answer, uplink)
 
 
 @router.post("/results", status_code=204)

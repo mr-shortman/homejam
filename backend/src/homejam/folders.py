@@ -1,19 +1,20 @@
 """Music folders of the operator: their songs are in the library, their files stay where they are.
 
 `MUSIC_FOLDERS` names the folders, an admin puts them into use and decides who sees the songs. Nothing here
-writes into them; they may be mounted read-only. The data folder only gets what the players need: the AAC
-file, the cover and, for lossless audio that is not FLAC, a FLAC file.
+writes into them; they may be mounted read-only. The data folder only gets what the players need: the cover,
+for lossless audio that is not FLAC a FLAC file, and the AAC file, of lossless songs only when somebody needs
+it (`copies.py`).
 
 A scan compares what `folder_files` remembers with what is there. A file is recognized by its content, so it
 may move; new tags change the song where they changed, so that a correction in the app stays. A file that is
-gone leaves its song behind: it still plays, only not lossless."""
+gone leaves its song behind: it still plays when there is an AAC file."""
 
 import asyncio
 import logging
 import os
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
@@ -105,6 +106,17 @@ def problem_of(settings: Settings, root: Path | None) -> Problem | None:
         return None if real.is_dir() and os.access(real, os.R_OK | os.X_OK) else "not_found"
     except OSError:
         return "not_found"
+
+
+def walk_music(root: Path, onerror: Callable[[OSError], None] | None = None) -> Iterator[Path]:
+    """Everything that is music by its name, album by album. Links to folders are not followed: they may lead
+    anywhere."""
+    for directory, folders, names in os.walk(root, onerror=onerror, followlinks=False):
+        folders[:] = sorted(name for name in folders if not name.startswith("."))
+        for name in sorted(names):
+            file = Path(directory, name)
+            if not name.startswith(".") and file.suffix.lower() in AUDIO_SUFFIXES:
+                yield file
 
 
 class FolderScanner:
@@ -218,25 +230,20 @@ class FolderScanner:
 
     def _walk(self, root: Path) -> tuple[dict[str, str], bool]:
         """The music in the folder with the signatures of the files, and whether all of it could be read. In
-        the order of the albums. Links are not followed: they may lead anywhere."""
+        the order of the albums."""
         files: dict[str, str] = {}
         errors: list[OSError] = []
-        for directory, folders, names in os.walk(root, onerror=errors.append, followlinks=False):
-            folders[:] = sorted(name for name in folders if not name.startswith("."))
-            for name in sorted(names):
-                file = Path(directory, name)
-                if name.startswith(".") or file.suffix.lower() not in AUDIO_SUFFIXES:
-                    continue
-                rel_path = file.relative_to(root).as_posix()
-                try:
-                    # The database only knows real text, Linux also other names.
-                    rel_path.encode()
-                    if file.is_file() and not file.is_symlink():
-                        files[rel_path] = originals.signature(file)
-                except UnicodeEncodeError:
-                    logger.warning("The name of a file in %s is not UTF-8, skipped", Path(directory).name)
-                except OSError as exc:
-                    errors.append(exc)
+        for file in walk_music(root, errors.append):
+            rel_path = file.relative_to(root).as_posix()
+            try:
+                # The database only knows real text, Linux also other names.
+                rel_path.encode()
+                if file.is_file() and not file.is_symlink():
+                    files[rel_path] = originals.signature(file)
+            except UnicodeEncodeError:
+                logger.warning("The name of a file in %s is not UTF-8, skipped", file.parent.name)
+            except OSError as exc:
+                errors.append(exc)
         return files, not errors
 
     def _compare(

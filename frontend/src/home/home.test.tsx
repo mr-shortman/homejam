@@ -99,6 +99,7 @@ function homeData(overrides: Partial<HomeData> = {}): HomeData {
     albums: [],
     unheard: [],
     radio_songs: [],
+    explore_covers: [],
     ...overrides,
   };
 }
@@ -145,6 +146,17 @@ describe("HomePage", () => {
     mockHome(homeData());
     renderWithProviders(<HomePage />);
     expect(await screen.findByText("Good morning")).toBeTruthy();
+  });
+
+  it("leads to the explore page, unless the browser kept the answer of an older server", async () => {
+    mockHome(homeData({ recent: [{ type: "track", track: track(1) }] }));
+    renderWithProviders(<HomePage />);
+    expect((await screen.findByRole("link", { name: /^Explore/ })).getAttribute("href")).toBe("/explore");
+    cleanup();
+    mockHome(homeData({ recent: [{ type: "track", track: track(1) }], explore_covers: undefined }));
+    renderWithProviders(<HomePage />);
+    expect(await screen.findByText("Song 1")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Explore/ })).toBeNull();
   });
 
   it("renders the shortcuts and the rows, with the suggestions below", async () => {

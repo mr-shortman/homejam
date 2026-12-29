@@ -408,10 +408,20 @@ public final class PlayerSync {
         }
     }
 
+    /// The user chose what plays, so nothing that was asked for earlier may come in between.
+    public var onChoice: @MainActor () -> Void = {}
+
     private func record(automatic: Bool = false, _ run: @escaping (inout PlayState, QueueRules) -> Void) {
         let action = Action(automatic: automatic, run: run)
+        let before = model.state
         guard perform(action) else { return }
-        if !automatic { lastActionAt = Date() }
+        if !automatic {
+            lastActionAt = Date()
+            let now = model.state
+            if now.current?.id != before.current?.id || now.isPlaying != before.isPlaying || now.context != before.context {
+                onChoice()
+            }
+        }
         if phase == .offline {
             setDirty(true)
             return

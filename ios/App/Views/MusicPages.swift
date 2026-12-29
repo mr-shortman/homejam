@@ -41,11 +41,12 @@ struct MusicAlbumView: View {
                             if let year = album.year { Text(verbatim: String(year)).style(.second) }
                         }
                     }
+                    PlayListButton(songs: album.tracks)
                     Button("Import album") {
                         requested = true
                         Task { requested = await account.importAlbum(id) }
                     }
-                    .buttonStyle(MainButtonStyle())
+                    .buttonStyle(QuietButtonStyle())
                     .disabled(requested || album.tracks.allSatisfy { $0.existingTrackId != nil || $0.youtubeId == nil })
                     PrivateSwitch(hint: true)
                 }
@@ -53,7 +54,7 @@ struct MusicAlbumView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(palette.hero, in: .rect(cornerRadius: 24))
                 .plainRow()
-                ForEach(Array(album.tracks.enumerated()), id: \.offset) { _, song in MusicTrackRow(song: song).plainRow() }
+                MusicList(songs: album.tracks)
             }
             .listStyle(.plain)
         }
@@ -73,12 +74,15 @@ struct MusicArtistView: View {
     @State private var busy = false
     /// What the last import took, so that it is not started twice.
     @State private var imported: Set<String>?
+    /// nil: not known yet.
+    @State private var similar: [YtMusicArtistRef]?
 
     var body: some View {
         Loaded(path: "/api/ytmusic/artists/\(escaped(id))", topics: ["library"]) { (artist: YtMusicArtist) in
             let selected = chosen?.intersection(artist.missing) ?? artist.preselected
             List {
                 head(artist, selected).plainRow()
+                if similar?.isEmpty != true { similarArtists.plainRow() }
                 ForEach(artist.groups, id: \.kind) { group in
                     Text(groupName(group.kind)).style(.section).padding(.top, 14).plainRow().accessibilityAddTraits(.isHeader)
                     ForEach(group.releases) { release in row(release, selected).plainRow() }
@@ -89,6 +93,26 @@ struct MusicArtistView: View {
         .buttonStyle(.plain)
         .page()
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard similar == nil else { return }
+            do {
+                similar = try await account.api.get("/api/ytmusic/artists/\(escaped(id))/similar")
+            } catch {
+                // Only an extra: without an answer, also from an older server, the page is complete as well.
+                if !Task.isCancelled { similar = [] }
+            }
+        }
+    }
+
+    /// As high as the row from the beginning, so that the releases below do not move under the finger.
+    private var similarArtists: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let similar {
+                Text("Similar artists").style(.section).accessibilityAddTraits(.isHeader)
+                MusicArtists(artists: similar)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 90, alignment: .bottomLeading)
     }
 
     private func head(_ artist: YtMusicArtist, _ selected: Set<String>) -> some View {
