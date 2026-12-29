@@ -12,8 +12,10 @@ import pytest
 
 from homejam_node import link as module
 from homejam_node.config import Config
+from homejam_node.delivery import Delivery
 from homejam_node.link import Link, Nonsense, Refused
 from homejam_node.loading import Loader
+from homejam_node.music import MusicStore
 from homejam_node.store import Store
 
 NAME = hashlib.sha256(b"content").hexdigest()
@@ -66,11 +68,16 @@ class FakeServer:
 
 
 def talk(
-    tmp_path: Path, server: FakeServer, store: Store | None = None, loader: Loader | None = None
+    tmp_path: Path,
+    server: FakeServer,
+    store: Store | None = None,
+    loader: Loader | None = None,
+    music: MusicStore | None = None,
+    delivery: Delivery | None = None,
 ) -> None:
     async def main() -> None:
         config = Config("http://server", "bd_x")
-        link = Link(config, store, httpx.MockTransport(server), loader)
+        link = Link(config, store, httpx.MockTransport(server), loader, music, delivery)
         await asyncio.wait_for(link._listen(), 10)
 
     asyncio.run(main())

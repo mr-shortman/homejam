@@ -1,6 +1,7 @@
 """Check the external address and browser origin, and set response headers."""
 
 import asyncio
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers, MutableHeaders
@@ -139,8 +140,10 @@ _HSTS = "max-age=31536000"
 
 
 class SecurityHeadersMiddleware:
-    def __init__(self, app: ASGIApp, https: bool) -> None:
+    def __init__(self, app: ASGIApp, https: bool, music_hosts: Callable[[], list[str]] = list) -> None:
         self.app = app
+        # Nodes that send songs directly to the listeners.
+        self.music_hosts = music_hosts
         self.headers = {**_SECURITY_HEADERS, **({"Strict-Transport-Security": _HSTS} if https else {})}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -160,6 +163,12 @@ class SecurityHeadersMiddleware:
                         headers.add_vary_header("Cookie, Authorization")
                 elif scope["path"] == "/register" or scope["path"].startswith("/party/"):
                     headers["Cache-Control"] = "private, no-store"
+                hosts = [] if scope["path"].startswith("/api/") else self.music_hosts()
+                if hosts and headers.get("Content-Security-Policy") == _CONTENT_SECURITY_POLICY:
+                    headers["Content-Security-Policy"] = _CONTENT_SECURITY_POLICY.replace(
+                        "media-src 'self'",
+                        f"connect-src 'self' {' '.join(hosts)}; media-src 'self' {' '.join(hosts)}",
+                    )
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

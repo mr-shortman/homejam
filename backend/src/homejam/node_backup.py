@@ -50,6 +50,7 @@ from homejam.models import (
     set_server_state,
     utcnow,
 )
+from homejam.node_music import song_files
 from homejam.node_repository import repository_url
 from homejam.nodes import NodeHub
 
@@ -573,6 +574,24 @@ class BackupManager:
         folder = re.sub(r"([\\*?\[\]])", r"\\\1", str(data))
         return [f"{folder}/{name}" for name in inside]
 
+    def _write_kept_by_nodes(self, node_id: int, target: Path) -> bool:
+        """The files of songs that some node keeps in a form that can be played (`node_music.py`), when an
+        admin does not want them in the backup as well. After a restore the server gets them from there.
+        Private songs are never among them."""
+        settings = self._settings
+        with self._sessions() as db:
+            node = db.get(Node, node_id)
+            if node is None or node.songs_in_backup:
+                return False
+            files = song_files(db, settings)
+        if not files:
+            return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # As in `excludes`; a pattern that begins with `!` or `#` cannot happen, these are whole paths.
+        lines = (re.sub(r"([\\*?\[\]$])", _escaped, str(file.resolve())) for file in files)
+        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return True
+
     async def _upload(self, current: Current, result: dict[str, Any]) -> bool:
         """Whether every file could be read."""
         sources, missing = await asyncio.to_thread(self.sources)
@@ -582,6 +601,9 @@ class BackupManager:
             arguments += ["--tag", INCOMPLETE_TAG]
         arguments += ["--read-concurrency", "1"]
         arguments += [f"--exclude={pattern}" for pattern in self.excludes()]
+        kept_by_nodes = paths.tmp_dir(self._settings) / "kept-by-nodes"
+        if await asyncio.to_thread(self._write_kept_by_nodes, current.node_id, kept_by_nodes):
+            arguments += [f"--exclude-file={kept_by_nodes}"]
         arguments += ["--", *map(str, sources)]
         snapshot = ""
 
@@ -671,6 +693,11 @@ class BackupManager:
             if process.returncode is None:
                 process.kill()
             await asyncio.gather(finished, reading, return_exceptions=True)
+
+
+def _escaped(match: re.Match[str]) -> str:
+    # restic reads `$NAME` as a variable, and `$$` as the sign.
+    return "$$" if match[0] == "$" else f"\\{match[0]}"
 
 
 def _is_mounted(folder: Path, had_files: bool) -> bool:

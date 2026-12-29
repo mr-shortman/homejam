@@ -54,11 +54,11 @@ class NodeFailed(DownloadError):
         super().__init__("network_error", detail)
 
 
-class _TooSlow(Exception):
+class TooSlow(Exception):
     """The node is still at it, but nobody waits any longer."""
 
 
-class _Body:
+class Body:
     """The answer of a node, for a thread. `end` is when it has to be complete."""
 
     def __init__(self, hub: NodeHub, answer: Answer, end: float) -> None:
@@ -69,7 +69,7 @@ class _Body:
 
     def _more(self) -> bool:
         if time.monotonic() > self._end:
-            raise _TooSlow
+            raise TooSlow
 
         async def following(chunks: AsyncIterator[bytes]) -> bytes | None:
             return await anext(chunks, None)
@@ -141,7 +141,7 @@ class NodeClient:
                 data = reader.rest(MAX_RESPONSE_BYTES)
             finally:
                 self._hub.close(answer)
-        except _TooSlow as exc:
+        except TooSlow as exc:
             raise ConnectionError("The node takes too long") from exc
         except (NodeError, NodeFailed) as exc:
             raise ConnectionError(str(exc)) from exc
@@ -173,7 +173,7 @@ class NodeClient:
                     _take_files(reader, info, head, folder)
             finally:
                 self._hub.close(answer)
-        except _TooSlow as exc:
+        except TooSlow as exc:
             if folder is None:
                 raise NodeFailed("The node takes too long") from exc
             # Perhaps only this song. When it happens again and again, `Sources.failed` notices.
@@ -182,14 +182,14 @@ class NodeClient:
             raise NodeFailed(str(exc)) from exc
         return info
 
-    def _ask(self, op: str, timeout: float, limit: float, **parameters: Any) -> tuple[Answer, _Body]:
+    def _ask(self, op: str, timeout: float, limit: float, **parameters: Any) -> tuple[Answer, Body]:
         """`timeout` is for the beginning of the answer, `limit` for all of it."""
         end = time.monotonic() + limit
         answer = self._hub.run(self._hub.request(self._id, op, backup=False, **parameters), timeout)
         if answer.status != 200:
             self._hub.close(answer)
             raise NodeFailed(f"The node answered with status {answer.status}")
-        return answer, _Body(self._hub, answer, end)
+        return answer, Body(self._hub, answer, end)
 
 
 def _error(head: dict[str, Any]) -> DownloadError:
@@ -209,7 +209,7 @@ def _status(progress: Any) -> dict[str, Any]:
     return {"status": "downloading", "downloaded_bytes": done, "total_bytes": total}
 
 
-def _take_files(reader: _Body, info: dict[str, Any], head: dict[str, Any], folder: Path) -> None:
+def _take_files(reader: Body, info: dict[str, Any], head: dict[str, Any], folder: Path) -> None:
     name, files = info.get("id"), head.get("files")
     if not isinstance(name, str) or not _SAFE_ID.fullmatch(name):
         raise NodeFailed("The node sends a strange id")

@@ -12,7 +12,8 @@ from homejam.db import get_db
 from homejam.errors import AppError
 from homejam.models import BackupRun, Node, NodeSample, User, utcnow
 from homejam.node_backup import BackupManager, KeyState, backup_hour, key_state, last_due, set_limit
-from homejam.nodes import SAMPLE_RETENTION, NodeHub, Storage, has_copy, last_runs, problems, speeds
+from homejam.node_music import NodeMusic, Reach
+from homejam.nodes import SAMPLE_RETENTION, NodeHub, Report, Storage, has_copy, last_runs, problems, speeds
 from homejam.schemas import ApiModel, UtcDateTime
 from homejam.security import new_node_token, require_admin
 from homejam.sources import LoadState, Sources
@@ -77,6 +78,26 @@ class LoadOut(ApiModel):
     songs_now: int
 
 
+class MusicOut(BaseModel):
+    """Its copies of songs that can be played (`node_music.py`)."""
+
+    # Which songs whoever runs the node takes; null = it stores none.
+    takes: Literal["all", "own"] | None
+    storage: Storage | None
+    problem: str | None
+    # It also has the folder of another server.
+    library: bool
+    songs: int
+    bytes: int
+    # What it still gets. While it is being emptied: what still has to come back.
+    waiting: int
+    waiting_bytes: int
+    url: str | None
+    # Whether listeners can reach it.
+    reach: Reach
+    listeners: int
+
+
 class NodeOut(BaseModel):
     id: int
     name: str
@@ -98,6 +119,12 @@ class NodeOut(BaseModel):
     last_check_ok: bool | None
     loads_music: bool
     load: LoadOut
+    keeps_music: bool
+    delivers: bool
+    songs_in_backup: bool
+    leaving: bool
+    # null: it has nothing to do with songs, or is offline.
+    music: MusicOut | None
 
 
 class NodesOut(BaseModel):
@@ -140,6 +167,8 @@ class NodeIn(BaseModel):
     name: str = Field(max_length=200)
     place: str = Field(default="", max_length=50)
     loads_music: bool = True
+    keeps_music: bool = True
+    delivers: bool = True
 
     @field_validator("name")
     @classmethod
@@ -157,6 +186,8 @@ class NodeIn(BaseModel):
 class NodePatch(NodeIn):
     name: str = Field(default="-", max_length=200)
     limit_mbit: int | None = Field(default=None, ge=1, le=100_000)
+    songs_in_backup: bool = True
+    leaving: bool = False
 
 
 def _hub(request: Request) -> NodeHub:
@@ -192,6 +223,26 @@ def _current(backups: BackupManager, node_id: int) -> CurrentOut | None:
         seconds_left=current.seconds_left,
         bytes_per_s=current.bytes_per_s(),
         moved_bytes=current.moved_bytes(),
+    )
+
+
+def _music(request: Request, db: Session, node: Node, report: Report | None) -> MusicOut | None:
+    if report is None or report.music is None:
+        return None
+    songs: NodeMusic = request.app.state.node_music
+    info, music = songs.info(db, node), report.music
+    return MusicOut(
+        takes=music.takes,
+        storage=music.storage,
+        problem=music.problem,
+        library=music.library,
+        songs=info.songs,
+        bytes=info.bytes,
+        waiting=info.waiting,
+        waiting_bytes=info.waiting_bytes,
+        url=music.url,
+        reach=info.reach,
+        listeners=info.listeners,
     )
 
 
@@ -240,6 +291,11 @@ def overview(request: Request, db: Session) -> NodesOut:
                 last_check_ok=node.last_check_ok,
                 loads_music=node.loads_music,
                 load=LoadOut.model_validate(load),
+                keeps_music=node.keeps_music,
+                delivers=node.delivers,
+                songs_in_backup=node.songs_in_backup,
+                leaving=node.leaving,
+                music=_music(request, db, node, report),
             )
         )
     return NodesOut(
@@ -268,6 +324,8 @@ def add_node(body: NodeIn, request: Request, user: Admin, db: Db) -> NodeCreated
         name=body.name,
         place=body.place,
         loads_music=body.loads_music,
+        keeps_music=body.keeps_music,
+        delivers=body.delivers,
         added_by=user.id,
         token_hash=token_hash,
         created_at=utcnow(),
@@ -286,6 +344,7 @@ def change_node(node_id: NodeId, body: NodePatch, request: Request, _user: Admin
     db.commit()
     set_limit(_hub(request), node)
     request.app.state.sources.adopt(node)
+    request.app.state.node_music.wake()
     _hub(request).publish()
     return overview(request, db)
 
@@ -301,15 +360,22 @@ def renew_token(node_id: NodeId, request: Request, _user: Admin, db: Db) -> Node
 
 
 @router.delete("/{node_id}", status_code=204)
-def delete_node(node_id: NodeId, request: Request, _user: Admin, db: Db) -> None:
-    """What is stored on the node stays there."""
+def delete_node(node_id: NodeId, request: Request, _user: Admin, db: Db, lose_songs: bool = False) -> None:
+    """What is stored on the node stays there. Without `lose_songs` it is refused while songs are only there:
+    then the node has to be emptied first (`leaving`)."""
     node, backups = _node(db, node_id), _backups(request)
+    only_here = request.app.state.node_music.only_copies(db, node)
+    if only_here and not lose_songs:
+        raise AppError(
+            409, "node_has_only_copies", "Some songs are only on this node", extra={"songs": only_here}
+        )
     backups.stop(db, node, "cancelled")
     backups.let_go(node_id, 10)
     db.delete(node)
     db.commit()
     _hub(request).forget(node_id)
     request.app.state.sources.forget(node_id)
+    request.app.state.node_music.forget(node_id)
     _hub(request).publish()
 
 

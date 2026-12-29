@@ -68,6 +68,8 @@ class Server:
             run_background_tasks=False,
         )
         self.app: FastAPI = create_app(self.settings)
+        # Nothing here may ask the real YouTube.
+        self.app.state.copies.downloader = None
         self.client = TestClient(self.app, base_url=self.url, headers={"Origin": self.url})
 
     def db(self) -> Session:
