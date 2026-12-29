@@ -163,6 +163,17 @@ export function setPartyActions(next: PartyActions | null): void {
   party = next;
 }
 
+/** What starts, stops or changes the music. */
+const CHOICES: readonly SharedAction[] = [
+  "playContext", "startRadio", "playFromQueue", "play", "pause", "toggle", "next", "previous", "previousTrack",
+];
+let choiceListener: (() => void) | null = null;
+
+/** Hears of every time the user chooses what plays, so that nothing that was asked for earlier comes in between. */
+export function onChoice(listener: () => void): void {
+  choiceListener = listener;
+}
+
 /** The recorder gets every action instead of the store and has to `run` it. */
 export function setActionRecorder(next: ((action: SessionAction) => void) | null): void {
   recorder = next;
@@ -180,6 +191,7 @@ export function automatically(run: () => void): void {
 function shared<K extends SharedAction>(name: K, action: PlayerStore[K]): (...args: Parameters<PlayerStore[K]>) => void {
   const run = action as (...args: Parameters<PlayerStore[K]>) => void;
   return (...args) => {
+    if (!automatic && CHOICES.includes(name)) choiceListener?.();
     if (party !== null) (party[name] as typeof run)(...args);
     else if (recorder === null) run(...args);
     else recorder({ run: () => run(...args), automatic });

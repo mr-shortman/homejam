@@ -40,6 +40,7 @@ const ctx: PlayerContext = { type: "tracks", id: null };
 class FakeAudio {
   private source = "";
   canPlayType = vi.fn(() => "probably");
+  load = vi.fn();
   srcHistory: string[] = [];
   currentTime = 0;
   duration = Number.NaN;
@@ -119,6 +120,25 @@ afterEach(() => {
 });
 
 describe("AudioEngine", () => {
+  it("lets Safari play later what a tap asked for, without losing the paused song", () => {
+    const { audios, engine } = setupEngine({ singleElement: true });
+    const audio = audios[0]!;
+    usePlayer.getState().playContext([track(1)], 0, ctx);
+    engine.prime();
+    expect(audio.load).not.toHaveBeenCalled();
+    usePlayer.getState().pause();
+    usePlayer.getState().setPosition(42_000);
+    engine.prime();
+    engine.prime();
+    expect(audio.load).toHaveBeenCalledTimes(1);
+    audio.currentTime = 0;
+    audio.dispatch("timeupdate");
+    expect(usePlayer.getState().positionMs).toBe(42_000);
+    audio.dispatch("loadedmetadata");
+    expect(audio.currentTime).toBe(42);
+    engine.stop();
+  });
+
   it("uses a native FLAC stream and retries the same position in AAC on a decoder error", () => {
     const { audios, engine } = setupEngine();
     const audio = audios[0]!;

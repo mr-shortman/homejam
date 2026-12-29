@@ -523,7 +523,7 @@ def test_download_waits_for_the_pacer_before_calling_ytdlp(
         (tmp_path / "abc12345678.m4a").touch()
         return {"id": "abc12345678", "title": "Fake Song"}
 
-    monkeypatch.setattr(downloader._pacer, "wait", lambda cost: calls.append("wait"))
+    monkeypatch.setattr(downloader._pacer, "wait", lambda cost, urgent: calls.append("wait"))
     monkeypatch.setattr(downloader, "_extract", fake_extract)
     downloader.download("abc12345678", tmp_path, lambda value: None)
     assert calls == ["wait", "extract"]
@@ -549,7 +549,7 @@ class FakeYouTube:
         self.calls: list[str] = []
         self.costs: list[float] = []
         monkeypatch.setattr(downloader, "_extract", self.extract)
-        monkeypatch.setattr(downloader._pacer, "wait", self.costs.append)
+        monkeypatch.setattr(downloader._pacer, "wait", lambda cost, urgent: self.costs.append(cost))
         monkeypatch.setattr(downloader._pacer, "charge", self.costs.append)
 
     def extract(self, url: str, options: dict[str, Any], *, download: bool = False) -> dict[str, Any]:

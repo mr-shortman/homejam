@@ -261,13 +261,13 @@ def extract_cover(src: Path, stream: int, dest: Path) -> None:
     )
 
 
-def to_m4a(src: Path, dest: Path, bitrate_kbps: int = 160) -> None:
+def to_m4a(src: Path, dest: Path, bitrate_kbps: int = 160, *, info: AudioInfo | None = None) -> None:
     """Make `dest` a fast-start AAC m4a of `src`: copy AAC sources, transcode everything else to
     `bitrate_kbps`, at most stereo and 48 kHz because iOS plays no more. The output goes
     to a `.part` file next to `dest` and is moved into place, so a failure never leaves a half file at the
-    final path."""
+    final path. `info` is what `probe_audio` said about `src`."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    info = probe_audio(src)
+    info = info or probe_audio(src)
     # A name of its own: two users may load the same source at the same time.
     part = dest.with_name(f"{dest.name}.{secrets.token_hex(4)}.part")
     codec_args = (

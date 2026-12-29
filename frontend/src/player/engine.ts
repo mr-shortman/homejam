@@ -69,6 +69,8 @@ export class AudioEngine {
   private errorCount = 0;
   private trackChangePending = false;
   private silenced = false;
+  /** The element may play without a tap from now on. */
+  private primed = false;
   /** Set while `ended()` changes the track before the end of the current one. */
   private upcomingFade: Pick<Fade, "ms" | "gapless" | "outgoingGainDb"> | null = null;
   private joinTimer: ReturnType<typeof setTimeout> | null = null;
@@ -147,6 +149,15 @@ export class AudioEngine {
       element.removeEventListener("playing", this.handlePlaying);
       element.pause();
     }
+  }
+
+  /** Safari only lets an element play without a tap when `play()` or `load()` was called on it in one. */
+  prime(): void {
+    const state = usePlayer.getState();
+    if (this.primed || !this.started || state.role !== "local" || state.isPlaying) return;
+    this.primed = true;
+    if (this.current.src) this.resumeAtMs = state.positionMs;
+    this.current.load();
   }
 
   private sync(state: PlayerStoreState): void {
@@ -487,6 +498,7 @@ export class AudioEngine {
 
   private handlePlaying = (event: Event): void => {
     if (this.ignores(event)) return;
+    this.primed = true;
     if (!this.current.paused && !usePlayer.getState().isPlaying) {
       usePlayer.getState().play();
     }
@@ -561,10 +573,21 @@ export class AudioEngine {
   };
 }
 
+let running: AudioEngine | null = null;
+
+/** Call it in a tap after which something will play only later, when it is loaded. */
+export function primeSound(): void {
+  running?.prime();
+}
+
 export function useAudioEngine(): void {
   useEffect(() => {
     const engine = new AudioEngine();
     engine.start();
-    return () => engine.stop();
+    running = engine;
+    return () => {
+      engine.stop();
+      running = null;
+    };
   }, []);
 }

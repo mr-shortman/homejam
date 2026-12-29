@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import { youtubeWatchUrl } from "../lib/spotify";
 import type { SoundcloudTrack, YoutubeVideo } from "../lib/types";
+import { InstantSpinner, InstantTitle } from "../player/InstantPlay";
 import { IconButton } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../ui/Toast";
@@ -60,7 +61,7 @@ function SongRow({ song, source }: { song: SoundcloudTrack; source: Source }) {
   const pageLabel = t("openPage", { service: SERVICES[source], title });
 
   return (
-    <li className="rounded-2xl py-1 pr-1 hover:bg-surface-raised md:pl-2">
+    <li className="group relative rounded-2xl py-1 pr-1 hover:bg-surface-raised md:pl-2">
       <div className="flex items-center gap-3">
         <a
           href={url}
@@ -68,25 +69,24 @@ function SongRow({ song, source }: { song: SoundcloudTrack; source: Source }) {
           rel="noreferrer"
           aria-label={pageLabel}
           title={pageLabel}
-          className="group relative shrink-0 rounded-xl"
+          className="group/link relative z-1 shrink-0 rounded-xl"
         >
           <Thumbnail
             url={song.thumbnail_url}
             className={`h-11.5 rounded-xl ${source === "youtube" ? "w-20 max-sm:w-16" : "w-11.5"}`}
           />
-          <span className="absolute right-1 bottom-1 flex size-5 items-center justify-center rounded-full bg-surface text-text group-hover:bg-accent group-hover:text-on-accent">
+          <span className="absolute right-1 bottom-1 flex size-5 items-center justify-center rounded-full bg-surface text-text group-hover/link:bg-accent group-hover/link:text-on-accent">
             <ExternalLink size={12} aria-hidden="true" />
           </span>
+          <InstantSpinner url={url} />
         </a>
         <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold" title={title}>
-            {title}
-          </div>
+          <InstantTitle song={song} />
           <div className="truncate text-sm text-text-muted tabular-nums">
             {[formatDuration(song.duration_s), song.channel].filter((part) => part !== "").join(" · ")}
           </div>
         </div>
-        <span className="flex shrink-0 items-center">
+        <span className="relative flex shrink-0 items-center">
           <IconButton label={t("edit", { title })} onClick={() => navigate(searchPath(url))}>
             <Scissors size={18} aria-hidden="true" />
           </IconButton>

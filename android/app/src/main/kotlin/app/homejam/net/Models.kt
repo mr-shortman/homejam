@@ -503,6 +503,22 @@ data class SoundcloudTrack(
     val existingTrackId: Long? = null,
 )
 
+/** A search result to play at once: what the search said about it, so that the server has to ask nobody again. */
+@Serializable
+data class InstantSong(
+    val url: String,
+    val title: String,
+    /** Only of a song of YouTube Music; the server takes the title of a video apart. */
+    val artists: List<String> = emptyList(),
+    val album: String? = null,
+    val channel: String = "",
+    val durationS: Int? = null,
+    /** This tap was asked about before, and the song was still loading. */
+    val again: Boolean = false,
+) {
+    fun isSource(track: Track): Boolean = track.sourceUrl == url
+}
+
 @Serializable
 data class VideoPreview(
     val youtubeId: String,

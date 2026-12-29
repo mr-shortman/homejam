@@ -71,6 +71,7 @@ private fun errorId(code: String): Int = when (code) {
     "ytmusic_rate_limited" -> R.string.error_ytmusic_rate_limited
     "ytmusic_not_found" -> R.string.error_ytmusic_not_found
     "soundcloud_unavailable" -> R.string.error_soundcloud_unavailable
+    "too_many_borrowed" -> R.string.error_too_many_borrowed
     "party_not_found" -> R.string.error_party_not_found
     "not_in_party" -> R.string.error_not_in_party
     "already_in_party" -> R.string.error_already_in_party

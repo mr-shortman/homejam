@@ -7,6 +7,7 @@ import { errorMessage } from "../i18n/errors";
 import { AuthLayout } from "./AuthLayout";
 import { api } from "../lib/api";
 import { clearApiCache } from "../lib/apiCache";
+import { useInstant } from "../player/instant";
 import type { Me } from "../lib/types";
 
 const messages = defineMessages({
@@ -52,6 +53,7 @@ export function LoginPage() {
     mutationFn: (credentials: { username: string; password: string }) =>
       api.post<Me>("/api/auth/login", credentials),
     onSuccess: async (user) => {
+      useInstant.getState().forget();
       await clearApiCache();
       queryClient.setQueryData(["me"], user);
       queryClient.setQueryData(["auth-status"], { setup_required: false });

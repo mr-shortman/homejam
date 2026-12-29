@@ -254,7 +254,9 @@ class CancellingDownloader(FakeDownloader):
         self._at = at
         self._cancel = cancel
 
-    def download(self, video_id: str, work_dir: Path, progress: ProgressCallback) -> DownloadResult:
+    def download(
+        self, video_id: str, work_dir: Path, progress: ProgressCallback, *, urgent: bool = False
+    ) -> DownloadResult:
         if video_id == self._at:
             self._cancel()
         return super().download(video_id, work_dir, progress)
