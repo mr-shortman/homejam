@@ -44,7 +44,7 @@ function incoming(overrides: Partial<IncomingTransfer> = {}): IncomingTransfer {
 }
 
 function outgoing(overrides: Partial<OutgoingTransfer> = {}): OutgoingTransfer {
-  return { ...progress, status: "review", url: "https://new.example.com", offline: false, ...overrides };
+  return { ...progress, status: "review", url: "https://new.example.com", offline: false, can_retry: false, ...overrides };
 }
 
 const show = (state: Partial<Transfers>) => ({ incoming: null, outgoing: null, ...state });
@@ -182,6 +182,34 @@ describe("TransferSection", () => {
     expect(screen.getByText("6 Songs ohne Audio sind zurückgeblieben")).toBeTruthy();
     expect(screen.queryByText(/besserem Ton/)).toBeNull();
     expect(screen.getByRole("button", { name: "Schließen" })).toBeTruthy();
+  });
+
+  it("tells the receiving admin why the library was refused", async () => {
+    const waiting = incoming({ status: "waiting", source_url: null, preview: null, error_code: "storage_failed" });
+    mockFetch({ [`GET ${PATH}`]: () => show({ incoming: waiting }) });
+    renderWithProviders(<TransferSection />);
+    expect(await screen.findByText(/cannot write to its data folder/)).toBeTruthy();
+    expect(screen.getByText(/Waiting for the other server/)).toBeTruthy();
+  });
+
+  it("sends again with the same code after a failure", async () => {
+    let state = show({ outgoing: outgoing({ status: "failed", error_code: "transfer_too_new", can_retry: true }) });
+    mockFetch({
+      [`GET ${PATH}`]: () => state,
+      [`POST ${PATH}/outgoing/retry`]: () => (state = show({ outgoing: outgoing({ status: "connecting" }) })),
+    });
+    renderWithProviders(<TransferSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/Connecting/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("offers no second try when the code is worth nothing", async () => {
+    const failed = outgoing({ status: "failed", error_code: "invalid_transfer_token" });
+    mockFetch({ [`GET ${PATH}`]: () => show({ outgoing: failed }) });
+    renderWithProviders(<TransferSection />);
+    expect(await screen.findByText(/not valid any more/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("tells why it failed and tries again", async () => {

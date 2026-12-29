@@ -8,6 +8,7 @@ brought and only adds what is new. `transfer_receiver.py` runs the steps."""
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shutil
 import sqlite3
@@ -56,7 +57,10 @@ from homejam.models import (
 from homejam.security import MAX_USERNAME_LENGTH, validate_username
 from homejam.sharing import AUDIO_FIELDS
 from homejam.sound import MODELS
+from homejam.storage_errors import storage_error
 from homejam.uploads import LibrarySongs, Song, is_busy
+
+logger = logging.getLogger(__name__)
 
 # What the sender adds to the snapshot: its files with their sizes, and two rows in `server_state`.
 FILES_TABLE = "transfer_files"
@@ -116,17 +120,24 @@ def prepare_snapshot(file: Path) -> None:
     """Check what another server sent and bring it to the schema of this one."""
     invalid = AppError(400, "transfer_invalid", "This is no library of a Homejam server")
     try:
-        with closing(sqlite3.connect(file)) as raw:
-            if raw.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-                raise invalid
-            # Homejam has neither, and nothing of somebody else should run here.
-            code = "SELECT count(*) FROM sqlite_master WHERE type IN ('trigger', 'view')"
-            if raw.execute(code).fetchone()[0]:
-                raise invalid
-            revision = raw.execute("SELECT version_num FROM alembic_version").fetchone()
-            raw.execute(f"SELECT path, size FROM {FILES_TABLE} LIMIT 1")
-    except sqlite3.Error as exc:
-        raise invalid from exc
+        _prepare_snapshot(file, invalid)
+    except (OSError, sqlite3.Error, SQLAlchemyError) as exc:
+        # A full or broken disk here says nothing about the library.
+        raise storage_error(exc) or invalid from exc
+
+
+def _prepare_snapshot(file: Path, invalid: AppError) -> None:
+    with closing(sqlite3.connect(file)) as raw:
+        damage = raw.execute("PRAGMA quick_check").fetchone()[0]
+        if damage != "ok":
+            logger.warning("The library of the other server is damaged: %s", damage)
+            raise invalid
+        # Homejam has neither, and nothing of somebody else should run here.
+        code = "SELECT count(*) FROM sqlite_master WHERE type IN ('trigger', 'view')"
+        if raw.execute(code).fetchone()[0]:
+            raise invalid
+        revision = raw.execute("SELECT version_num FROM alembic_version").fetchone()
+        raw.execute(f"SELECT path, size FROM {FILES_TABLE} LIMIT 1")
     if revision is None:
         raise invalid
     engine = make_engine(file)
@@ -137,10 +148,7 @@ def prepare_snapshot(file: Path) -> None:
             raise AppError(
                 409, "transfer_too_new", "The other server is newer. Update this one first"
             ) from exc
-        try:
-            upgrade_to_head(engine)
-        except SQLAlchemyError as exc:
-            raise invalid from exc
+        upgrade_to_head(engine)
     finally:
         engine.dispose()
     with open_snapshot(file) as source:

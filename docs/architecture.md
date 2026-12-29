@@ -198,6 +198,12 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
   the receiver takes only files it asked for.
 - **Nothing is matched by row ids.** Songs are the same by their audio id, else by title, artist and length like own files, each one only once.
   Playlists are the same by the moment they were created, else by owner and name. That is what makes a second transfer bring only what is new.
+- **The database of the other server lies next to the own one, not next to the audio,** which may be on a network drive where SQLite does
+  not work. An error of the disk is never reported as a broken library (`storage_errors.py`): 507 means that the sender tries again.
+- **Files over 4 MB come in parts,** and the receiver says where to go on. Proxies limit the size and the duration of a request, so with whole
+  files a large one could begin again forever. The receiver announces it with `part_bytes`; older servers get and send whole files.
+- **Only a code that is worth nothing is forgotten after a failure.** Everything else can be repeated with the same one.
+- **A file that cannot be read stays behind, a missing audio folder stops the transfer:** without the disk every song would look deleted.
 - **The library is compared again under the write lock.** Songs may come and go during hours of copying. When a file is missing then,
   copying goes on.
 - **What is here wins:** titles, covers, playlists and settings stay. Only the audio of a shared song may be replaced, by a lossless one.

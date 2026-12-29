@@ -760,6 +760,8 @@ export interface OutgoingTransfer extends TransferProgress {
   status: "connecting" | "preparing" | "review" | "copying" | "merging" | "done" | "failed";
   url: string;
   offline: boolean;
+  /** After a failure: the code still works. */
+  can_retry: boolean;
 }
 
 export interface Transfers {

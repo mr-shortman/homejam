@@ -117,7 +117,9 @@ def test_another_library_arrives_in_two_disks(
         stranger = TestClient(new.app, base_url=new.url)
         old.sender.connect = lambda url, token: Pipe(stranger, token)
         connect(old, new)
-        assert (hdd / "transfer").is_dir() and not (ssd / "transfer").exists()
+        # SQLite may not work where the audio is.
+        assert (ssd / "transfer-library" / "incoming" / "library.db").is_file()
+        assert "transfer-library" not in folders(hdd) and not (ssd / "transfer").exists()
         finish(old, new)
         new.app.state.filer.file_all()
         assert folders(hdd) == {"audio", "music"}

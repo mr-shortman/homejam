@@ -238,6 +238,11 @@ Only files that are missing are copied. Both servers can be used meanwhile, a re
 changes at the very end, all at once. Before that the database is saved as `data/backups/before-transfer.db`. The sending server is not
 changed. Repeat it later to bring over what was added there since: nothing appears twice.
 
+When it stops, both sides show the reason, and the log has the details. The sending server tries again by itself when a disk is full or a
+connection breaks, and continues in the middle of large files. After other errors, such as different versions, fix the reason and press
+**Try again** on the sending server; the code stays valid. A proxy in front of the receiving server has to allow requests of 5 MB. Songs whose
+file cannot be read stay behind and are named in the log of the sending server.
+
 Not taken over: logins, API tokens, speakers, bridges, analyzers, `cookies.txt`, the list of imports, queues and radios. New accounts keep
 their password and are never admins.
 
