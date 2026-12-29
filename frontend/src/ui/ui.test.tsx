@@ -62,6 +62,20 @@ describe("UI primitives", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("Dialog keeps the keyboard inside", async () => {
+    renderWithProviders(
+      <Dialog open onClose={() => undefined} title="Test dialog">
+        <button type="button">Last</button>
+      </Dialog>,
+    );
+    const [first, last] = [screen.getByRole("button", { name: "Close" }), screen.getByRole("button", { name: "Last" })];
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+  });
+
   it("ConfirmDialog calls onConfirm once and closes", async () => {
     const onConfirm = vi.fn();
     const onClose = vi.fn();

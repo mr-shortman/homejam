@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up and manages Homejam: the server, the bridge for speakers, the analyzer for the search by sound, and the apps.
+# Sets up and manages Homejam: the server, the bridge for speakers, the analyzer for the search by sound, nodes for backups and loading music, and the apps.
 #
 #   ./setup.sh                  menu
 #   ./setup.sh help             all commands
@@ -19,12 +19,13 @@ PACMAN_KEY=FDCF8880D79252300C90E5B1554D607D171A7447
 APP_ID=1000
 
 # Settings without a question, only taken over from the environment.
-UNASKED="TRAEFIK_NETWORK_PREFIX DOWNLOAD_PAUSE_S SEARCH_PAUSE_S IMPORT_SCAN_SECONDS MUSIC_SCAN_MINUTES MUSIC_COPIES_GB LOG_LEVEL"
+UNASKED="TRAEFIK_NETWORK_PREFIX DOWNLOAD_PAUSE_S SEARCH_PAUSE_S IMPORT_SCAN_SECONDS MUSIC_SCAN_MINUTES MUSIC_COPIES_GB KEEP_DELETED_DAYS LOG_LEVEL"
 # Answers that can be given in the environment instead. Compose would prefer them to .env, so they are taken out of there.
 KEYS="ACCESS PUBLIC_URL SESSION_SECRET COMPOSE_FILE PROXY_NETWORK TRUSTED_PROXIES TRAEFIK_HOST TRAEFIK_ENTRYPOINT TRAEFIK_CERTRESOLVER
 HOMEJAM_DATA HOMEJAM_MEDIA HOMEJAM_PORT HOMEJAM_VERSION HOMEJAM_ANDROID MAX_PARALLEL_DOWNLOADS MAX_PARALLEL_UPLOADS MIN_FREE_SPACE_MB SOUND_SEARCH
 MUSIC_FOLDER MUSIC_FOLDER_2 MUSIC_FOLDER_3 MUSIC_FOLDER_4 MUSIC_FOLDER_5 LIBRARY_FOLDER
 IMPORT_FOLDER IMPORT_USER IMPORT_USER_ID IMPORT_PRIVATE ADMIN_USER ADMIN_PASSWORD
+NODE_NAME NODE_PLACE NODE_TOKEN NODE_FOLDER NODE_SERVER_URL BACKUP_MAX_GB BACKUP_KEY RESTORE_NODE LOAD_MUSIC
 SERVER_URL ANALYZER_SERVER_URL BRIDGE_NAME BRIDGE_TOKEN LOCAL_OUTPUT LOCAL_NAME SNAPSERVER SNAPSERVER_BUFFER SNAPSERVER_FIFO SNAPSERVER_FIFO_HOST LAN_IP HTTP_PORT
 ANALYZER_NAME ANALYZER_TOKEN DEVICE THREADS DESCRIPTIONS BACKUP_FOLDER RESTIC_REPOSITORY $UNASKED"
 
@@ -290,6 +291,7 @@ adopt_env() {
   if ((${#secret} >= 32)); then add_part compose.yaml; fi
   if [[ -n $(env_get BRIDGE_TOKEN) ]]; then add_part compose.bridge.yaml; fi
   if [[ -n $(env_get ANALYZER_TOKEN) ]]; then add_part compose.analyzer.yaml; fi
+  if [[ -n $(env_get NODE_TOKEN) ]]; then add_part compose.node.yaml; fi
 }
 
 in_clone() { [[ -f docker/Dockerfile && -d backend && -d frontend ]]; }
@@ -321,7 +323,7 @@ get_images() {
 # Containers from before that were started with `-f`: the clean-up of `up` would remove them otherwise.
 adopt_running() {
   local part
-  for part in bridge analyzer; do
+  for part in bridge analyzer node; do
     if ! has_part "compose.$part.yaml" && [[ -n $($DOCKER ps -q -f "label=com.docker.compose.project.working_dir=$PWD" -f "label=com.docker.compose.service=$part") ]]; then
       add_part "compose.$part.yaml"
     fi
@@ -1276,8 +1278,8 @@ cmd_server() {
     say "Little memory: the search by a description of the sound is off (SOUND_SEARCH)." "Wenig Arbeitsspeicher: Die Suche nach einer Beschreibung des Klangs ist aus (SOUND_SEARCH)."
   fi
   take_library
-  # A bridge or analyzer next to it follows a new address.
-  if has_part compose.bridge.yaml || has_part compose.analyzer.yaml; then own_server_url; fi
+  # A bridge, analyzer or node next to it follows a new address.
+  if has_part compose.bridge.yaml || has_part compose.analyzer.yaml || has_part compose.node.yaml; then own_server_url; fi
 
   get_images missing
   start
@@ -1322,13 +1324,16 @@ own_server_url() {
   url=$(env_get PUBLIC_URL)
   env_set SERVER_URL "$url"
   # In a container localhost is the container; the bridge uses the network of the host.
-  if [[ $url == http://* ]]; then env_set ANALYZER_SERVER_URL http://homejam:8000; else env_set ANALYZER_SERVER_URL ""; fi
+  if [[ $url == http://* ]]; then url=http://homejam:8000; else url=""; fi
+  env_set ANALYZER_SERVER_URL "$url"
+  env_set NODE_SERVER_URL "$url"
 }
 
 ask_server_url() {
   local url
   if has_server; then own_server_url; return; fi
   env_set ANALYZER_SERVER_URL ""
+  env_set NODE_SERVER_URL ""
   while true; do
     ask SERVER_URL "Address of your Homejam server" "Adresse deines Homejam-Servers" "$(env_get SERVER_URL)"
     url=$(https_address "$REPLY_VALUE") || url=""
@@ -1339,9 +1344,9 @@ ask_server_url() {
   env_set SERVER_URL "$url"
 }
 
-# get_token KEY path default-name prefix: creates the bridge or analyzer in the account, or takes a token from the settings page
+# get_token KEY path default-name prefix: creates the bridge, analyzer or node in the account, or takes a token from the settings page
 get_token() {
-  local key=$1 path=$2 name=$3 prefix=$4 name_key=${1%_TOKEN}_NAME
+  local key=$1 path=$2 name=$3 prefix=$4 name_key=${1%_TOKEN}_NAME fields
   if given "$key"; then
     local given_name=PRE_$key
     env_set "$key" "${!given_name}"
@@ -1366,8 +1371,21 @@ get_token() {
   fi
   log_in "$(env_get SERVER_URL)" || die "Login failed." "Die Anmeldung hat nicht geklappt."
   ask "$name_key" "Name in Homejam" "Name in Homejam" "$name"
-  api POST "$path" "{\"name\":$(json_string "$REPLY_VALUE")}" || die "$(api_error)" "$(api_error)"
+  fields="\"name\":$(json_string "$REPLY_VALUE")"
+  if [[ $prefix == bd ]]; then
+    ask_place
+    fields="$fields,\"place\":$(json_string "$REPLY_VALUE")"
+  fi
+  api POST "$path" "{$fields}" || die "$(api_error)" "$(api_error)"
   env_set "$key" "$(json_get token)"
+}
+
+# Without a place a node counts as standing next to the server: then it shares its internet line.
+ask_place() {
+  if has_server && ! given NODE_PLACE; then REPLY_VALUE=""; return; fi
+  say "Where does this computer stand? With a place of its own the node loads music over an internet line of its own. Leave it empty only when it stands where the server does." "Wo steht dieser Rechner? Mit einem eigenen Ort lädt die Node Musik über eine eigene Internetleitung. Lass ihn nur leer, wenn sie dort steht, wo der Server steht."
+  ask NODE_PLACE "Place, for example Parents" "Ort, zum Beispiel Eltern" ""
+  if [[ -z $REPLY_VALUE ]]; then warn "Without a place the node counts as standing next to the server. You can change that in the app: Settings → Admin → Nodes and backups." "Ohne Ort zählt die Node als beim Server. Das lässt sich in der App ändern: Einstellungen → Verwaltung → Nodes und Backups."; fi
 }
 
 computer_name() { local name; name=$(uname -n); printf '%s' "${name%%.*}"; }
@@ -1609,6 +1627,58 @@ cmd_analyzer() {
   say "First it loads its models, then it listens to every song. Progress: ./setup.sh logs analyzer" "Zuerst lädt er seine Modelle, dann hört er jeden Song an. Fortschritt: ./setup.sh logs analyzer"
 }
 
+# ----------------------------------------------------------------------------------------------------------------- node
+
+cmd_node() {
+  local folder data
+  need_docker
+  adopt_running
+  title "Node for backups and music" "Node für Backups und Musik"
+  if has_server; then warn "The server runs on this computer. A backup next to it does not help against fire, thieves or a broken computer." "Auf diesem Rechner läuft der Server. Ein Backup daneben hilft nicht gegen Feuer, Einbruch oder einen kaputten Rechner."; fi
+  ask_server_url
+  get_token NODE_TOKEN /api/nodes "$(computer_name)" bd
+  while true; do
+    ask NODE_FOLDER "Folder for the backups, best on a large disk" "Ordner für die Backups, am besten auf einer großen Platte" "$(env_get NODE_FOLDER)"
+    folder=${REPLY_VALUE/#\~/$HOME}
+    folder=${folder%/}
+    if [[ $folder == /* && $folder != *[\"\$\\]* ]]; then
+      if [[ -d $folder ]] || confirm "$folder does not exist. Create it?" "$folder gibt es nicht. Anlegen?" yes; then break; fi
+    else
+      warn "It has to be an absolute path." "Es muss ein absoluter Pfad sein."
+    fi
+    if $YES || given NODE_FOLDER; then die "NODE_FOLDER is missing or wrong" "NODE_FOLDER fehlt oder ist falsch"; fi
+  done
+  if has_server; then
+    for data in "$(absolute "$(data_folder)")" "$(absolute "$(media_folder)")"; do
+      case $folder/ in "$data"/*) die "This folder is part of what is backed up." "Dieser Ordner gehört selbst zu dem, was gesichert wird." ;; esac
+    done
+  fi
+  make_folder "$folder"
+  env_set NODE_FOLDER "$folder"
+  ask_env BACKUP_MAX_GB "Use at most this many GB (empty: as much as is free)" "Höchstens so viele GB benutzen (leer: so viel, wie frei ist)" ""
+  if given LOAD_MUSIC; then
+    env_set LOAD_MUSIC "$PRE_LOAD_MUSIC"
+  elif confirm "Also load music for the server over the internet line of this computer? Then YouTube does not count everything on one line." "Auch Musik für den Server über die Internetleitung dieses Rechners laden? Dann zählt YouTube nicht alles auf einer Leitung." "$([[ $(env_get LOAD_MUSIC) == false ]] && printf no || printf yes)"; then
+    env_set LOAD_MUSIC true
+  else
+    env_set LOAD_MUSIC false
+  fi
+  add_part compose.node.yaml
+  get_images missing
+  # Only the folder itself: what is in it was written by the node.
+  in_node_folder "$folder" "chown $APP_ID:$APP_ID /backup && chmod 700 /backup" || die "The node cannot use $folder." "Die Node kann $folder nicht benutzen."
+  start
+  wait_for_part node
+  ok "The node runs" "Die Node läuft"
+  say "Everything else is in the app: Settings → Admin → Nodes and backups. The first backup begins when the key of the backups is stored there." "Alles Weitere steht in der App: Einstellungen → Verwaltung → Nodes und Backups. Das erste Backup beginnt, wenn dort der Schlüssel der Backups gespeichert ist."
+}
+
+in_node_folder() {
+  local version
+  version=$(env_get HOMEJAM_VERSION)
+  $DOCKER run --rm --network none --user 0:0 --entrypoint sh -v "$1:/backup" "$IMAGES-node:${version:-latest}" -c "$2" </dev/null
+}
+
 # ----------------------------------------------------------------------------------------------------------------- apps
 
 app_address() {
@@ -1836,7 +1906,7 @@ backup_now() {
   # The live database stays out: a copy of it while it is written to can be damaged. The snapshot is complete.
   mounts=(-v "$(absolute "$(data_folder)"):/homejam/data:ro" -v "$PWD/.env:/homejam/.env:ro")
   names=(.env data)
-  skip=(--exclude=data/tmp --exclude=data/transfer '--exclude=data/homejam.db*' '--exclude=data/backups/homejam-*.db')
+  skip=(--exclude=data/tmp --exclude=data/transfer --exclude=data/restore --exclude=data/restic-cache '--exclude=data/before-*' '--exclude=data/homejam.db*' '--exclude=data/backups/homejam-*.db')
   if is_split; then
     mounts=("${mounts[@]}" -v "$(absolute "$(media_folder)"):/homejam/media:ro")
     for part in $MEDIA_PARTS; do
@@ -1898,9 +1968,90 @@ backup_nightly() {
   printf '\n    %s\n\n' "$(as_root cat /etc/homejam-backup.pass)"
 }
 
+# From a node, through the server of a new installation, or from the folder with the backups itself.
+restore_node() {
+  local source=$1 key node_id="" line names number=0 before secret run
+  need_installation
+  need_server
+  title "Restore from a node" "Von einer Node zurückholen"
+  if [[ $source == node ]]; then
+    running homejam || die "The server has to run for this: ./setup.sh start" "Dafür muss der Server laufen: ./setup.sh start"
+    names=$(dc exec -T homejam python -m homejam.restore nodes </dev/null)
+    [[ -n $names ]] || die "No node is connected. Add one in the admin area of this new server, and give the node with the backups the new address and token." "Keine Node ist verbunden. Füge in der Verwaltung dieses neuen Servers eine hinzu und gib der Node mit den Backups die neue Adresse und den neuen Token."
+    while IFS= read -r line; do number=$((number + 1)); say "  $line" "  $line"; done <<<"$names"
+    if ((number == 1)); then node_id=${names%% *}; fi
+    ask RESTORE_NODE "Number of the node" "Nummer der Node" "$node_id"
+    node_id=$REPLY_VALUE
+    case $node_id in "" | *[!0-9]*) die "Unknown node" "Unbekannte Node" ;; esac
+  fi
+  ask_secret BACKUP_KEY "Key of the backups" "Schlüssel der Backups"
+  key=$REPLY_VALUE
+  say "Bringing the backup here, with much music it takes a while …" "Hole das Backup, mit viel Musik dauert es …"
+  if [[ -n $node_id ]]; then
+    names=$(printf '%s\n' "$key" | dc exec -T homejam python -m homejam.restore fetch "$node_id") || die "It did not work, see above. The same command goes on where it stopped." "Das hat nicht geklappt, siehe oben. Derselbe Befehl macht dort weiter."
+  else
+    names=$(printf '%s\n' "$key" | restore_tool -v "$source:/repository:ro" -- fetch /repository) || die "It did not work, see above. The same command goes on where it stopped." "Das hat nicht geklappt, siehe oben. Derselbe Befehl macht dort weiter."
+  fi
+  $YES || confirm "The backup is here. The present data goes to a folder \"before-…\" next to it. Go on?" "Das Backup ist da. Die jetzigen Daten kommen in einen Ordner „before-…“ daneben. Weiter?" no || exit 1
+  restore_tool -- ready </dev/null || die "The backup cannot be used, see above. Nothing was changed." "Das Backup lässt sich nicht benutzen, siehe oben. Nichts wurde geändert."
+  dc stop homejam
+  before=$(restore_tool -- apply </dev/null) || die "It did not work, see above. The same command goes on: ./setup.sh restore-apply" "Das hat nicht geklappt, siehe oben. Weiter geht es mit: ./setup.sh restore-apply"
+  finish_restore "$before" "$names"
+}
+
+# restore_tool [docker options] -- arguments: as root, because the files belong to whoever made the backup
+restore_tool() {
+  local options=(-v "$(absolute "$(data_folder)"):/data" -e DATA_DIR=/data -e PUBLIC_URL=http://localhost)
+  if is_split; then options=("${options[@]}" -v "$(absolute "$(media_folder)"):/media" -e MEDIA_DIR=/media); fi
+  if has_part compose.library.yaml; then options=("${options[@]}" -v "$(env_get LIBRARY_FOLDER):/library" -e LIBRARY_FOLDER=/library); fi
+  while [[ $1 != -- ]]; do options=("${options[@]}" "$1"); shift; done
+  shift
+  $DOCKER run --rm -i --network none --user 0:0 --entrypoint python "${options[@]}" "$(image)" -m homejam.restore "$@"
+}
+
+finish_restore() {
+  local secret
+  in_data 0:0 "chown -R $APP_ID:$APP_ID /data && chmod 700 /data && chmod 600 /data/homejam.db" </dev/null
+  if is_split; then
+    own_media "$(absolute "$(media_folder)")"
+    # What was there before, and music folders that wait.
+    in_folder "$(absolute "$(media_folder)")" 0:0 "for part in before-* restore; do [ ! -e \"\$part\" ] || chown -R $APP_ID:$APP_ID \"\$part\"; done" </dev/null
+  fi
+  if has_part compose.library.yaml; then in_folder "$(env_get LIBRARY_FOLDER)" 0:0 "chown -R $APP_ID:$APP_ID ." </dev/null; fi
+  # The tokens of bridges and analyzers count only with the secret they were made with.
+  secret=$(in_data 0:0 'cat /data/backups/settings.json' </dev/null | sed -n 's/.*"session_secret": *"\([^"\\]*\)".*/\1/p')
+  if ((${#secret} >= 32)); then env_set SESSION_SECRET "$secret"; fi
+  start
+  wait_for_server
+  ok "The music is back" "Die Musik ist wieder da"
+  if [[ -n $1 ]]; then say "The data from before is in the folder $1." "Die Daten von vorher liegen im Ordner $1."; fi
+  if [[ -n $2 ]]; then say "The backup also had music folders. They are in $(absolute "$(media_folder)")/restore/folders, put them where you like." "Im Backup waren auch Musikordner. Sie liegen in $(absolute "$(media_folder)")/restore/folders, lege sie ab, wo du magst."; fi
+  say "The nodes need a new token now: Settings → Admin → Nodes and backups." "Die Nodes brauchen jetzt einen neuen Token: Einstellungen → Verwaltung → Nodes und Backups."
+}
+
+cmd_restore_apply() {
+  local before
+  need_installation
+  need_server
+  restore_tool -- ready </dev/null || die "There is nothing to go on with. Nothing was changed." "Es gibt nichts, womit es weitergehen kann. Nichts wurde geändert."
+  dc stop homejam
+  before=$(restore_tool -- apply </dev/null) || die "It did not work, see above." "Das hat nicht geklappt, siehe oben."
+  finish_restore "$before" ""
+}
+
+# The folder belongs to the user of the node, and nobody else can look into it.
+is_node_folder() {
+  [[ -d $1 ]] || return 1
+  if [[ -x $1 ]]; then [[ -f $1/config && -d $1/keys ]]; return; fi
+  need_docker
+  in_folder "$1" 0:0 '[ -f config ] && [ -d keys ]' </dev/null
+}
+
 cmd_restore() {
   local file=${1:-} folder old now secret places
-  [[ -n $file ]] || die "Usage: ./setup.sh restore FILE" "Aufruf: ./setup.sh restore DATEI"
+  if [[ $file == node ]] || is_node_folder "$file"; then restore_node "$file"; return; fi
+  [[ -n $file ]] || die "Usage: ./setup.sh restore FILE | node | FOLDER OF A NODE" "Aufruf: ./setup.sh restore DATEI | node | ORDNER EINER NODE"
+  if [[ -d $file ]]; then die "This folder has no backups of a node: $file" "In diesem Ordner sind keine Backups einer Node: $file"; fi
   need_docker
   tar -tf "$file" data/backups/latest.db .env >/dev/null 2>&1 || die "This is no backup of setup.sh: $file" "Das ist kein Backup von setup.sh: $file"
   title "Restore" "Zurückholen"
@@ -1969,6 +2120,7 @@ Aufruf: ./setup.sh [Befehl] [--yes] [--build] [--lang en|de]
   server                Server einrichten oder ändern: Adresse, HTTPS, Ordner, Import, Grenzen
   bridge                Lautsprecher zu Hause: Chromecast, Sonos, DLNA, Snapcast, Soundkarte
   analyzer              Suche nach Klang
+  node                  verschlüsselte Backups eines Servers aufbewahren und Musik für ihn laden, am besten in einem anderen Haus
   apps [computer|android|iphone|invite]
   invite                Einladungslink für ein weiteres Konto
   link                  Link für das erste Konto
@@ -1978,6 +2130,7 @@ Aufruf: ./setup.sh [Befehl] [--yes] [--build] [--lang en|de]
   move                  Datenbank oder Musik auf eine andere Platte verschieben
   backup [now|nightly]  Backup, einmal oder jede Nacht
   restore DATEI         ein Backup zurückholen, auch auf einem neuen Rechner
+  restore node          dasselbe von einer Node, oder mit ihrem Ordner statt „node“
   remove                Container entfernen, die Musik bleibt
 
   --yes                 keine Fragen: Vorgaben und Umgebungsvariablen
@@ -1996,6 +2149,7 @@ Usage: ./setup.sh [command] [--yes] [--build] [--lang en|de]
   server                set up or change the server: address, HTTPS, folder, import, limits
   bridge                speakers at home: Chromecast, Sonos, DLNA, Snapcast, sound card
   analyzer              search by sound
+  node                  keep encrypted backups of a server and load music for it, best in another house
   apps [computer|android|iphone|invite]
   invite                invite link for another account
   link                  link for the first account
@@ -2005,6 +2159,7 @@ Usage: ./setup.sh [command] [--yes] [--build] [--lang en|de]
   move                  move the database or the music to another disk
   backup [now|nightly]  backup, once or every night
   restore FILE          bring back a backup, also on a new computer
+  restore node          the same from a node, or with its folder instead of "node"
   remove                remove the containers, the music stays
 
   --yes                 no questions: defaults and environment variables
@@ -2027,6 +2182,7 @@ cmd_menu() {
       server "Run the server, with everything you like" "Den Server betreiben, mit allem, was du magst" \
       bridge "Play on speakers at home, the server is elsewhere" "Auf Lautsprechern zu Hause spielen, der Server ist woanders" \
       analyzer "Analyze songs for the search by sound, the server is elsewhere" "Songs für die Suche nach Klang analysieren, der Server ist woanders" \
+      node "Keep encrypted backups of a server that is elsewhere" "Verschlüsselte Backups eines Servers aufbewahren, der woanders steht" \
       apps "Just use Homejam: apps for computer and phone" "Homejam nur benutzen: Apps für Rechner und Handy" \
       restore "Bring back a backup" "Ein Backup zurückholen"
   else
@@ -2036,6 +2192,7 @@ cmd_menu() {
       server "Server: set up or change" "Server: einrichten oder ändern" \
       bridge "Speakers (bridge)" "Lautsprecher (Bridge)" \
       analyzer "Search by sound (analyzer)" "Suche nach Klang (Analyzer)" \
+      node "Node for backups" "Node für Backups" \
       apps "Apps and invites" "Apps und Einladungen" \
       backup "Backup" "Backup" \
       move "Move the database or the music to another disk" "Datenbank oder Musik auf eine andere Platte verschieben" \
@@ -2046,7 +2203,7 @@ cmd_menu() {
       remove "Remove" "Entfernen"
   fi
   if [[ $REPLY_VALUE == restore ]]; then
-    ask RESTORE_FILE "File of the backup" "Datei des Backups"
+    ask RESTORE_FILE "File of the backup, or: node" "Datei des Backups, oder: node"
     file=${REPLY_VALUE/#\~/$HOME}
     run restore "$file"
   else
@@ -2062,6 +2219,7 @@ run() {
     server) cmd_server ;;
     bridge) cmd_bridge ;;
     analyzer) cmd_analyzer ;;
+    node) cmd_node ;;
     apps) cmd_apps "$@" ;;
     invite) cmd_invite ;;
     link) cmd_link ;;
@@ -2071,6 +2229,7 @@ run() {
     update-images) cmd_update_images ;;
     backup) cmd_backup "$@" ;;
     restore) cmd_restore "$@" ;;
+    restore-apply) cmd_restore_apply ;;
     move) cmd_move ;;
     remove) cmd_remove ;;
     start) need_installation; start; if has_server; then wait_for_server; fi ;;
@@ -2107,7 +2266,7 @@ main() {
   : >"$TMP/connection"
   take_answers
   # A relative path in the arguments means the folder the user is in.
-  if [[ ${1:-} == restore && -n ${2:-} && $2 != /* ]]; then set -- restore "$PWD/$2"; fi
+  if [[ ${1:-} == restore && -n ${2:-} && $2 != node && $2 != /* ]]; then set -- restore "$PWD/$2"; fi
   find_folder
   adopt_env
   if [[ $# -eq 0 ]]; then run menu; else run "$@"; fi

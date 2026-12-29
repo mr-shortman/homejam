@@ -11,6 +11,7 @@ import { AnalyzersSection } from "./AnalyzersSection";
 import { CookiesSection } from "./CookiesSection";
 import { InvitesSection } from "./InvitesSection";
 import { MusicFoldersSection } from "./MusicFoldersSection";
+import { NodesSection } from "./nodes/NodesSection";
 import { StorageSection } from "./StorageSection";
 import { TransferSection } from "./TransferSection";
 import { UsersSection } from "./UsersSection";
@@ -63,6 +64,7 @@ export function AdminPage() {
       {withStats((data) => (
         <StorageSection storage={data.storage} tracks={data.tracks} />
       ))}
+      <NodesSection />
       <MusicFoldersSection />
       <TransferSection />
       <AnalyzersSection />

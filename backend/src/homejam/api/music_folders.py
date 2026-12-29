@@ -43,6 +43,12 @@ class MusicFolderOut(BaseModel):
     # Songs whose file is gone. Those with an AAC file still play.
     missing: int = 0
     unreadable: int = 0
+    # Whether the backups on the nodes contain its files.
+    backup: bool = False
+
+
+class MusicFolderBackupIn(BaseModel):
+    backup: bool
 
 
 class MusicFolderIn(BaseModel):
@@ -91,6 +97,7 @@ def _list(request: Request, db: Session) -> list[MusicFolderOut]:
                 songs=count.songs,
                 missing=count.missing,
                 unreadable=count.unreadable,
+                backup=folder.backup,
             )
         )
     used = {folder.name for folder in folders}
@@ -208,6 +215,21 @@ def change_folder(
     for track_id in hidden:
         player.track_deleted(track_id, keep_user=body.private_to)
     publish_changed(request, "library")
+    publish_changed(request, "uploads")
+    return _list(request, db)
+
+
+@router.put("/{folder_id}/backup", response_model=list[MusicFolderOut])
+def back_up_folder(
+    body: MusicFolderBackupIn,
+    request: Request,
+    folder_id: int = Path(..., ge=0, le=MAX_ID),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> list[MusicFolderOut]:
+    """From the next backup on. Off: the older backups keep the files as long as they exist."""
+    _folder(db, folder_id).backup = body.backup
+    db.commit()
     publish_changed(request, "uploads")
     return _list(request, db)
 

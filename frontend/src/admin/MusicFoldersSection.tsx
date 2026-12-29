@@ -6,6 +6,7 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { formatRelative } from "../lib/format";
+import { useNodes } from "./nodes/useNodes";
 import type { AdminUser, MusicFolder } from "../lib/types";
 import { Button, IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
@@ -22,6 +23,7 @@ const messages = defineMessages({
     use: "Use folder",
     scan: "Look for changes now",
     songs: "{count} songs",
+    backup: "Also back up its files to the nodes",
     scanning: "Reading…",
     lastScan: "last read {when}",
     unreadable: "{count} files without readable audio",
@@ -50,6 +52,7 @@ const messages = defineMessages({
     use: "Ordner benutzen",
     scan: "Jetzt nach Änderungen suchen",
     songs: "{count} Songs",
+    backup: "Dateien auch auf den Nodes sichern",
     scanning: "Wird gelesen…",
     lastScan: "zuletzt gelesen {when}",
     unreadable: "{count} Dateien ohne lesbaren Ton",
@@ -136,6 +139,9 @@ export function MusicFoldersSection() {
             onChange={(owner) =>
               change.mutate(() => api.patch<MusicFolder[]>(`${URL}/${folder.id}`, { private_to: owner }))
             }
+            onBackUp={(backup) =>
+              change.mutate(() => api.put<MusicFolder[]>(`${URL}/${folder.id}/backup`, { backup }))
+            }
             onAsk={(about) => setQuestion({ folder, about })}
           />
         ))}
@@ -164,14 +170,16 @@ interface FolderRowProps {
   busy: boolean;
   onUse: (owner: number | null) => void;
   onChange: (owner: number | null) => void;
+  onBackUp: (backup: boolean) => void;
   onAsk: (about: Question["about"]) => void;
 }
 
-function FolderRow({ folder, users, busy, onUse, onChange, onAsk }: FolderRowProps) {
+function FolderRow({ folder, users, busy, onUse, onChange, onBackUp, onAsk }: FolderRowProps) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const [chosen, setChosen] = useState<number | null>(null);
   const isNew = folder.id === null;
+  const hasNodes = (useNodes().data?.nodes.length ?? 0) > 0;
   const owner = isNew ? chosen : (folder.private_to?.id ?? null);
   const count = (value: number) => value.toLocaleString(locale);
   const facts = [
@@ -225,6 +233,17 @@ function FolderRow({ folder, users, busy, onUse, onChange, onAsk }: FolderRowPro
         </div>
       </div>
       {folder.problem !== null && <p className="text-sm text-danger">{t(isNew && folder.problem === "not_found" ? "unreadableFolder" : folder.problem)}</p>}
+      {!isNew && (hasNodes || folder.backup) && (
+        <label className="flex min-h-9 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={folder.backup}
+            disabled={busy}
+            onChange={(event) => onBackUp(event.target.checked)}
+          />
+          {t("backup")}
+        </label>
+      )}
       {folder.missing > 0 && folder.problem === null && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <p className="min-w-0 flex-1 basis-48">{t("missing", { count: count(folder.missing) })}</p>

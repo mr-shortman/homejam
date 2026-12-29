@@ -41,17 +41,19 @@ EOF
 cat >"$work/bin/curl" <<EOF
 #!/bin/bash
 # The API of a server without an account yet.
-out="" method="" previous=""
+out="" method="" body="" previous=""
 for argument in "\$@"; do
-  case \$previous in -o) out=\$argument ;; -X) method=\$argument ;; esac
+  case \$previous in -o) out=\$argument ;; -X) method=\$argument ;; --data-binary) body=\${argument#@} ;; esac
   previous=\$argument
 done
 echo "\$method \${!#}" >>"$work/requests"
+if [[ \${!#} == */api/nodes ]]; then cp "\$body" "$work/new-node"; fi
 case "\$method \${!#}" in
   "GET "*/api/auth/status) echo '{"setup_required":true}' >"\$out" ;;
   "POST "*/api/auth/app-login) echo '{"token":"ba_app","user":{"username":"anna"}}' >"\$out" ;;
   "POST "*/api/bridges) echo '{"id":1,"online":false,"token":"bb_new"}' >"\$out" ;;
   "POST "*/api/analyzers) echo '{"id":1,"online":false,"token":"bn_new"}' >"\$out" ;;
+  "POST "*/api/nodes) echo '{"id":1,"token":"bd_new"}' >"\$out" ;;
   "GET "*/api/bridges) echo '[{"id":1,"online":true}]' >"\$out" ;;
   "GET "*github*) exit 22 ;;
   " "*) exit 22 ;;
@@ -257,6 +259,57 @@ if [[ $(uname -m) == x86_64 ]]; then
     has ANALYZER_SERVER_URL=http://homejam:8000
   fi
 fi
+
+begin "a node on another computer" node
+mkdir "$work/disk"
+SERVER_URL=music.example.com ADMIN_USER=anna ADMIN_PASSWORD=secret NODE_NAME=Attic NODE_PLACE="Mum's \"attic\"" NODE_FOLDER="$work/disk/" BACKUP_MAX_GB=200 setup node --yes </dev/null || fail "exit code"
+has COMPOSE_FILE=compose.node.yaml
+has SERVER_URL=https://music.example.com
+has NODE_TOKEN=bd_new
+has "NODE_FOLDER=$work/disk"
+has BACKUP_MAX_GB=200
+has LOAD_MUSIC=true
+[[ $(cat "$work/new-node") == '{"name":"Attic","place":"Mum'"'"'s \"attic\""}' ]] || fail "the server does not hear of the place"
+lacks NODE_PLACE
+grep -q "POST .*/api/auth/logout" "$work/requests" || fail "the login of the script stays"
+if [[ -n $real ]] && "$real" compose version >/dev/null 2>&1; then
+  "$real" compose config >"$work/output"
+  shows "SERVER_URL: https://music.example.com"
+  shows "source: $work/disk"
+fi
+cp .env before
+setup node --yes </dev/null || fail "second run"
+cmp -s .env before || fail "a second run changes .env"
+LOAD_MUSIC=false setup node --yes </dev/null || fail "without music"
+has LOAD_MUSIC=false
+setup node --yes </dev/null || fail "third run"
+has LOAD_MUSIC=false
+if NODE_FOLDER=relative setup node --yes </dev/null; then fail "takes a relative path"; fi
+sed -i '/^NODE_TOKEN=/d' .env
+ADMIN_USER=anna ADMIN_PASSWORD=secret setup node --yes </dev/null || fail "without a place"
+shows "Without a place the node counts as standing next to the server"
+
+name="a node next to its server"
+ACCESS=local HOMEJAM_PORT=8056 setup server --yes </dev/null || fail "exit code"
+has NODE_SERVER_URL=http://homejam:8000
+if NODE_FOLDER="$PWD/data/backup" setup node --yes </dev/null; then fail "puts the backup into the data"; fi
+
+name="restore from a node"
+echo id >"$work/running"
+if setup restore node --yes </dev/null; then fail "goes on without a node"; fi
+shows "No node is connected"
+: >"$work/running"
+mkdir -p "$work/backup/keys"
+if BACKUP_KEY=x setup restore "$work/backup" --yes </dev/null; then fail "takes a folder without backups"; fi
+shows "This folder has no backups of a node"
+touch "$work/backup/config"
+BACKUP_KEY=x setup restore "$work/backup" --yes </dev/null || true
+shows "Restore from a node"
+# It belongs to the user of the node, so only the container can look into it.
+chmod 0 "$work/backup"
+BACKUP_KEY=x setup restore "$work/backup" --yes </dev/null || true
+chmod 700 "$work/backup"
+shows "Restore from a node"
 
 begin "from before setup.sh" old
 printf 'PUBLIC_URL=https://music.example.com\nSESSION_SECRET=%s\nBRIDGE_TOKEN=bb_old\n' "$(printf 'a%.0s' {1..64})" >.env

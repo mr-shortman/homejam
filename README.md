@@ -74,6 +74,8 @@ Each of these can run on the computer of the server or on another one. There, lo
   [More](docs/sound-search.md)
 - **Your music collection:** `./setup.sh server` → "More settings". Homejam plays the files where they are, or imports what arrives in a folder.
   [More](docs/server.md#music-folders)
+- **Backups in other places, and faster loading:** `./setup.sh node` on a computer at your parents' or with friends. It keeps an encrypted copy, and
+  loads songs over its own internet line, so that many people do not wait for each other. [More](docs/nodes.md)
 - **CDs:** with the desktop app for Linux. [More](docs/server.md#audio-cds)
 
 ## Every day
@@ -83,12 +85,12 @@ Each of these can run on the computer of the server or on another one. There, lo
 | `./setup.sh update` | New version. Do this regularly, and first of all when downloads fail |
 | `./setup.sh backup` | Everything into one file now, or every night encrypted to another disk or computer |
 | `./setup.sh move` | Move the database or the music to another disk, for example to an SSD and an HDD |
-| `./setup.sh restore FILE` | Bring a backup back, also on a new computer |
+| `./setup.sh restore FILE` | Bring a backup back, also on a new computer. `restore node` takes it from a [node](docs/nodes.md) |
 | `./setup.sh status` | What runs, address, free space |
 | `./setup.sh logs` | What the server says, `logs bridge` for one part |
 | `./setup.sh server` | Change the address, folders and limits |
 
-The server writes a snapshot of its database every day, but next to the music on the same disk. Set up a real backup.
+The server writes a snapshot of its database every day, but next to the music on the same disk. Set up a real backup, best a [node](docs/nodes.md).
 
 ## Something does not work
 

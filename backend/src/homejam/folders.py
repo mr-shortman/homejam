@@ -14,7 +14,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
@@ -106,6 +106,17 @@ def problem_of(settings: Settings, root: Path | None) -> Problem | None:
         return None if real.is_dir() and os.access(real, os.R_OK | os.X_OK) else "not_found"
     except OSError:
         return "not_found"
+
+
+def walk_music(root: Path, onerror: Callable[[OSError], None] | None = None) -> Iterator[Path]:
+    """Everything that is music by its name, album by album. Links to folders are not followed: they may lead
+    anywhere."""
+    for directory, folders, names in os.walk(root, onerror=onerror, followlinks=False):
+        folders[:] = sorted(name for name in folders if not name.startswith("."))
+        for name in sorted(names):
+            file = Path(directory, name)
+            if not name.startswith(".") and file.suffix.lower() in AUDIO_SUFFIXES:
+                yield file
 
 
 class FolderScanner:
@@ -219,25 +230,20 @@ class FolderScanner:
 
     def _walk(self, root: Path) -> tuple[dict[str, str], bool]:
         """The music in the folder with the signatures of the files, and whether all of it could be read. In
-        the order of the albums. Links are not followed: they may lead anywhere."""
+        the order of the albums."""
         files: dict[str, str] = {}
         errors: list[OSError] = []
-        for directory, folders, names in os.walk(root, onerror=errors.append, followlinks=False):
-            folders[:] = sorted(name for name in folders if not name.startswith("."))
-            for name in sorted(names):
-                file = Path(directory, name)
-                if name.startswith(".") or file.suffix.lower() not in AUDIO_SUFFIXES:
-                    continue
-                rel_path = file.relative_to(root).as_posix()
-                try:
-                    # The database only knows real text, Linux also other names.
-                    rel_path.encode()
-                    if file.is_file() and not file.is_symlink():
-                        files[rel_path] = originals.signature(file)
-                except UnicodeEncodeError:
-                    logger.warning("The name of a file in %s is not UTF-8, skipped", Path(directory).name)
-                except OSError as exc:
-                    errors.append(exc)
+        for file in walk_music(root, errors.append):
+            rel_path = file.relative_to(root).as_posix()
+            try:
+                # The database only knows real text, Linux also other names.
+                rel_path.encode()
+                if file.is_file() and not file.is_symlink():
+                    files[rel_path] = originals.signature(file)
+            except UnicodeEncodeError:
+                logger.warning("The name of a file in %s is not UTF-8, skipped", file.parent.name)
+            except OSError as exc:
+                errors.append(exc)
         return files, not errors
 
     def _compare(

@@ -40,11 +40,13 @@ from homejam.cover_color import set_cover_color
 from homejam.cuts import Cut, set_cut
 from homejam.downloader import (
     BLOCK_CODES,
+    NEEDS_SERVER,
     TRANSIENT_CODES,
     Downloader,
     DownloadError,
     DownloadResult,
     ProgressCallback,
+    ServerBlocked,
 )
 from homejam.events import Event, EventPublisher, track_event
 from homejam.importer import JobItemOut, job_event, move_spotify_matches, refresh_job
@@ -68,9 +70,12 @@ logger = logging.getLogger(__name__)
 PROGRESS_PUBLISH_INTERVAL_S = 1.0
 # Own music files that are not AAC.
 UPLOAD_BITRATE_KBPS = 256
+# More items at once wait for a thread.
+MAX_THREADS = 24
 # Transient errors are retried up to 3 attempts in total.
 MAX_ATTEMPTS = 3
-# An item that YouTube blocks again and again fails in the end, about three hours after the first time.
+# An item that YouTube blocks again and again fails in the end, about three hours after the first time. Only
+# what the server itself tried counts: a line of a node may come and go every minute.
 MAX_BLOCKED_ATTEMPTS = 5
 # Songs that somebody waits for have slots of their own.
 MAX_URGENT = 2
@@ -102,8 +107,9 @@ class Brake:
     """Stops the downloads from YouTube while it blocks the server: requests would only make the block longer.
     Every block in a row lasts longer, until a download works again. Thread-safe."""
 
-    def __init__(self, delays: tuple[float, ...]) -> None:
+    def __init__(self, delays: tuple[float, ...], who: str = "the server") -> None:
         self.delays = delays
+        self._who = who
         self._lock = threading.Lock()
         self._blocks = 0
         self._until: datetime | None = None
@@ -120,15 +126,21 @@ class Brake:
         with self._lock:
             return self._blocks > 0
 
-    def pull(self, code: str) -> datetime:
-        """YouTube blocks. Returns until when to wait; downloads that ran side by side count once."""
+    def pull(self, code: str, until: datetime | None = None) -> datetime:
+        """YouTube blocks. Returns until when to wait; downloads that ran side by side count once. `until` is
+        for a block that somebody else measures. When that is already over, nothing waits."""
         with self._lock:
             if self._until is None or not self._active():
+                now = utcnow()
+                if until is not None and until <= now:
+                    return until
                 delay = self.delays[min(self._blocks, len(self.delays) - 1)]
+                if until is not None:
+                    delay = (until - now).total_seconds()
                 self._blocks += 1
                 self._code = code
-                self._until = utcnow() + timedelta(seconds=delay)
-                logger.warning("YouTube blocks the server (%s), downloads wait %.0f s", code, delay)
+                self._until = now + timedelta(seconds=delay)
+                logger.warning("YouTube blocks %s (%s), its downloads wait %.0f s", self._who, code, delay)
             return self._until
 
     def loaded(self) -> None:
@@ -136,6 +148,11 @@ class Brake:
         with self._lock:
             if not self._active():
                 self._blocks = 0
+
+    def until(self) -> datetime | None:
+        """When the block that lasts now is over."""
+        with self._lock:
+            return self._until if self._active() else None
 
     def release(self) -> None:
         with self._lock:
@@ -161,6 +178,7 @@ class Worker:
         events: EventPublisher,
         *,
         restart: RestartController | None = None,
+        more_downloads: Callable[[], int] = lambda: 0,
         retry_delays: tuple[float, ...] = (10, 60),
         block_delays: tuple[float, ...] = (15 * 60, 30 * 60, 60 * 60),
         poll_interval: float = 1.0,
@@ -170,6 +188,10 @@ class Worker:
         self._get_downloader = get_downloader
         self._events = events
         self._restart = restart
+        self._more_downloads = more_downloads
+        # Of its own: most of the time an item waits, and the threads of the event loop are few on a small
+        # computer.
+        self._threads = ThreadPoolExecutor(MAX_THREADS, thread_name_prefix="worker")
         self._poll_interval = poll_interval
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wakeup = asyncio.Event()
@@ -248,29 +270,32 @@ class Worker:
         self._urgent.add(track_id)
         self.wake()
 
-    def release_brake(self) -> None:
-        """Try YouTube again at once, because something changed, such as the cookies."""
+    def release_brake(self, *, only_nodes: bool = False) -> None:
+        """Try YouTube again at once, because something changed, such as the cookies. `only_nodes`: the server
+        is still blocked, so what the nodes could not load goes on waiting for it."""
         self.brake.release()
+        waiting = update(ImportJobItem).where(
+            ImportJobItem.status == "queued", ImportJobItem.error_code.in_(BLOCK_CODES)
+        )
+        if only_nodes:
+            waiting = waiting.where(ImportJobItem.error.is_distinct_from(NEEDS_SERVER))
         with self._sessionmaker() as db:
-            db.execute(
-                update(ImportJobItem)
-                .where(ImportJobItem.status == "queued", ImportJobItem.error_code.in_(BLOCK_CODES))
-                .values(next_attempt_at=None)
-            )
+            db.execute(waiting.values(next_attempt_at=None))
             db.commit()
         self.wake()
 
     def recover(self) -> int:
         """Restart recovery: items left `downloading`/`processing` go back to
-        `queued` with attempts unchanged, no scheduled attempt and progress 0, their tracks to `pending`,
-        and the affected jobs refreshed. Returns the number of items reset; called at startup before the
-        worker runs."""
+        `queued` with no scheduled attempt and progress 0, their tracks to `pending`, and the affected jobs
+        refreshed. The attempt that the restart ended does not count: it says nothing about the song. Returns
+        the number of items reset; called at startup before the worker runs."""
         with self._sessionmaker() as db:
             items = db.scalars(
                 select(ImportJobItem).where(ImportJobItem.status.in_(("downloading", "processing")))
             ).all()
             for item in items:
                 item.status = "queued"
+                item.attempts = max(item.attempts - 1, 0)
                 item.next_attempt_at = None
                 item.progress = 0.0
                 if item.track_id is not None:
@@ -377,6 +402,9 @@ class Worker:
         ).all()
         self._urgent -= set(known) - set(rows)
 
+    async def _in_thread(self, item_id: int) -> None:
+        await asyncio.get_running_loop().run_in_executor(self._threads, self._process, item_id)
+
     def _process(self, item_id: int) -> None:
         try:
             self.process_item(item_id)
@@ -400,7 +428,8 @@ class Worker:
             except _CancelledError:
                 logger.info("Item %s was cancelled", item_id)
             except DownloadError as exc:
-                self._fail(db, item, track, job, exc.code, exc.detail)
+                blocked = exc if isinstance(exc, ServerBlocked) else None
+                self._fail(db, item, track, job, exc.code, exc.detail, blocked)
             except media.MediaError:
                 # ffmpeg diagnostics can contain local paths and embedded tags.
                 logger.warning("Media processing failed for item %s", item_id)
@@ -470,6 +499,7 @@ class Worker:
             later = source_audio.flac
         covers = start(partial(self._make_covers, item.youtube_id, thumbnail))
         loudness: Callable[[], float] | None = None
+        known_loudness: float | None = None
         audio_rel = paths.audio_rel_path(item.youtube_id)
         final_audio = paths.absolute(self._settings, audio_rel)
         audio_path = final_audio
@@ -489,11 +519,16 @@ class Worker:
             media.cut_audio(whole, audio_path, track.cut_start_ms or 0, track.cut_end_ms)
         else:
             if source_info.codec == "aac":
-                # Its packets are only copied, so the result is as loud.
-                loudness = start(partial(media.measure_loudness, source))
+                # Its packets are only copied, so the result is as loud. A node has measured it already.
+                known_loudness = result.loudness
+                if known_loudness is None:
+                    loudness = start(partial(media.measure_loudness, source))
             media.to_m4a(source, audio_path, info=source_info)
         info = source_info if later else media.probe_audio(audio_path)
-        lufs = loudness() if loudness is not None else media.measure_loudness(audio_path)
+        if known_loudness is not None:
+            lufs = known_loudness
+        else:
+            lufs = loudness() if loudness is not None else media.measure_loudness(audio_path)
         old_files: list[Path] = []
         source_id = item.youtube_id
         cut = None
@@ -589,9 +624,10 @@ class Worker:
         return result
 
     def _check_brake(self) -> None:
-        code = self.brake.code()
+        code, until = self.brake.code(), self.brake.until()
         if code is not None:
-            raise DownloadError(code, "YouTube blocks the server at the moment")
+            # It may have ended between the two.
+            raise ServerBlocked(code, until=until or utcnow())
 
     def _open_upload(
         self, db: Session, item: ImportJobItem, work_dir: Path
@@ -655,11 +691,14 @@ class Worker:
         songs that somebody waits for never wait for each other."""
         if self._restart is not None and self._restart.pending:
             return
+        if self.brake.code() is not None and self._more_downloads() > 0:
+            # Every line was blocked, and now one is free again.
+            await asyncio.to_thread(self.release_brake, only_nodes=True)
         # After a block one download shows whether it is over.
         testing = self.brake.testing
         limits: dict[Slot, int] = {
             "urgent": MAX_URGENT if self._urgent else 0,
-            "download": self._settings.max_parallel_downloads,
+            "download": self._settings.max_parallel_downloads + self._more_downloads(),
             "upload": self._settings.max_parallel_uploads,
         }
         for slot, limit in limits.items():
@@ -670,7 +709,7 @@ class Worker:
                 if item_id is None:
                     break
                 self._running.add(item_id)
-                task = asyncio.create_task(asyncio.to_thread(self._process, item_id))
+                task = asyncio.create_task(self._in_thread(item_id))
                 tasks[task] = slot
 
     def _progress_callback(self, item_id: int) -> ProgressCallback:
@@ -747,14 +786,28 @@ class Worker:
         job: ImportJob,
         code: str,
         message: str,
+        blocked: ServerBlocked | None = None,
     ) -> None:
+        is_radio = job.url == RADIO_JOB_URL
         is_soundcloud = track is not None and track.soundcloud_url is not None
-        if code in BLOCK_CODES and not is_soundcloud:
-            until = self.brake.pull(code)
+        if is_radio and blocked is not None and blocked.node_code is not None:
+            # It takes another song at once instead of waiting for this one or trying it again.
+            code = blocked.node_code
+        elif code in BLOCK_CODES and not is_soundcloud:
+            until = blocked.until if blocked is not None else None
+            if blocked is None or self._more_downloads() <= 0:
+                # Nobody else can go on either. The server is asked again as soon as its own pause is over.
+                pause = self.brake.pull(code, until)
+                until = until or pause
+            uncounted = blocked is not None and not blocked.asked
             # A radio says what is wrong and tries again by itself.
-            if job.url != RADIO_JOB_URL and item.attempts < MAX_BLOCKED_ATTEMPTS:
+            if not is_radio and (uncounted or item.attempts < MAX_BLOCKED_ATTEMPTS):
+                if uncounted:
+                    item.attempts -= 1
                 # A bit later than the others, in case YouTube blocks only this video.
-                self._requeue_for_retry(db, item, track, job, code, message, until + timedelta(minutes=1))
+                now = utcnow()
+                next_attempt = max(until or now, now) + timedelta(minutes=1)
+                self._requeue_for_retry(db, item, track, job, code, message, next_attempt)
                 return
         elif code in TRANSIENT_CODES | BLOCK_CODES and item.attempts < MAX_ATTEMPTS:
             next_attempt = utcnow() + timedelta(seconds=self.retry_delays[item.attempts - 1])

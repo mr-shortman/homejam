@@ -242,6 +242,7 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 | `bs_` (iOS shortcut) | only `POST /api/shortcut/import` | no |
 | `bb_` (bridge) | only `/api/bridge/` | no |
 | `bn_` (analyzer) | only `/api/analyzer/`, as long as its owner is an admin | no |
+| `bd_` (node) | only `/api/node/`; backups are encrypted there, songs and searches it loads for the server are not | no |
 
 The database stores HMACs of login and API tokens. A party stores a hash of each guest token. HTTPS cookies are Secure,
 HttpOnly and SameSite=Lax, scoped to the host with path `/`. Local HTTP development drops the `__Host-` prefix and Secure flag.
@@ -728,7 +729,71 @@ one: it cannot check it first (the page may talk only to its own server), and an
 - The description of the analyzer is kept because it takes hours to make: another text model could use it again.
 - The code of MOSS-Music is copied into the analyzer from its repository. The copy next to its weights computes something else.
 
-## 11. Not yet tried on real devices
+## 11. Nodes (`nodes.py`, `node_backup.py`, `node/`)
+
+Decided on 2026-12-28: backups in several places that belong to other people as well. Next step: [folders of nodes](plans/nodes.md).
+
+- **The node always calls,** like bridges and analyzers. The server sends requests through the event stream, and the node fetches the body or
+  brings the answer with a request of its own (`NodeHub`). One more round trip does not matter with packs of 16 MB, and plain HTTP goes
+  through every proxy.
+- **restic, and not a format of our own:** encryption, versions, checks, and everybody can read a backup without Homejam. It runs next to the server and
+  talks to `node_repository.py`, which speaks its REST protocol on a socket only the user of the server can open.
+- **A complete copy on every node** instead of parts on several: bringing it back needs one node and the key, not enough nodes at the same time.
+- **The node does not trust the server.** It never replaces a file, compares every file with its name, which is its hash, and keeps deleted ones for 30 days.
+  It cannot know whether a deletion is right, because it cannot read anything. Only locks are deleted at once. The days count while the node runs
+  (`Store._grow_older`), because a Raspberry Pi has no clock of its own.
+- **The server does not trust the node.** Names from a node are checked before restic sees them, and restic notices every changed byte. Only key files are
+  read before anybody can tell who wrote them, and they say how much memory they need: `node_repository.is_harmless_key` refuses the greedy ones.
+- **A pause ends restic.** `repair index` finds what was uploaded, so a pause, a lost line and a restart are the same thing and may last for days.
+  Stopping the process instead (`SIGSTOP`) would keep its memory, a lock and open requests.
+- **What an admin wants is in the database** (`wanted`, `paused_at`, `skip_until`, `ending`), and `_claim` chooses the next backup in one transaction with
+  it. In memory a pause could come a moment too late, and a restart forgot what was waiting.
+- **The event loop never waits for the database.** It sends the music, and SQLite has one writer: everything of the backups that writes runs in threads.
+- **An incomplete backup is no copy.** It has a tag in restic, and nothing older goes until there is a complete one. A chosen music folder that is
+  not there, or has no song any more, makes a backup incomplete: Docker shows an empty folder for a disk that is not mounted. Then the backup gets
+  the tag from the beginning. Bringing it back puts the newest one together with older ones, back to the last complete one.
+- **The limit is ours and not the one of restic,** so it can change while a backup runs.
+- **An empty folder is no new beginning** when there was a backup before: more likely the disk is not mounted.
+- **The backups begin when the admin has confirmed the key,** and the database keeps its fingerprint: a key that is gone is asked for and never replaced
+  in silence. It lies in the data folder, in clear text like everything else there: it protects
+  against whoever has the node, not against whoever has the server.
+- **One backup at a time,** with two processor cores and a small heap: 130 MB of memory for 30 GB of music instead of 425 MB, and still faster than any line.
+- **Slow means slower than usual,** by the median of three values against the last two weeks. A fixed limit would always warn about a Raspberry Pi
+  behind DSL. During a backup nothing is measured.
+- **A restore is prepared next to the data and then moved into place** (`restore.py`). What was there is only renamed, and every step can be repeated.
+- **Warnings are only for admins and only in the web app,** decided by the user: no mail, no push.
+
+### Loading music through nodes (`sources.py`, `node_loading.py`, `loading.py` in `node/`)
+
+Decided on 2026-12-29: a family of twelve people should not wait for one internet line, which YouTube allows about 300 songs per hour.
+
+- **Limits belong to a line, and a line to a place** (`Line`): pace, pause after a block, and the count of catalog requests. The place is what
+  the admin wrote, because nothing else tells it for sure: a node in the VPN may stand anywhere. Nodes without a place share the line of
+  the server. They allow no song more, but take work off it.
+- **A song goes to whoever has it soonest** (`Sources._best`): the wait for the pace plus how long songs took there lately. Nobody has to weigh
+  nodes by hand, and a slow line gets less by itself.
+- **The node loads and measures, the server decides.** The node runs yt-dlp and measures the loudness, the slowest step on a Raspberry Pi. What an
+  error means, which client is asked and how a catalog page is read stays on the server, so a change of YouTube Music needs no new nodes.
+  An old yt-dlp on a node does: after three songs that only the server could load it gets none for six hours, and admins are told.
+- **A node never costs a song.** What it cannot do the server does. While the server is blocked, such a song waits for the end of the block
+  (`ServerBlocked`), and only what the server itself tried counts as an attempt: a line of a node may come and go every minute. The word of a node is
+  enough only for `CERTAIN_CODES`, and for a radio, which takes another song instead.
+  The worker stops (`Brake` in `worker.py`) only when every line is blocked, and goes on as soon as one is free, also that of the server.
+- **After a block of its line the server is asked first,** and not a node beside it. YouTube may block only the node, which would then block the line
+  again and again. After three times in which the server could load and the node could not, the node gets no songs for six hours.
+- **Everything a node does has an end** (`SONG_S`, `QUESTION_S`), because it also says that it is still at it when yt-dlp hangs.
+- **YouTube Music and Spotify are asked by the server first,** because its way is the shortest. With more than about 20 requests in some minutes all
+  lines get the same. The next page of a list comes over the line of the first one: its visitor id was made there. Spotify stays
+  with one line for longer, because its token was made there.
+- **No tunnel for the server.** A general proxy on the node would be less code, but whoever takes over the server would be in the network of everybody
+  who runs a node. The node only knows addresses of songs, four hosts and six headers, and it follows no redirect.
+- **The cookies of the server never go to a node:** YouTube counts guests by them as well, and those of an account would be in strange hands. Every node keeps a guest of its own next to the backups.
+- **A node can send a wrong song,** and nobody notices. It cannot send more than that: names of files are made by the server, sizes are limited, and
+  ffmpeg opens them like uploads. It sees what is loaded and searched, but not for whom. So both sides have a switch, `LOAD_MUSIC` on the node
+  and the one in the admin area.
+- **Songs above 100 MB are loaded by the server,** because on the node they lie in memory until they are sent.
+
+## 12. Not yet tried on real devices
 
 - Explore page: on an iPhone, on a real Android phone, and how long it takes to make on the Raspberry Pi.
 - Search results that play at once: in Safari on an iPhone as the very first sound after opening the app, and in the iOS app.

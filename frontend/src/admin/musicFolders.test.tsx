@@ -16,6 +16,7 @@ function folder(overrides: Partial<MusicFolder> = {}): MusicFolder {
     songs: 1200,
     missing: 0,
     unreadable: 0,
+    backup: false,
     ...overrides,
   };
 }

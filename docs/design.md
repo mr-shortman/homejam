@@ -155,6 +155,10 @@ With "reduce motion" in the system nothing moves; colors change at once.
    button on the cover, and moods and genres as plain fields without colors of their own. While the songs are still being looked for, the
    rest of the page is there already.
 
+18. **Only admins are warned about nodes:** a red dot at the account and at the admin tab, and a notice on the home page that names the most
+   important problem of every node. Hidden, it comes back when something else is wrong. A backup always says what it does, and pausing
+   says that nothing is lost.
+
 ## 7. Layout by width
 
 | Width | Navigation | Player | Panels |

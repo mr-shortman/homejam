@@ -1,0 +1,34 @@
+# Node: keeps encrypted backups of a Homejam server, best in another house, and loads music for it (docs/nodes.md). `./setup.sh node` sets it up.
+# By hand: SERVER_URL, NODE_TOKEN and NODE_FOLDER in .env; the admin area of the app shows the first two.
+services:
+  node:
+    build:
+      context: .
+      dockerfile: docker/node.Dockerfile
+    image: ghcr.io/mr-shortman/homejam-node:${HOMEJAM_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      # An own address only for a server at http://localhost: that would be this container here.
+      SERVER_URL: ${NODE_SERVER_URL:-${SERVER_URL:?}}
+      NODE_TOKEN: ${NODE_TOKEN:?}
+      BACKUP_FOLDER: /backup
+      BACKUP_MAX_GB: ${BACKUP_MAX_GB:-}
+      KEEP_DELETED_DAYS: ${KEEP_DELETED_DAYS:-}
+      # Songs and searches of the server also go over the line of this computer.
+      LOAD_MUSIC: ${LOAD_MUSIC:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-}
+    volumes:
+      # It has to belong to the user 1000. A disk that is not mounted must not become a folder on the system disk.
+      - type: bind
+        source: ${NODE_FOLDER:?Set the absolute folder for the backups on the host}
+        target: /backup
+        bind:
+          create_host_path: false
+    read_only: true
+    # Songs until the server has them, and restic by hand (docs/nodes.md).
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: local

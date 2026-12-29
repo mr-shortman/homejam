@@ -2,6 +2,7 @@
  * stands on the search page; elsewhere the app name takes its place. */
 import { ArrowDownToLine, ChevronLeft } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
+import { useTroubledNodes } from "../admin/nodes/useNodes";
 import { useMe } from "../auth/useMe";
 import { defineMessages, useT } from "../i18n";
 import { useImportActivity } from "../import/useImportActivity";
@@ -18,6 +19,7 @@ const messages = defineMessages({
     attention: "Downloads, needs your attention",
     countLoading: "{count} loading",
     settings: "Settings",
+    settingsAttention: "Settings, a node needs your attention",
   },
   de: {
     appName: "Homejam",
@@ -27,6 +29,7 @@ const messages = defineMessages({
     attention: "Downloads, braucht dich",
     countLoading: "{count} laden",
     settings: "Einstellungen",
+    settingsAttention: "Einstellungen, eine Node braucht dich",
   },
 });
 
@@ -36,6 +39,7 @@ export function TopBar() {
   const { pathname, key } = useLocation();
   const me = useMe();
   const { loading, attention } = useImportActivity();
+  const nodeAttention = useTroubledNodes().length > 0;
   const onSearch = pathname === "/search";
   const root = pathname === "/" || onSearch || /^\/library(\/(?!liked)|$)/.test(pathname);
   const phoneHidden = onSearch ? "max-md:hidden" : "";
@@ -79,11 +83,12 @@ export function TopBar() {
       </Link>
       <Link
         to="/settings"
-        aria-label={t("settings")}
+        aria-label={t(nodeAttention ? "settingsAttention" : "settings")}
         title={t("settings")}
-        className={`chip size-11 justify-center p-0! uppercase ${phoneHidden}`}
+        className={`chip relative size-11 justify-center p-0! uppercase ${phoneHidden}`}
       >
         {me.data?.username.slice(0, 1) ?? ""}
+        {nodeAttention && <span aria-hidden="true" className="absolute top-0 right-0 size-3 rounded-full bg-danger" />}
       </Link>
     </header>
   );

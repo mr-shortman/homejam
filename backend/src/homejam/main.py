@@ -7,6 +7,7 @@ import importlib
 import pkgutil
 import shutil
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -39,6 +40,9 @@ from homejam.middleware import (
 )
 from homejam.migrate import upgrade_to_head
 from homejam.musicbrainz import MusicBrainz
+from homejam.node_backup import BackupManager
+from homejam.node_repository import NodeRepository
+from homejam.nodes import NodeHub
 from homejam.old_name import adopt_old_data
 from homejam.party import measured_ms
 from homejam.player import PlayerHub
@@ -50,6 +54,7 @@ from homejam.scheduler import Scheduler
 from homejam.setup_code import SetupCode
 from homejam.smart_shuffle import SmartShuffle
 from homejam.sound import SoundHub
+from homejam.sources import SharedDownloader, Sources
 from homejam.spotify import WebPlayerSpotifyClient, urllib_fetch
 from homejam.spotify_matcher import SpotifyMatcher
 from homejam.spotify_suggestions import SpotifySuggestions
@@ -99,6 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.events.bind_loop(asyncio.get_running_loop())
         app.state.bridge_events.bind_loop(asyncio.get_running_loop())
+        app.state.node_events.bind_loop(asyncio.get_running_loop())
         upgrade_to_head(app.state.engine)
         app.state.setup_code.announce(app.state.sessionmaker, settings.public_url)
         app.state.player.start()
@@ -129,6 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         radio_task: asyncio.Task[None] | None = None
         follow_task: asyncio.Task[None] | None = None
         guests_task: asyncio.Task[None] | None = None
+        node_tasks: list[asyncio.Task[None]] = []
         if settings.run_background_tasks:
             worker: Worker = app.state.worker
             worker_task = asyncio.create_task(worker.run())
@@ -143,7 +150,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             radio_task = asyncio.create_task(app.state.radio.run())
             follow_task = asyncio.create_task(app.state.follow.run())
             guests_task = asyncio.create_task(app.state.guests.run())
+            node_tasks = [
+                asyncio.create_task(app.state.node_backups.run()),
+                asyncio.create_task(app.state.node_repository.run()),
+            ]
         yield
+        # restic first, then what it talks to.
+        for task in node_tasks:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         app.state.transfer_sender.stop()
         app.state.release_watch.stop()
         if scanner_task is not None:
@@ -215,6 +230,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     publish_on_commit(app.state.sessionmaker, app.state.events)
     # Commands for bridges; here a "user id" is the id of a bridge.
     app.state.bridge_events = EventBus()
+    # Requests to nodes, by the id of the node.
+    app.state.node_events = EventBus()
+    app.state.nodes = NodeHub(app.state.sessionmaker, app.state.events, app.state.node_events)
+    app.state.node_repository = NodeRepository(settings, app.state.nodes)
+    app.state.node_backups = BackupManager(
+        settings, app.state.engine, app.state.sessionmaker, app.state.nodes
+    )
     app.state.player = PlayerHub(app.state.sessionmaker, app.state.events, app.state.bridge_events)
     app.state.player.party.measure = lambda track: measured_ms(settings, track)
     app.state.copies = Copies(settings, app.state.sessionmaker)
@@ -225,11 +247,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sound = SoundHub(settings)
     app.state.smart_shuffle = SmartShuffle(app.state.sessionmaker, app.state.player, app.state.sound)
     app.state.text_encoder = TextEncoder(settings)
-    app.state.ytmusic = WebYtMusicClient()
+    app.state.sources = Sources(settings, app.state.nodes)
+    app.state.ytmusic = WebYtMusicClient(more_routes=app.state.sources.catalog_routes)
     app.state.fetch_picture = urllib_fetch
     app.state.release_lookup = ReleaseLookup(app.state.sessionmaker, app.state.events)
-    app.state.downloader = YtDlpDownloader(settings, app.state.ytmusic)
-    app.state.spotify_client = WebPlayerSpotifyClient(settings)
+    app.state.downloader = SharedDownloader(
+        app.state.sources, YtDlpDownloader(settings, app.state.ytmusic), time.monotonic
+    )
+    app.state.spotify_client = WebPlayerSpotifyClient(settings, fetch=app.state.sources.fetch_spotify)
     app.state.preview_cache = PreviewCache()
     app.state.restart = RestartController()
     app.state.folder_sizes = FolderSizes(settings)
@@ -240,6 +265,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lambda: app.state.downloader,
         app.state.events,
         restart=app.state.restart,
+        more_downloads=app.state.sources.extra_slots,
     )
     app.state.matcher = SpotifyMatcher(
         app.state.sessionmaker,

@@ -1,6 +1,6 @@
 #!/bin/bash
 # All checks that must be green before a task counts as done.
-# Usage: scripts/check.sh [backend|frontend|bridge|analyzer|desktop|android|setup]   (no argument: all; android only with an Android SDK)
+# Usage: scripts/check.sh [backend|frontend|bridge|analyzer|node|desktop|android|setup]   (no argument: all; android only with an Android SDK)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 what=${1:-all}
@@ -35,6 +35,18 @@ if [[ $what == all || $what == analyzer ]]; then
     cd analyzer
     # Without the models: they need several GB, and the tests bring their own.
     uv sync --frozen --quiet --inexact
+    uv run ruff format --check .
+    uv run ruff check .
+    uv run mypy
+    uv run pytest
+  )
+fi
+
+if [[ $what == all || $what == node ]]; then
+  echo "== node"
+  (
+    cd node
+    uv sync --frozen --quiet
     uv run ruff format --check .
     uv run ruff check .
     uv run mypy
