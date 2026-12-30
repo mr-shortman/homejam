@@ -778,6 +778,13 @@ export interface CurrentBackup {
   moved_bytes: number;
 }
 
+/** What everybody may know of a node that sends songs. */
+export interface SongNode {
+  id: number;
+  name: string;
+  ready: boolean;
+}
+
 export interface BackupNode {
   id: number;
   name: string;

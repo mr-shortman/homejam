@@ -51,6 +51,7 @@ public final class NetworkGate: @unchecked Sendable {
     private let lock = NSLock()
     private var closed: Bool
     private var direct = false
+    private var source: String?
 
     public init(closed: Bool = false) {
         self.closed = closed
@@ -65,6 +66,12 @@ public final class NetworkGate: @unchecked Sendable {
     public var directSongs: Bool {
         get { lock.withLock { direct } }
         set { lock.withLock { direct = newValue } }
+    }
+
+    /// From where this device wants its songs first: `server`, the id of a node, or nil when the server decides.
+    public var songSource: String? {
+        get { lock.withLock { source } }
+        set { lock.withLock { source = newValue } }
     }
 }
 
@@ -180,7 +187,9 @@ public final class API: PlayerTransport, Sendable {
 
     /// From a node, without the login; nil when that does not work.
     private func directSong(_ track: Track) async throws -> URL? {
-        guard gate.directSongs, let answer = try? await get(DirectSongs.path(track, lossless: false), as: DirectAddress.self),
+        guard gate.directSongs,
+            let answer = try? await get(
+                DirectSongs.path(track, lossless: false, prefer: gate.songSource), as: DirectAddress.self),
             let url = answer.url.flatMap(URL.init(string:)), url.scheme == "https"
         else { return nil }
         var request = URLRequest(url: url)

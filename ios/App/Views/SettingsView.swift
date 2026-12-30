@@ -45,6 +45,7 @@ struct SettingsView: View {
     @State private var asksRadio = false
     @State private var picksFolder = false
     @State private var folderFailed = false
+    @State private var songNodes: [SongNode] = []
 
     var body: some View {
         @Bindable var account = account
@@ -99,6 +100,7 @@ struct SettingsView: View {
                 Text("The end of a song and the beginning of the next one sound together.").foregroundStyle(palette(.muted))
             }
             .listRowBackground(palette(.raised))
+            songSource.listRowBackground(palette(.raised))
             Section {
                 Toggle(
                     "Show radios among the playlists",
@@ -161,6 +163,7 @@ struct SettingsView: View {
             }
         }
         .page()
+        .task(id: account.live.count(["me"])) { await loadSongNodes() }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
@@ -186,6 +189,37 @@ struct SettingsView: View {
         } message: {
             Text("The tracks are deleted from this device. They stay on the server.")
         }
+    }
+
+    /// From where the songs of this device come first. Nothing without a node that sends songs.
+    @ViewBuilder private var songSource: some View {
+        if !songNodes.isEmpty {
+            // The node may have been removed meanwhile.
+            let known = account.songSource == "server" || songNodes.contains { "\($0.id)" == account.songSource }
+            Section {
+                Picker(
+                    "Songs come first from",
+                    selection: Binding { known ? account.songSource : nil } set: { account.chooseSongSource($0) }
+                ) {
+                    Text("Automatic").tag(String?.none)
+                    Text("Main server").tag(String?.some("server"))
+                    ForEach(songNodes) { node in
+                        Text(verbatim: node.ready ? node.name : String(localized: "\(node.name) (not reachable now)"))
+                            .tag(String?.some("\(node.id)"))
+                    }
+                }
+                .accessibilityIdentifier("song-source")
+            } footer: {
+                Text("Only on this device, from the next song on. When this source is gone, full or does not have a song, another one steps in. Private songs always come from the main server.")
+                    .foregroundStyle(palette(.muted))
+            }
+        }
+    }
+
+    /// Older servers do not know it, and then there is nothing to choose.
+    private func loadSongNodes() async {
+        guard let nodes: [SongNode] = try? await account.api.get("/api/nodes/listening") else { return }
+        songNodes = nodes
     }
 
     private var offlineMode: some View {

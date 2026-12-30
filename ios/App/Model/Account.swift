@@ -53,6 +53,7 @@ final class Account {
             server: login.server, token: login.token, clientId: randomId(), gate: NetworkGate(closed: offlineMode))
         self.api = api
         api.gate.directSongs = login.user.directSongs == true
+        api.gate.songSource = UserDefaults.standard.string(forKey: Account.songSourceKey)
         let connectivity = Connectivity(api: api, offlineMode: offlineMode)
         self.connectivity = connectivity
         answers = AnswerCache()
@@ -368,13 +369,41 @@ final class Account {
     func knowsWay(to track: Track, lossless: Bool, ready: @escaping @MainActor () -> Void) -> Bool {
         guard me.directSongs == true, downloads.audioFile(track.youtubeId) == nil, !connectivity.offlineMode else { return true }
         if direct.shouldAsk(track, lossless: lossless) {
+            let source = songSource
             Task {
-                let answer: DirectAddress? = try? await api.get(DirectSongs.path(track, lossless: lossless))
+                let answer: DirectAddress? = try? await api.get(DirectSongs.path(track, lossless: lossless, prefer: source))
+                // Somebody chose another source meanwhile, and that one is asked for by itself.
+                guard source == songSource else { return }
                 direct.answered(track, lossless: lossless, answer?.url)
+                ready()
+            }
+            Task {
+                // Nobody waits long for the way: then the song comes from the server.
+                try? await Task.sleep(for: Self.wayPatience)
+                guard source == songSource, direct.isAsking(track, lossless: lossless) else { return }
+                direct.answered(track, lossless: lossless, nil)
                 ready()
             }
         }
         return !direct.isAsking(track, lossless: lossless)
+    }
+
+    private static let wayPatience = Duration.seconds(3)
+    static let songSourceKey = "songSource"
+
+    /// From where the songs of this device come first: `server`, the id of a node, or nil when the server decides.
+    private(set) var songSource = UserDefaults.standard.string(forKey: Account.songSourceKey)
+
+    /// A song that somebody taps waits a moment for the way to the chosen node. Without a choice it begins at once.
+    var wantsNode: Bool { songSource != nil && songSource != "server" }
+
+    /// Counts from the next song on.
+    func chooseSongSource(_ source: String?) {
+        songSource = source
+        UserDefaults.standard.set(source, forKey: Self.songSourceKey)
+        api.gate.songSource = source
+        direct.forget()
+        engine.sourceChanged()
     }
 
     func directWorked() { direct.worked() }

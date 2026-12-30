@@ -7,6 +7,13 @@ public struct DirectAddress: Decodable, Sendable {
     public var url: String?
 }
 
+/// A node that this device can prefer for its songs.
+public struct SongNode: Decodable, Identifiable, Sendable {
+    public var id: Int
+    public var name: String
+    public var ready: Bool
+}
+
 public struct DirectSongs {
     /// So many songs in a row that only came from the server: then something is in the way, for example a company network.
     static let failures = 3
@@ -29,8 +36,9 @@ public struct DirectSongs {
 
     static func key(_ track: Track, _ lossless: Bool) -> String { "\(track.youtubeId) \(lossless)" }
 
-    public static func path(_ track: Track, lossless: Bool) -> String {
-        "/api/tracks/\(track.id)/direct?lossless=\(lossless)"
+    /// `prefer` is what this device wants first (`NetworkGate.songSource`).
+    public static func path(_ track: Track, lossless: Bool, prefer: String? = nil) -> String {
+        "/api/tracks/\(track.id)/direct?lossless=\(lossless)" + (prefer.map { "&prefer=\($0)" } ?? "")
     }
 
     /// The address on a node, if it was asked for and there is one.
@@ -71,6 +79,9 @@ public struct DirectSongs {
         inARow = 0
         failed.removeAll()
     }
+
+    /// Another wish: the known ways lead to the wrong place.
+    public mutating func forget() { self = DirectSongs() }
 
     /// Another network, another chance.
     public mutating func reset() {

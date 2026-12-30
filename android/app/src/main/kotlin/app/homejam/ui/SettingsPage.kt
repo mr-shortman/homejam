@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import app.homejam.App
 import app.homejam.BuildConfig
 import app.homejam.R
+import app.homejam.net.SongNode
 import app.homejam.offline.DownloadStatus
 import app.homejam.offline.Downloads
 import app.homejam.offline.OfflineSource
@@ -92,6 +93,7 @@ fun SettingsPage() {
                 SmartShuffleSetting(me.smartShuffleEvery) { every ->
                     account.change(me.copy(smartShuffleEvery = every)) { put("smart_shuffle_every", every) }
                 }
+                SongSource()
             }
         }
         item("radio") {
@@ -236,6 +238,28 @@ fun CrossfadeSetting(seconds: Int, note: String, onSet: (Int) -> Unit, modifier:
             seconds.toFloat(), text(R.string.crossfade_length), 1f..12f, steps = 10,
             text = { Label("${it.toInt()} s", Modifier.widthIn(min = 36.dp), Type.second.tabular) },
         ) { onSet(it.toInt()) }
+    }
+}
+
+/** From where the songs of this device come first. Nothing without a node that sends songs. */
+@Composable
+private fun SongSource() {
+    val settings = LocalAccount.current.settings
+    val nodes = rememberAnswer<List<SongNode>>("/api/nodes/listening", "me").value.orEmpty()
+    if (nodes.isEmpty()) return
+    val chosen = settings.songSource
+    val choices = listOf<Pair<String?, String>>(null to text(R.string.song_source_auto), "server" to text(R.string.song_source_server)) +
+        nodes.map { "${it.id}" to if (it.ready) it.name else text(R.string.song_source_away, it.name) }
+    // The node may have been removed meanwhile.
+    val known = choices.any { it.first == chosen }
+    Column(Modifier, Arrangement.spacedBy(8.dp)) {
+        Label(text(R.string.song_source), style = Type.title)
+        Label(text(R.string.song_source_note), style = Type.second, role = Role.MUTED)
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            for ((source, name) in choices) {
+                Chip(name, if (known) source == chosen else source == null, { settings.chooseSongSource(source) })
+            }
+        }
     }
 }
 

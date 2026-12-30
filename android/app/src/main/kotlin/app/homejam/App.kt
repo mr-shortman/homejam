@@ -42,7 +42,9 @@ class App : Application(), SingletonImageLoader.Factory {
     val offlineMode: Boolean get() = settings.offlineMode
 
     val api: Api by lazy {
-        Api({ settings.server }, { settings.token }, clientId, { account?.me?.directSongs == true }, ::offlineMode)
+        Api(
+            { settings.server }, { settings.token }, clientId, { account?.me?.directSongs == true }, { settings.songSource }, ::offlineMode,
+        )
     }
     val files: OfflineFiles by lazy {
         val root = File(filesDir, "offline")
@@ -133,7 +135,7 @@ class App : Application(), SingletonImageLoader.Factory {
         if (last != null && last != settings.server) {
             downloads.forget()
             sessions.deleteRecursively()
-            settings.forgetLists()
+            settings.forgetServer()
         }
         settings.filesServer = settings.server
         settings.logIn(login.token, login.user)

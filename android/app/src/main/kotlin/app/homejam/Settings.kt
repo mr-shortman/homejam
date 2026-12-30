@@ -81,6 +81,15 @@ class Settings(context: Context) {
         store.edit { putBoolean("wifi_only", on) }
     }
 
+    /** From where songs come first: `server`, the id of a node, or null when the server decides. Asked on many threads. */
+    var songSource: String? by mutableStateOf(store.getString("song_source", null))
+        private set
+
+    fun chooseSongSource(source: String?) {
+        songSource = source
+        store.edit { putString("song_source", source) }
+    }
+
     /** Whom the downloads and the saved session belong to; other than [server] it stays until the next login. */
     var filesServer: String?
         get() = store.getString("files_server", null)
@@ -155,6 +164,12 @@ class Settings(context: Context) {
     fun forgetLists() = store.edit {
         for (key in store.all.keys) if (key.startsWith("sort:")) remove(key)
         remove("searches")
+    }
+
+    /** What means something else on another server. */
+    fun forgetServer() {
+        forgetLists()
+        chooseSongSource(null)
     }
 
     companion object {

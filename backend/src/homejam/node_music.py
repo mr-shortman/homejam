@@ -72,6 +72,9 @@ RECENT = timedelta(days=180)
 AWAY = timedelta(days=7)
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
+# What a listener wants first on a device: the server, or the node with this id. None: as it fits best.
+Preferred = Literal["server"] | int | None
+
 Reach = Literal["off", "unknown", "ok", "no_answer", "wrong_answer", "only_ipv6", "at_home"]
 
 
@@ -706,10 +709,19 @@ class NodeMusic:
             return node.delivery_key
 
     def link(
-        self, db: Session, audio_id: str, kind: str, who: str | None, rate: float, seconds: float
+        self,
+        db: Session,
+        audio_id: str,
+        kind: str,
+        who: str | None,
+        rate: float,
+        seconds: float,
+        *,
+        first: int | None = None,
+        only_first: bool = False,
     ) -> str | None:
         """An address under which a listener gets the song from a node that has room for one more. `who` None:
-        nobody listens, it is a download."""
+        nobody listens, it is a download. `first`: the node that is asked before the others, or alone."""
         rows = db.execute(
             select(Node)
             .join(NodeSong, NodeSong.node_id == Node.id)
@@ -717,6 +729,8 @@ class NodeMusic:
         ).scalars()
         ready = []
         for node in rows:
+            if only_first and node.id != first:
+                continue
             report = self._report(node.id)
             if (
                 report is None
@@ -727,8 +741,13 @@ class NodeMusic:
                 continue
             if self._state(node.id).reach == "ok":
                 ready.append((node, report.music.url, self._budget(node.id)))
-        # The one with the most room left.
-        ready.sort(key=lambda entry: entry[2].reserved() / (entry[2].limit or kbps(100_000)))
+        # Then the one with the most room left.
+        ready.sort(
+            key=lambda entry: (
+                entry[0].id != first,
+                entry[2].reserved() / (entry[2].limit or kbps(100_000)),
+            )
+        )
         for node, url, budget in ready:
             if who is None or budget.listen(who, audio_id, rate, seconds, must=False):
                 name = f"{audio_id}{SUFFIXES[kind]}"
@@ -736,6 +755,22 @@ class NodeMusic:
                 assert node.delivery_key is not None
                 return f"{url}/m/{until}.{signature(node.delivery_key, f'{until}/{name}')}/{name}"
         return None
+
+    def choices(self, db: Session) -> list[tuple[Node, bool]]:
+        """The nodes that a listener can prefer, and whether they send songs right now."""
+        found = []
+        nodes = db.scalars(
+            select(Node)
+            .where(Node.delivers, ~Node.leaving, Node.place != "", Node.delivery_key.is_not(None))
+            .order_by(func.lower(Node.name), Node.id)
+        )
+        for node in nodes:
+            report = self._hub.report_of(node.id)
+            if report is not None and (report.music is None or report.music.url is None):
+                # Whoever runs it does not want that any more.
+                continue
+            found.append((node, self._hub.alive(node.id) and self._state(node.id).reach == "ok"))
+        return found
 
     def hosts(self) -> list[str]:
         """From where web pages may load songs."""

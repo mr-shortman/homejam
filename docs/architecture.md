@@ -858,6 +858,9 @@ listeners. Moving the server to a faster line was no option.
 - **Listeners reserve, everything else waits** (`Uplink`). Measuring would not work: a player takes a whole song in seconds and is quiet afterwards.
   A lossless song that finds no room is refused, which all players answer by asking for AAC. That rule was there before.
 - **At home nothing counts.** Whoever has a private address does not use the line.
+- **Every device chooses its first source for itself** (`prefer`, decided on 2026-12-29): which line is good depends on where a device is, and not on the user. It
+  is a wish and no rule, `_way_to_node` in `api/tracks.py` lets the others step in. At home only a node that was asked for by name counts. The iOS app
+  lets a tapped song wait for the way only when a node was chosen, because the question costs a moment; otherwise the first song comes from the server.
 - **`/api/auth/me` says whether there is a node that delivers** (`direct_songs`). Without one no player asks for it, and nothing is different.
 
 ## 12. Not yet tried on real devices

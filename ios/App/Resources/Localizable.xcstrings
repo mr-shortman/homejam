@@ -4550,6 +4550,56 @@
           }
         }
       }
+    },
+    "Songs come first from": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Songs kommen zuerst von"
+          }
+        }
+      }
+    },
+    "Automatic": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch"
+          }
+        }
+      }
+    },
+    "Main server": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hauptserver"
+          }
+        }
+      }
+    },
+    "%@ (not reachable now)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (gerade nicht erreichbar)"
+          }
+        }
+      }
+    },
+    "Only on this device, from the next song on. When this source is gone, full or does not have a song, another one steps in. Private songs always come from the main server.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur auf diesem Gerät, ab dem nächsten Song. Ist diese Quelle weg, voll oder hat sie einen Song nicht, springt eine andere ein. Private Songs kommen immer vom Hauptserver."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

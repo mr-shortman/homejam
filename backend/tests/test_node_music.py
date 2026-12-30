@@ -543,6 +543,72 @@ def test_listeners_get_songs_from_a_node(
     assert c.get(url, params={"direct": True}).status_code == 200
 
 
+def test_a_device_prefers_a_node_or_the_server(
+    app: FastAPI,
+    admin_client: TestClient,
+    client_factory: Callable[[str, str], TestClient],
+    settings: Settings,
+    nodes: FakeNodes,
+    music: NodeMusic,
+    away: Callable[[bool], None],
+) -> None:
+    c, bob = admin_client, client_factory("bob", "user")
+    c.follow_redirects = False
+    song = add_song(c, settings, "song0000001")
+    private = add_song(c, settings, "private0001", private_to=1)
+    one, two = add_node(c, "Mum"), add_node(c, "Ben")
+    nodes.add(one, url="https://one.example")
+    nodes.add(two, url="https://two.example")
+    music.step()
+
+    def source(prefer: object = None, track: int = song, **params: Any) -> str:
+        """The same for players that follow the way and for the one that asks for it."""
+        if prefer is not None:
+            params["prefer"] = prefer
+
+        def nobody_listens() -> None:
+            for budget in (app.state.uplink, music._budget(one), music._budget(two)):
+                budget._listeners.clear()
+
+        nobody_listens()
+        answer = c.get(f"/api/tracks/{track}/stream", params={"direct": True, **params})
+        assert answer.status_code in (200, 307)
+        target = answer.headers["location"] if answer.status_code == 307 else None
+        nobody_listens()
+        if not params.get("offline"):
+            assert c.get(f"/api/tracks/{track}/direct", params=params).json() == {"url": target}
+        return "server" if target is None else target.removeprefix("https://").split(".")[0]
+
+    # Everybody may choose, but learns only the names.
+    assert bob.get("/api/nodes/listening").json() == [
+        {"id": two, "name": "Ben", "ready": True},
+        {"id": one, "name": "Mum", "ready": True},
+    ]
+    assert source(one) == "one" and source(two) == "two" and source("server") == "server"
+    assert source(two, offline=True) == "two" and source("server", offline=True) == "server"
+    assert source(two, track=private) == "server"
+    # A node that was removed is no wish at all.
+    assert source(99) in ("one", "two")
+    assert c.get(f"/api/tracks/{song}/stream", params={"direct": True, "prefer": "x"}).status_code == 422
+
+    # At home only who asks for a node gets it.
+    away(True)
+    assert source() == "server" and source(99) == "server" and source(two) == "two"
+    away(False)
+
+    # What is full lets the next one step in, and in the end it is always the server.
+    app.state.uplink.limit = 1000
+    assert source("server") in ("one", "two")
+    music._budget(two).limit = 1000
+    assert source("server") == "one" and source(two) == "one"
+    del nodes.connections[one]
+    assert source("server") == "server" and source(two) == "server"
+    shown = bob.get("/api/nodes/listening").json()
+    assert [(node["name"], node["ready"]) for node in shown] == [("Ben", True), ("Mum", False)]
+    c.patch(f"/api/nodes/{two}", json={"delivers": False})
+    assert [node["id"] for node in bob.get("/api/nodes/listening").json()] == [one]
+
+
 def test_only_nodes_that_can_be_reached(
     admin_client: TestClient, settings: Settings, nodes: FakeNodes, music: NodeMusic
 ) -> None:

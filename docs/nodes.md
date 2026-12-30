@@ -121,6 +121,18 @@ server, also in the middle of it. A node at the same place as the server shares 
 **What everybody should know:** the node sees the addresses of the listeners and which songs go out, but not who they are. The web app, Android and iOS use
 nodes; downloads of the iOS app, parties in the browser and speakers get their songs from the server.
 
+**Everybody can choose per device where songs come from first:** Settings → Playback → "Songs come first from", in the web app, on the desktop, Android and
+iOS. It appears as soon as a node delivers.
+
+| Choice | |
+|---|---|
+| Automatic | The node with the most room, and the server for whoever is in its network |
+| Main server | The server while its line has room, then a node |
+| A node | This node, also in the network of the server. Then the others, and the server in the end |
+
+So a phone near a friend's node can use that one while the computer at home stays with the server. Everybody sees the names of the nodes for that, but not their places.
+Songs that are only on nodes take the way through the server when it was chosen, and begin a moment later.
+
 **Tell the server how fast its line is,** in the same place of the admin area. Then listeners come first: downloads for offline, backups, copies for nodes and
 the analyzer take what is left, and when it gets tight new songs come as AAC instead of lossless.
 

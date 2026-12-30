@@ -1,5 +1,5 @@
 import { waitFor } from "@testing-library/react";
-import { DIRECT_WAIT_MS, resetDirect, setDirectAvailable } from "./direct";
+import { chooseSongSource, DIRECT_WAIT_MS, resetDirect, setDirectAvailable } from "./direct";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkConnection, useConnection } from "../lib/connection";
 import type { PlayerContext, Track } from "../lib/types";
@@ -196,6 +196,23 @@ describe("AudioEngine", () => {
       }
       usePlayer.getState().playContext([track(4)], 0, ctx);
       expect(audio.src).not.toContain("direct");
+      engine.stop();
+    });
+
+    it("says which source this device wants first, also after one that failed", () => {
+      const { audios, engine } = setupEngine();
+      const audio = audios[0]!;
+      chooseSongSource("3");
+      usePlayer.getState().playContext([track(1)], 0, ctx);
+      expect(audio.src).toContain("&direct=1&prefer=3");
+      audio.dispatch("error");
+      expect(audio.src).not.toContain("direct");
+      chooseSongSource("server");
+      usePlayer.getState().playContext([track(2), track(1)], 0, ctx);
+      expect(audio.src).toContain("&direct=1&prefer=server");
+      usePlayer.getState().next();
+      expect(audios.some((one) => one.src.endsWith("v=vid00000001&direct=1&prefer=server"))).toBe(true);
+      chooseSongSource("auto");
       engine.stop();
     });
 

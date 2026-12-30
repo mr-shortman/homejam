@@ -404,6 +404,11 @@
     <string name="crossfade_length">Dauer der Überblendung</string>
     <string name="crossfade_note">Das Ende eines Titels und der Anfang des nächsten klingen zusammen.</string>
     <string name="offline">Offline</string>
+    <string name="song_source">Songs kommen zuerst von</string>
+    <string name="song_source_note">Nur auf diesem Gerät, ab dem nächsten Song. Ist diese Quelle weg, voll oder hat sie einen Song nicht, springt eine andere ein. Private Songs kommen immer vom Hauptserver.</string>
+    <string name="song_source_auto">Automatisch</string>
+    <string name="song_source_server">Hauptserver</string>
+    <string name="song_source_away">%1$s (gerade nicht erreichbar)</string>
     <string name="offline_mode">Offlinemodus</string>
     <string name="offline_mode_note">Dieses Gerät nutzt kein Internet und spielt nur, was darauf heruntergeladen ist. Andere Geräte können es solange nicht steuern.</string>
     <string name="offline_mode_on">Der Offlinemodus ist an</string>
