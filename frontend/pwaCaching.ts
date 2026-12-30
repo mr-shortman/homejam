@@ -126,4 +126,28 @@ export const pwaCaching: RuntimeCaching = [
       ],
     },
   },
+  {
+    // The page comes from the server when that answers soon: its header names the nodes that may send songs, and the one
+    // in the cache still has the header from the day of its installation.
+    urlPattern: ({ request, url, sameOrigin }) =>
+      sameOrigin && request.mode === "navigate" && !url.pathname.startsWith("/api/"),
+    handler: "NetworkFirst",
+    options: {
+      networkTimeoutSeconds: 3,
+      plugins: [
+        noNetworkInOfflineMode,
+        {
+          // The browser makes the next request for the same page wait for one on a dead connection.
+          requestWillFetch: async ({ request }) => new Request(request, { signal: AbortSignal.timeout(10_000) }),
+          fetchDidSucceed: async ({ response }) => {
+            if (!response.ok) throw new Error("server unavailable");
+            return response;
+          },
+          // Never the page of another version than the scripts in the cache.
+          cacheWillUpdate: async () => null,
+          cachedResponseWillBeUsed: async () => caches.match("/index.html", { ignoreSearch: true }),
+        },
+      ],
+    },
+  },
 ];

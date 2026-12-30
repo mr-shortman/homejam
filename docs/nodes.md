@@ -88,12 +88,14 @@ Homejam server can use the same folder.
 
 - **What the server loses comes back.** When a file is missing there, it asks its nodes, and only then YouTube.
 - **What comes first:** files of users that are in no other place, then what is played most, then everything else that fits. Copies count by place: two
-  nodes in one home are one.
+  nodes in one home are one. A full node never drops a song that the server no longer has.
 - **Nothing is lost by a mistake of the server.** Songs that are deleted there wait on the node for `KEEP_DELETED_DAYS`.
 - **Private songs never get there.** They are only in the encrypted backup, and always come from the server. A song that becomes private is deleted
-  on the nodes at once.
+  on the nodes at once, on one that is away as soon as it is back. When only nodes have the song, the server fetches it first, and refuses the change
+  while none of them can be reached. This counts for the whole `music` folder of a node, also for files that another server has put there.
 - **Space:** untick "Songs also in the encrypted backup" at a node, and its backups leave out what some node keeps anyway. After a restore the
-  server gets those songs from the nodes.
+  server gets those songs from the nodes. Originals stay in the backup when the node has them only in another format: of an MP3 or Opus file it gets an
+  AAC copy. Of FLAC and AAC files the audio is the same there, but not the tags. One copy is enough for this, and it may lie on the same disk as the backup.
 
 **To save server space**, enable **Move rarely played songs to nodes** and choose how much music to keep. This is off by default.
 For uploads the server requires copies in two other places, for other eligible songs in one. It can then delete local files,
@@ -123,6 +125,9 @@ server, also in the middle of it. A node at the same place as the server shares 
 
 **What everybody should know:** the node sees the addresses of the listeners and which songs go out, but not who they are. The web app, Android and iOS use
 nodes; downloads of the iOS app, parties in the browser and speakers get their songs from the server.
+
+The web app only plays from nodes that delivered when its page was loaded. After a new one is ready, reload the page or open the app again. Until then the
+songs come from the server.
 
 **Everybody can choose per device where songs come from first:** Settings → Playback → "Songs come first from", in the web app, on the desktop, Android and
 iOS. It appears as soon as a node delivers.
@@ -220,4 +225,5 @@ somebody has put it there on purpose; restic then prints the command that remove
 | It could not load the last songs | Its yt-dlp is too old. `./setup.sh update` on the node |
 | YouTube blocks its line | Nothing to do. It goes on by itself after 15 minutes to an hour |
 | Listeners cannot reach it | Test the address in the browser of a phone without Wi-Fi: a page that is not found means that it works. Otherwise look at the ports of the router and the DNS entry |
+| The folder for songs cannot be used | Its disk is away or read-only. The server remembers the songs on it for seven days and looks again when it is back |
 | Damaged data | The disk of the node is probably failing. Look at it with `smartctl`, and take a new folder on another disk |

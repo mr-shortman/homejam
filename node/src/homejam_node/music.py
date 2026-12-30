@@ -84,14 +84,18 @@ class MusicStore:
         self._reserved = 0
         self._writers: set[Path] = set()
         self._scanned_at: float | None = None
+        self._library_scanned_at: float | None = None
 
     # --- what is there --------------------------------------------------------------------------------------
 
     def scan(self) -> None:
-        """Looks at every file. Somebody may have changed something in the folder."""
-        own, foreign = {}, {}
+        """Looks at every file. Somebody may have changed something in the folder. Without the disk everything
+        stays as it was, and the next question looks again."""
+        own: dict[Key, Song] = {}
         deleted = 0
-        if self.root is not None and self.problem() is None:
+        if self.problem() is not None:
+            return
+        if self.root is not None:
             for path, size in _files(self.root):
                 parts = path.relative_to(self.root).parts
                 if parts[0] == UNFINISHED:
@@ -104,20 +108,32 @@ class MusicStore:
                 named, kind = _NAMED.fullmatch(path.stem), KINDS.get(path.suffix)
                 if named and kind is not None:
                     own[named[1], kind] = Song(path, size)
+        if self.problem() is not None:
+            # It went away in the middle, so this is only a part.
+            return
+        with self._lock:
+            self._songs, self._deleted = own, deleted
+            self._scanned_at = self._clock()
+
+    def _scan_library(self) -> None:
+        foreign = {}
         if self._library is not None:
             for path, size in _files(self._library / "audio"):
                 kind = KINDS.get(path.suffix)
                 if kind is not None and _ID.fullmatch(path.stem):
                     foreign[path.stem, kind] = Song(path, size, foreign=True)
         with self._lock:
-            self._songs, self._foreign, self._deleted = own, foreign, deleted
-            self._scanned_at = self._clock()
+            self._foreign = foreign
+            self._library_scanned_at = self._clock()
 
     def _ready(self) -> None:
-        with self._lock:
-            old = self._scanned_at is None or self._clock() - self._scanned_at > RESCAN_S
-        if old:
+        if self._is_old(self._scanned_at):
             self.scan()
+        if self._is_old(self._library_scanned_at):
+            self._scan_library()
+
+    def _is_old(self, at: float | None) -> bool:
+        return at is None or self._clock() - at > RESCAN_S
 
     def problem(self) -> str | None:
         """Why no songs can be stored now."""
@@ -146,8 +162,11 @@ class MusicStore:
             return Usage(total, max(0, free), used, self._deleted)
 
     def listing(self) -> list[tuple[str, str, int]]:
-        """What the server put here."""
+        """What the server put here. An error while the disk is away: an empty list would mean that all songs
+        are gone."""
         self._ready()
+        if (problem := self.problem()) is not None:
+            raise StoreError(503, f"The folder for music cannot be used: {problem}")
         with self._lock:
             return [(audio_id, kind, song.size) for (audio_id, kind), song in self._songs.items()]
 
@@ -187,7 +206,7 @@ class MusicStore:
         try:
             file = path.open("rb")
         except OSError:
-            self._scanned_at = None
+            self._scanned_at = self._library_scanned_at = None
             raise StoreError(404, "Not found") from None
         size = os.fstat(file.fileno()).st_size
         end = size if length is None else min(size, offset + length)
@@ -227,6 +246,9 @@ class MusicStore:
         """It waits for some weeks, because the server may be wrong or in strange hands. `forget`: it became
         private, so nobody here may have it any longer."""
         self._ready()
+        if (problem := self.problem()) is not None:
+            # It would be back with the disk.
+            raise StoreError(503, f"The folder for music cannot be used: {problem}")
         with self._lock:
             song = self._songs.pop((audio_id, kind), None)
             if song is None:

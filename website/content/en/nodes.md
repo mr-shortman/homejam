@@ -44,9 +44,9 @@ The node can see what it looks up, without your account name or the server's coo
 ## Keep playable copies {#copies}
 ::also keep music, plain files, own uploads, existing_music, second library
 
-With [[Keeps songs that can be played]] and `KEEP_MUSIC=all`, the node saves ordinary audio files under `music/` next to the encrypted backup. **Anyone with access to those files can listen.** Private songs are excluded. Use `own` for user-supplied files only.
+With [[Keeps songs that can be played]] and `KEEP_MUSIC=all`, the node saves ordinary audio files under `music/` next to the encrypted backup. **Anyone with access to those files can listen.** Private songs are excluded: when you make a song private, the server fetches it back if needed and deletes the copies. Use `own` for user-supplied files only.
 
-The server can recover missing audio from a node. Turning off [[Songs also in the encrypted backup]] can save space, but restoring those songs then depends on the playable copies.
+The server can recover missing audio from a node. Turning off [[Songs also in the encrypted backup]] can save space, but restoring those songs then depends on the playable copies. Uploads that a node only has in another format, such as MP3 files, always stay in the backup.
 
 ## Free up the server disk {#space}
 ::also move rarely played songs, offload, storage limit, remove node, empty a node

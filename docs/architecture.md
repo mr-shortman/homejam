@@ -862,6 +862,11 @@ listeners. Moving the server to a faster line was no option.
 - **Byte by byte what the server sends,** without tags. A player may get one part of a song from a node and the next one from the server.
 - **Copies count by place,** and only of nodes that were there in the last seven days. A copy only makes room for a more important one
   (`node_music.plan`), so files do not wander with every play. A list of songs that is empty deletes nothing: that is a server set up anew.
+- **No side deletes the last copy.** A node only gives up a file that must make room or became private while the server has it (`_has`: AAC alone is not enough
+  for a lossless song), and the server only one that enough nodes have. Both hold `DELETING` meanwhile. So `make_private` fetches the song before, and
+  `_withdraw` asks for it once more.
+- **A disk that is away is no empty disk.** The node then answers with an error instead of an empty list, and the server keeps what it knows about the
+  songs there for as long as those of a node that is away.
 - **Moving songs away from the server is opt-in** (`Copies.make_room`). Uploads need copies in two other places, other songs in one.
   This can delete server-managed originals as well as streams. A playable copy preserves the streaming format and may lack the
   original tags. Private tracks, cuts and files in read-only music folders stay in place.
@@ -880,6 +885,10 @@ listeners. Moving the server to a faster line was no option.
   is a wish and no rule, `_way_to_node` in `api/tracks.py` lets the others step in. At home only a node that was asked for by name counts. The iOS app
   lets a tapped song wait for the way only when a node was chosen, because the question costs a moment; otherwise the first song comes from the server.
 - **`/api/auth/me` says whether there is a node that delivers** (`direct_songs`). Without one no player asks for it, and nothing is different.
+- **The page names the nodes that songs may come from** in its Content-Security-Policy, and not all addresses, because that would also open a way out for
+  whatever gets into the page. So the service worker takes pages from the server first and its own only after three seconds or without a connection
+  (`pwaCaching.ts`). A page that does not allow a node notices it at the first song and asks for none until it is loaded again (`direct.ts`).
+- **A browser does not say who refused a song,** the server or a node. So the web app tries AAC over the same way before it blames the node.
 
 ## 12. Not yet tried on real devices
 

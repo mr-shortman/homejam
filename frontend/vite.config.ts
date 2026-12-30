@@ -34,8 +34,9 @@ export default defineConfig({
         },
       },
       workbox: {
-        navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//],
+        // `pwaCaching.ts` answers for pages, also for `/`: the headers of a page from here are those of its installation.
+        navigateFallback: null,
+        directoryIndex: null,
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
         runtimeCaching: pwaCaching,
       },

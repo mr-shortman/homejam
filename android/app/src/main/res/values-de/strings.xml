@@ -541,6 +541,7 @@
     <string name="error_nothing_to_cancel">Es wird nichts mehr geladen.</string>
     <string name="error_job_active">Dieser Import läuft noch.</string>
     <string name="error_track_not_ready">Dieser Titel ist noch nicht bereit.</string>
+    <string name="error_track_on_nodes">Dieser Song liegt nur auf einer Node, die gerade nicht erreichbar ist. Versuch es später noch einmal.</string>
     <string name="error_track_busy">Der Titel wird gerade heruntergeladen. Versuch es gleich noch einmal.</string>
     <string name="error_track_used_by_others">Andere haben diesen Titel schon in ihren Lieblingssongs oder Playlists, deshalb kann er nicht mehr privat werden.</string>
     <string name="error_order_mismatch">Die Playlist wurde inzwischen geändert. Bitte neu laden.</string>

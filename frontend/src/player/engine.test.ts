@@ -216,6 +216,45 @@ describe("AudioEngine", () => {
       engine.stop();
     });
 
+    describe("and a lossless song", () => {
+      const source_audio = {
+        codec: "flac", sample_rate: 44100, bit_depth: 16, channels: 2, bitrate_kbps: null,
+        size_bytes: 55555, lossless: true, flac: true,
+      };
+
+      it("takes AAC from a node when the server has no room for FLAC", () => {
+        const { audios, engine } = setupEngine();
+        const audio = audios[0]!;
+        // More often than a broken node would be forgiven.
+        for (const id of [1, 2, 3, 4]) {
+          usePlayer.getState().playContext([track(id, { source_audio })], 0, ctx);
+          expect(audio.src).toContain(`/${id}/stream.flac?v=vid0000000${id}&direct=1`);
+          audio.dispatch("error");
+          expect(audio.src).toContain(`/${id}/stream?v=vid0000000${id}&direct=1`);
+          audio.dispatch("playing");
+        }
+        engine.stop();
+      });
+
+      it("gets FLAC from the server when nothing comes from the node", () => {
+        const { audios, engine } = setupEngine();
+        const audio = audios[0]!;
+        usePlayer.getState().playContext([track(1, { source_audio })], 0, ctx);
+        const addresses = [audio.src];
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          audio.dispatch("error");
+          addresses.push(audio.src);
+        }
+        expect(addresses.map((address) => address.replace(/^.*\/1\//, ""))).toEqual([
+          "stream.flac?v=vid00000001&direct=1",
+          "stream?v=vid00000001&direct=1",
+          "stream.flac?v=vid00000001",
+          "stream?v=vid00000001",
+        ]);
+        engine.stop();
+      });
+    });
+
     it("does not wait for a node that is gone", () => {
       vi.useFakeTimers();
       const { audios, engine } = setupEngine();

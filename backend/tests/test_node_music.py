@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from homejam import media, paths
 from homejam.config import Settings
 from homejam.copies import set_music_limit
-from homejam.models import Node, NodeSong, PlayHistory, Track, utcnow
+from homejam.models import LibraryFile, Node, NodeSong, PlayHistory, Track, utcnow
 from homejam.node_music import (
     Copy,
     Elsewhere,
@@ -35,6 +35,7 @@ from tests.media_helpers import make_tone
 from tests.test_uploads import make_file, run_worker, upload
 
 GB = 1024**3
+STORAGE = {"total_bytes": 10 * GB, "free_bytes": GB, "used_bytes": 0}
 FLAC = {"codec": "flac", "bitrate_kbps": 900, "size_bytes": 5000, "lossless": True, "flac": True}
 
 
@@ -200,6 +201,20 @@ def test_the_most_important_songs_come_first() -> None:
     assert choose(free=0, own=10) == ([], [])
     # Nor does anything that somebody else has put there.
     assert choose(free=0, ours=[("own", "aac")], rest=10) == ([], [])
+    # Nor what the server does not have any more. The next one makes room instead.
+    held = {("rest", "aac"): 10, ("own-second", "aac"): 10}
+    for only_there, expected in (("rest", (["own"], ["own-second"])), ("own-second", (["own"], ["rest"]))):
+        chosen = plan(
+            songs,
+            held,
+            held,
+            others,
+            0,
+            delivers=True,
+            takes="all",
+            is_spare=(held.keys() - {(only_there, "aac")}).__contains__,
+        )
+        assert names(chosen) == expected
 
 
 def test_two_nodes_do_not_take_away_from_each_other(
@@ -283,6 +298,175 @@ def test_nothing_is_loaded_while_the_disk_is_gone(
     (settings.audio_dir / ".homejam").unlink()
     assert admin_client.get(f"/api/tracks/{song}/stream").status_code == 404
     assert app.state.downloader.calls == []
+
+
+def offloaded_upload(
+    app: FastAPI, client: TestClient, settings: Settings, nodes: FakeNodes, name: str = "Own.flac"
+) -> dict[str, Any]:
+    """A file of a user that only two nodes have."""
+    upload(client, make_file(settings.data_dir.parent / name, seconds=3, title="Own"))
+    client.post("/api/uploads/import", json={"private": False})
+    run_worker(client)
+    for place in ("Mum", "Anna"):
+        nodes.add(add_node(client, place))
+    app.state.node_music.step()
+    own: dict[str, Any] = client.get("/api/tracks").json()["items"][0]
+    with db_session(client) as db:
+        set_music_limit(db, 0.0000001)
+        db.commit()
+    for file in files_of(settings, own["youtube_id"]):
+        os.utime(file, (1000, 1000))
+    app.state.copies.tidy()
+    assert files_of(settings, own["youtube_id"]) == []
+    return own
+
+
+def files_of(settings: Settings, audio_id: str) -> list[Path]:
+    return [file for file in settings.media_root.rglob(f"*{audio_id}*") if file.suffix != ".jpg"]
+
+
+def test_the_last_copy_comes_back_before_a_song_becomes_private(
+    app: FastAPI, admin_client: TestClient, settings: Settings, nodes: FakeNodes, music: NodeMusic
+) -> None:
+    c = admin_client
+    own = offloaded_upload(app, c, settings, nodes)
+    url, audio_id = f"/api/tracks/{own['id']}", own["youtube_id"]
+    lossless = nodes.songs[1][audio_id, "flac"]
+    connections = dict(nodes.connections)
+    nodes.connections.clear()
+    refused = c.put(f"{url}/visibility", json={"private": True})
+    assert (refused.status_code, refused.json()["error"]["code"]) == (503, "track_on_nodes")
+    assert not c.get(url).json()["private"]
+    nodes.connections.update(connections)
+    assert c.put(f"{url}/visibility", json={"private": True}).json()["private"]
+    music.step()
+    assert nodes.songs == {1: {}, 2: {}} and {forget for _, forget in nodes.dropped} == {True}
+    assert c.get(f"{url}/stream.flac").content == lossless and c.get(f"{url}/stream").status_code == 200
+
+
+def test_a_private_song_waits_on_the_node_until_the_server_has_it(
+    app: FastAPI, admin_client: TestClient, settings: Settings, nodes: FakeNodes, music: NodeMusic
+) -> None:
+    """It became private in another way, or its file was lost right then."""
+    c = admin_client
+    own = offloaded_upload(app, c, settings, nodes)
+    with db_session(c) as db:
+        db.get_one(Track, own["id"]).private_to = 1
+        db.commit()
+    nodes.damages = True
+    music.step()
+    assert nodes.dropped == [] and len(nodes.songs[1]) == len(nodes.songs[2]) == 1
+    with db_session(c) as db:
+        db.get_one(Node, 2).place = "Mum"
+        db.commit()
+        assert music.only_copies(db, db.get_one(Node, 1)) == 1
+    nodes.damages = False
+    music.step()
+    assert nodes.songs == {1: {}, 2: {}}
+    assert c.get(f"/api/tracks/{own['id']}/stream.flac").status_code == 200
+
+
+def test_private_songs_leave_every_folder_of_a_node(
+    admin_client: TestClient, settings: Settings, nodes: FakeNodes, music: NodeMusic
+) -> None:
+    """Also when the server does not remember that it put them there, and when the node gets no songs now."""
+    c = admin_client
+    song = add_song(c, settings, "song0000001", added_by=1)
+    add_song(c, settings, "shared00001")
+    node = add_node(c, keeps_music=False)
+    nodes.add(node)
+    nodes.songs[node] = {
+        (name, "aac"): name.encode() * 200 for name in ("song0000001", "shared00001", "unknown0001")
+    }
+    music.step()
+    assert nodes.dropped == []
+    assert c.put(f"/api/tracks/{song}/visibility", json={"private": True}).is_success
+    music.step()
+    assert nodes.dropped == [("song0000001", True)]
+    assert set(nodes.songs[node]) == {("shared00001", "aac"), ("unknown0001", "aac")}
+
+
+def test_a_full_node_keeps_what_only_nodes_have(
+    app: FastAPI, admin_client: TestClient, settings: Settings, nodes: FakeNodes, music: NodeMusic
+) -> None:
+    c = admin_client
+    add_song(c, settings, "moved000001", file_size=2200)
+    add_song(c, settings, "here0000001")
+    node = add_node(c)
+    nodes.add(node, url="https://one.example")
+    music.step()
+    aac(settings, "moved000001").unlink()
+    nodes.add(node, url="https://one.example", free=0)
+    storage = nodes.reports[node].music
+    assert storage is not None and storage.storage is not None
+    storage.storage.used_bytes = 2 * 2200
+    add_song(c, settings, "played00001", plays=3)
+    add_song(c, settings, "played00002", plays=2)
+    music.step()
+    assert set(nodes.songs[node]) == {("moved000001", "aac"), ("played00001", "aac")}
+    assert nodes.dropped == [("here0000001", True)]
+
+
+def test_songs_are_not_forgotten_while_the_disk_of_a_node_is_away(
+    admin_client: TestClient,
+    settings: Settings,
+    nodes: FakeNodes,
+    music: NodeMusic,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = admin_client
+    song = add_song(c, settings, "song0000001")
+    node = add_node(c)
+    nodes.add(node)
+    music.step()
+    aac(settings, "song0000001").unlink()
+    songs = nodes.songs[node]
+
+    def count() -> int:
+        with db_session(c) as db:
+            return db.query(NodeSong).count()
+
+    # A new connection, and nothing in the empty folder below the mount.
+    nodes.songs[node] = {}
+    nodes.add(node, storage=None, problem="not_mounted")
+    music.step()
+    assert count() == 1 and c.get(f"/api/tracks/{song}/stream").status_code == 404
+    assert c.delete(f"/api/nodes/{node}").json()["error"]["code"] == "node_has_only_copies"
+    # After days it counts as little as a node that is away.
+    now = time.monotonic()
+    monkeypatch.setattr(music, "_clock", lambda: now + 8 * 24 * 3600)
+    music.step()
+    assert count() == 0
+    # The same connection, but the disk is back.
+    nodes.songs[node] = songs
+    music_report = Report.model_validate({"version": "1", "music": {"takes": "all", "storage": STORAGE}})
+    nodes.reports[node] = music_report
+    music.step()
+    assert count() == 1 and c.get(f"/api/tracks/{song}/stream").status_code == 200
+
+
+def test_a_lossless_song_that_only_nodes_have_can_be_cut(
+    app: FastAPI, admin_client: TestClient, settings: Settings, nodes: FakeNodes
+) -> None:
+    c = admin_client
+    upload(c, make_file(settings.data_dir.parent / "Own.flac", seconds=3, title="Own"))
+    c.post("/api/uploads/import", json={"private": False})
+    run_worker(c)
+    own = c.get("/api/tracks").json()["items"][0]
+    url = f"/api/tracks/{own['id']}"
+    # Somebody needed the AAC file, so the nodes have both.
+    assert c.get(f"{url}/stream").status_code == 200
+    nodes.add(add_node(c))
+    app.state.node_music.step()
+    assert set(nodes.songs[1]) == {(own["youtube_id"], "aac"), (own["youtube_id"], "flac")}
+    for file in files_of(settings, own["youtube_id"]):
+        file.unlink()
+    for file in settings.library_dir.rglob("*.flac"):
+        file.unlink()
+    cut = c.put(f"{url}/cut", json={"start_ms": 1000})
+    assert cut.status_code == 200, cut.text
+    assert cut.json()["duration_s"] == 2
+    assert c.get(f"{url}/stream.flac").content.startswith(b"fLaC")
 
 
 def test_a_new_server_does_not_empty_the_nodes(
@@ -666,3 +850,31 @@ def test_songs_that_nodes_keep_can_stay_out_of_the_backup(
     assert not any("new0" in line or "private" in line for line in lines)
     with db_session(admin_client) as db:
         assert len(song_files(db, settings)) == len(lines)
+
+
+def test_originals_in_another_format_stay_in_the_backup(
+    admin_client: TestClient, settings: Settings, nodes: FakeNodes, music: NodeMusic
+) -> None:
+    c = admin_client
+    folder = settings.data_dir.parent
+    for number, name in enumerate(("Tape.mp3", "Tube.m4a", "Disc.flac")):
+        upload(c, make_file(folder / name, seconds=2 + number, title=Path(name).stem))
+    c.post("/api/uploads/import", json={"private": False})
+    run_worker(c)
+    ids = {track["title"]: track["youtube_id"] for track in c.get("/api/tracks").json()["items"]}
+    assert len(ids) == 3
+    nodes.add(add_node(c))
+    music.step()
+
+    def original(title: str) -> Path:
+        return paths.absolute(settings, paths.original_rel_path(ids[title]))
+
+    with db_session(c) as db:
+        files = song_files(db, settings)
+        assert original("Tape") not in files and aac(settings, ids["Tape"]) in files
+        assert original("Tube") in files and original("Disc") in files
+        # The same with a readable name.
+        db.add_all(LibraryFile(source_id=ids[title], path=f"{title}.x") for title in ("Tape", "Disc"))
+        db.flush()
+        files = song_files(db, settings)
+        assert settings.library_dir / "Tape.x" not in files and settings.library_dir / "Disc.x" in files

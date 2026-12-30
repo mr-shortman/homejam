@@ -209,6 +209,7 @@ def change_folder(
     with scanner.hold():
         folder = _folder(db, folder_id)
         merged, hidden = change_visibility(db, scanner.settings, folder, _owner(db, body.private_to))
+    request.app.state.node_music.wake()
     player: PlayerHub = request.app.state.player
     for track_id in merged:
         player.track_deleted(track_id)

@@ -2,7 +2,7 @@
 title: Eine Node einrichten
 description: Sichere deine Musik an einem anderen Ort, verteile Downloads oder streame über eine zweite Leitung.
 also: nodes und backups, zweiter rechner, außer haus, homejam-node, zusätzliche festplatte
-source: 7064bfbecd31
+source: 3aa2324b280d
 ---
 Eine Node ist ein Programm auf einem weiteren Rechner. Sie verbindet sich mit deinem Server. Konten, Zugriffsrechte und Playlists verwaltet weiter der Server. Für Backups eignet sich ein Rechner in einem anderen Gebäude, der immer an sein kann. Er braucht Platz auf der Platte und Zugang zu deinem Server. Einen offenen Port braucht er nur für [direktes Streaming](#delivery).
 
@@ -45,9 +45,9 @@ Die Node sieht, wonach sie sucht, ohne deinen Kontonamen oder die Cookies des Se
 ## Abspielbare Kopien aufbewahren {#copies}
 ::also musik speichern, unverschlüsselte dateien, eigene uploads, existing_music, zweite bibliothek
 
-Mit [[Bewahrt abspielbare Songs auf]] und `KEEP_MUSIC=all` speichert die Node normale Audiodateien unter `music/` neben dem verschlüsselten Backup. **Wer Zugriff auf diese Dateien hat, kann sie anhören.** Private Songs bleiben ausgeschlossen. Mit `own` beschränkst du die Kopien auf selbst mitgebrachte Dateien.
+Mit [[Bewahrt abspielbare Songs auf]] und `KEEP_MUSIC=all` speichert die Node normale Audiodateien unter `music/` neben dem verschlüsselten Backup. **Wer Zugriff auf diese Dateien hat, kann sie anhören.** Private Songs bleiben ausgeschlossen: Machst du einen Song privat, holt der Server ihn bei Bedarf zurück und löscht die Kopien. Mit `own` beschränkst du die Kopien auf selbst mitgebrachte Dateien.
 
-Der Server kann fehlende Audiodateien von einer Node zurückholen. Schaltest du [[Songs auch im verschlüsselten Backup]] aus, sparst du Platz. Für die Wiederherstellung dieser Songs brauchst du dann die abspielbaren Kopien.
+Der Server kann fehlende Audiodateien von einer Node zurückholen. Schaltest du [[Songs auch im verschlüsselten Backup]] aus, sparst du Platz. Für die Wiederherstellung dieser Songs brauchst du dann die abspielbaren Kopien. Uploads, die eine Node nur in einem anderen Format hat, etwa MP3-Dateien, bleiben immer im Backup.
 
 ## Platz auf dem Server schaffen {#space}
 ::also selten gehörte songs auslagern, speicher begrenzen, node entfernen, node leeren

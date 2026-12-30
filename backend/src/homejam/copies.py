@@ -33,7 +33,7 @@ from homejam.errors import AppError
 from homejam.file_view import FileView
 from homejam.folder_sizes import folder_bytes
 from homejam.models import LibraryFile, Track, get_server_state, set_server_state
-from homejam.node_music import MAX_SONG_BYTES, NodeMusic, copies_by_place
+from homejam.node_music import DELETING, MAX_SONG_BYTES, NodeMusic, copies_by_place
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +101,20 @@ class Copies:
     def flac(self, audio_id: str) -> Path | FileView:
         """The lossless file, brought back from a node. Only for a song whose file is not here any more."""
         return self._wait_for(audio_id, paths.absolute(self.settings, paths.flac_rel_path(audio_id)))
+
+    def bring_home(self, audio_id: str) -> None:
+        """Fetch what only nodes have of a song. Refuses while none of them can bring it."""
+        # The lossless file first: the other one can be made of it.
+        for kind, make in (("flac", paths.flac_rel_path), ("aac", paths.audio_rel_path)):
+            with self._sessions() as db:
+                if self.nodes is None or not self.nodes.is_only_there(db, audio_id, kind):
+                    continue
+            try:
+                self._wait_for(audio_id, paths.absolute(self.settings, make(audio_id)))
+            except AppError as exc:
+                if exc.code != "track_not_found":
+                    raise
+                raise AppError(503, "track_on_nodes", "No node can bring this song at the moment") from exc
 
     def _look(self, audio_id: str, target: Path) -> Path | FileView | None:
         """What is here."""
@@ -357,9 +371,11 @@ class Copies:
                 )
             ).all()
         found: list[tuple[float, int, str, list[Path]]] = []
+        needed: dict[str, tuple[str, int]] = {}
         for audio_id, uploaded, audio in rows:
             kind = "flac" if audio and audio["flac"] else "aac"
-            if copies.get((audio_id, kind), 0) < (2 if uploaded else 1) or audio_id in cut | private:
+            needed[audio_id] = kind, 2 if uploaded else 1
+            if copies.get((audio_id, kind), 0) < needed[audio_id][1] or audio_id in cut | private:
                 continue
             files = [
                 paths.absolute(settings, make(audio_id))
@@ -378,11 +394,16 @@ class Copies:
                 own_size = sum(info.st_size for _, info in infos)
                 found.append((used_at, own_size, audio_id, [file for file, _ in infos]))
         newest = time.time() - KEEP_S
-        for used_at, own_size, _, files in sorted(found, key=lambda entry: entry[:3]):
+        for used_at, own_size, audio_id, files in sorted(found, key=lambda entry: entry[:3]):
             if size <= limit or used_at > newest or self._stop.is_set():
                 break
-            for file in files:
-                file.unlink(missing_ok=True)
+            kind, places = needed[audio_id]
+            with DELETING, self._sessions() as db:
+                # A node may just have dropped it.
+                if copies_by_place(db, audio_id).get((audio_id, kind), 0) < places:
+                    continue
+                for file in files:
+                    file.unlink(missing_ok=True)
             size -= own_size
         return start - size
 
