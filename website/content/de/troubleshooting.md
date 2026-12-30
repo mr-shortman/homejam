@@ -2,7 +2,7 @@
 title: Etwas funktioniert nicht
 description: Von „nichts spielt“ bis „der Server startet nicht“, mit dem, was hilft.
 also: problem, hilfe, kaputt, geht nicht, bug, fehler
-source: 9df74386a1cb
+source: 8468c542379a
 ---
 Gibt es eine Meldung? Tippe ihre Wörter oben in die Suche, oder sieh unter [Fehlermeldungen](errors) nach.
 
@@ -18,6 +18,8 @@ Such eine Zeile mit „Homejam cannot start“. Sie sagt, was zu tun ist. Die ü
 - `PUBLIC_URL` ist keine HTTPS-Adresse, oder `SESSION_SECRET` ist zu kurz. `./setup.sh server` repariert beides.
 - Die Platte mit der Musik ist nicht verbunden. Verbinde sie und starte neu.
 - Der Datenordner gehört nicht dem Benutzer 1000: `sudo chown -R 1000:1000 data`
+
+Steht im Log etwas zu `DATABASE_URL`, einer leeren Datenbank oder zwei Bibliotheken, prüfe den [Start von PostgreSQL](database#startup). Behalte die Dateien, bis klar ist, welche Datenbank du verwenden willst.
 
 ## Die Adresse öffnet sich nicht {#address}
 ::also seite lädt nicht, verbindung abgelehnt, zeitüberschreitung, website nicht erreichbar, 502 bad gateway, von außen nicht erreichbar
@@ -72,6 +74,7 @@ Du hast eine andere Adresse geöffnet als die aus der Einrichtung, etwa die IP-A
 ## Die Musik hört auf {#stops}
 ::also musik pausiert von selbst, wiedergabe stoppt, stoppt nach einem song, stoppt im hintergrund, akku optimierung, puffern, ruckelt, stockt
 
+- Ein einzelner [Online-Suchtreffer](search#song) spielt für sich allein. Starte ein Album oder einen [Mix](explore#play), wenn es danach weitergehen soll.
 - **Nach einem Song:** Drei Songs in Folge ließen sich nicht abspielen, oder im Offlinemodus ist der Rest nicht auf dem Gerät.
 - **Auf Android im Hintergrund:** Manche Handys halten Apps an, um Strom zu sparen. Nimm Homejam in den Systemeinstellungen aus der Akku-Optimierung.
 - **Wenn jemand anderes abspielt:** Ihr teilt euch [ein Konto](devices#one-account).
@@ -87,6 +90,7 @@ Homejam braucht eine Verbindung, die offen bleibt. Ein Proxy, der `/api/events` 
 
 - [[Einstellungen → Verwaltung → Speicher]] zeigt, was wie viel braucht.
 - [Verschiebe die Musik](move#two-disks) auf eine größere Platte.
+- Wenn du schon Kopien an anderen Orten hast, [lagere selten gehörte Songs auf Nodes aus](nodes#space).
 - Entferne alte Docker-Images: `docker image prune`
 - Nach `./setup.sh move` oder einem Zurückholen liegen im früheren Ordner vielleicht noch alte Kopien.
 
@@ -94,6 +98,7 @@ Homejam braucht eine Verbindung, die offen bleibt. Ein Proxy, der `/api/events` 
 ::also ruckelig, langsamer server, raspberry pi langsam, hohe cpu last, suche langsam
 
 - **Downloads** sind [mit Absicht](downloads#pace) langsam.
+- Die erste [Umwandlung in AAC](folders#aac) bei einem verlustfreien Song kann ein paar Sekunden dauern. Das gilt auch für Uploads und CDs.
 - **Die erste Suche nach Klang** lädt ein großes Modell. Schalte sie auf einem kleinen Rechner [aus](configuration#search).
 - **Nach dem Hinzufügen eines Musikordners** ist der Server bei einer großen Sammlung stundenlang beschäftigt. Die Musik spielt weiter.
 

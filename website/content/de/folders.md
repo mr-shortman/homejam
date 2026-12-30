@@ -2,7 +2,7 @@
 title: Eine vorhandene Sammlung benutzen
 description: Ordner auf dem Server dort abspielen, wo sie liegen, oder Dateien in einen Eingangsordner legen.
 also: vorhandene bibliothek, nas, musikordner, einbinden, netzlaufwerk, große sammlung
-source: 130aa48d86ac
+source: abb869ec245c
 ---
 Es gibt zwei Wege, und sie tun das Gegenteil voneinander:
 
@@ -10,7 +10,7 @@ Es gibt zwei Wege, und sie tun das Gegenteil voneinander:
 |---|---|---|
 | Gut für | eine Sammlung, die du selbst in Ordnung hältst | Dateien, die Teil von Homejam werden sollen |
 | Was Homejam tut | spielt sie dort, wo sie liegen, ändert nichts | kopiert sie in seine Bibliothek |
-| Du löschst eine Datei | der Song spielt weiter, aber nicht verlustfrei | nichts passiert |
+| Du löschst eine Datei | der Song spielt nur, solange es eine AAC-Kopie gibt | nichts passiert |
 
 ## Musikordner {#music-folders}
 ::also ohne kopieren abspielen, nur lesend, nas, fünf ordner, durchsuchen, ordner hinzufügen
@@ -20,10 +20,6 @@ Es gibt zwei Wege, und sie tun das Gegenteil voneinander:
 3. Die Songs erscheinen, während sie gelesen werden. Homejam sucht alle 15 Minuten nach Änderungen, oder sofort mit [[Jetzt nach Änderungen suchen]].
 
 Die Ordner sind **nur lesend** verbunden, Homejam kann darin also nichts ändern oder löschen. Die Dateien müssen für andere lesbar sein: `chmod -R o+rX /pfad/zur/musik`.
-
-:::note Etwas Platz braucht es trotzdem
-Für Handys, Partys und Lautsprecher bekommt jeder Song im Datenordner auch eine AAC-Kopie und sein Cover, etwa 2 MB pro Minute Musik.
-:::
 
 :::details Von Hand
 Häng `:compose.folders.yaml` an `COMPOSE_FILE` in `.env` an und nenne die Ordner, dann `docker compose up -d`:
@@ -35,6 +31,15 @@ MUSIC_FOLDER_2=/mnt/nas/flac
 
 Ohne Docker: `MUSIC_FOLDERS=/data/music;/mnt/nas/flac`.
 :::
+
+## Wann legt Homejam eine Kopie an? {#aac}
+::also alle songs im voraus umwandeln, aac-kopien, music_copies_gb, cache größe, erster start langsam
+
+Homejam speichert jedes Cover und spielt FLAC sowie kompatibles AAC in M4A oder MP4 direkt ab. Für andere verlustfreie Formate wie WAV und ALAC legt es eine FLAC-Kopie an. Bei Formaten wie MP3 und Opus behält es eine AAC-Kopie.
+
+Offline-Downloads, Partys, Lautsprecher und Geräte ohne FLAC brauchen AAC. Verlustfreie Songs wandelt Homejam normalerweise erst um, wenn jemand AAC braucht. Das gilt auch für Uploads und CDs. Auf einem PC dauert das etwa 2 Sekunden, auf einem Raspberry Pi 4 etwa 10 Sekunden. Homejam behält die zuletzt genutzten Kopien, standardmäßig bis zu 5 GB (`MUSIC_COPIES_GB`).
+
+Damit jeder Song sofort startet, aktiviere [[Einstellungen → Verwaltung → Musikordner → Alle Songs im Voraus umwandeln]]. Rechne für die gesamte Bibliothek mit etwa 2 MB pro Minute verlustfreier Musik. Schaltest du das wieder aus, löscht Homejam überzählige Kopien. Um die Originale zu sichern, [nimm den Musikordner ins Node-Backup auf](backup#contents).
 
 ## Wie Namen gelesen werden {#names}
 ::also tags, ordnerstruktur, dateinamen, künstler album titel, cover.jpg, falsche namen
@@ -52,7 +57,7 @@ Hat eine Datei kein Bild in sich, gilt `cover.jpg`, `folder.jpg`, `front.jpg` od
 ::also dateien umbenennen, dateien verschieben, tags ändern, datei fehlt, laufwerk nicht verbunden, nicht mehr benutzen
 
 - **Verschoben, umbenannt oder neu getaggt:** Homejam erkennt den Song am Klang. Likes und Playlists bleiben, und auch, was du in der App verbessert hast.
-- **Gelöscht:** Der Song spielt weiter von seiner Kopie. Die Verwaltung zeigt, wie viele das sind, und entfernt sie mit einem Knopf.
+- **Gelöschte Dateien** siehst du in der Verwaltung. Nur Songs mit AAC-Kopie spielen noch. Dort kannst du die fehlenden Songs entfernen.
 - **Das Laufwerk ist nicht verbunden:** Ein leerer Ordner ändert nichts. Homejam wartet, bis die Dateien wieder da sind.
 - **Ein Song, den die Bibliothek schon anderswoher hat,** wartet unter [Audioqualität](quality) auf deine Entscheidung.
 - **[[Nicht mehr benutzen]]** nimmt die Songs aus Bibliothek, Playlists und Likes. Die Dateien bleiben.
@@ -69,7 +74,7 @@ Was du in diesen Ordner legst, wird von selbst importiert. `./setup.sh server` f
 
 :::details Von Hand
 ```sh title=".env"
-COMPOSE_FILE=compose.yaml:compose.caddy.yaml:compose.music.yaml
+COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.caddy.yaml:compose.music.yaml
 IMPORT_USER=anna
 IMPORT_FOLDER=/srv/music
 IMPORT_PRIVATE=true

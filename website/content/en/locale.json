@@ -1,12 +1,8 @@
 {
   "ui": {
     "name": "Homejam Docs",
-    "tagline": "Your own music service, thoroughly explained.",
-    "intro": "Set up Homejam, use it on every device and keep it running. Every step, every switch and every error message.",
-    "description": "The documentation of Homejam, self-hosted music streaming for a household or circle of friends.",
     "search": "Search",
     "searchPlaceholder": "Ask a question or paste an error",
-    "try": "For example",
     "recent": "Searched before",
     "popular": "Often needed",
     "close": "Close",
@@ -19,18 +15,11 @@
     "next": "Next",
     "edit": "Improve this page",
     "source": "Source code",
-    "startTitle": "Two commands\nto your own server",
-    "manifest": "Homejam [finds songs on YouTube Music](search), takes over [your Spotify playlists](spotify), reads [your files and CDs](own-files) and keeps it all on [a computer at your home](plan). You listen [on every device](devices), [on a plane](offline), [on the speakers in the kitchen](speakers) and [at a party where everybody adds songs](party). And what you keep private [stays private](private).",
-    "closing": "Bring your music\nhome",
-    "startText": "On a Linux computer that is always on. The script asks the rest and installs what is missing.",
-    "startMore": "Installation step by step",
-    "startPlan": "Plan it first",
-    "questions": "Often asked",
     "license": "Homejam is open source under the MIT license. Not affiliated with any of the services it mentions.",
     "legal": "For private use in a closed circle. Downloading from YouTube violates its terms of service.",
     "notFound": "This page does not exist",
     "notFoundText": "It may have moved.",
-    "home": "Start page",
+    "home": "Documentation",
     "tip": "Tip",
     "note": "Good to know",
     "warning": "Careful",
@@ -53,36 +42,29 @@
     "planSound": "Search by mood and sound",
     "planFolders": "Use a music collection I already have",
     "planDisks": "Database and music on different disks",
-    "planBackup": "A backup every night",
+    "planBackup": "Nightly backups with systemd",
+    "planNode": "Use another computer as a node",
     "keys": "[↑] [↓] choose · [Enter] open · [Esc] close",
     "results": "Results",
     "language": "Language",
     "outdated": "This translation is older than the English page.",
     "outdatedLink": "Read the English one",
-    "examples": ["listen on a plane", "my iPhone is not reachable", "import from Spotify", "two disks"],
     "appearance": "Appearance",
-    "stage": "As in the app, the cover sets the color. Pick one.",
-    "stageAlt": "Homejam on a computer and on a phone",
     "areas": "What do you want to do?",
-    "answerMore": "Read more",
     "enlarge": "Enlarge the picture"
   },
   "areas": {
     "setup": {
-      "title": "Set up",
-      "text": "From choosing the computer to the first song on your phone."
+      "title": "Set up"
     },
     "use": {
-      "title": "Use",
-      "text": "Find music, listen anywhere, share it. Without technical knowledge."
+      "title": "Use"
     },
     "run": {
-      "title": "Run",
-      "text": "Updates, backups, disks and everything that keeps the server healthy."
+      "title": "Run"
     },
     "help": {
-      "title": "Help",
-      "text": "When something does not work, or you want to know how it does."
+      "title": "Help"
     }
   },
   "chapters": {
@@ -91,38 +73,24 @@
     "music": "Add music",
     "listen": "Listen",
     "library": "Your library",
-    "extras": "Speakers and sound",
+    "extras": "Optional components",
     "operate": "Run the server",
     "help": "Help"
   },
   "questions": ["Which computer do I need?", "Tailscale or an own domain?", "How do I bring my Spotify playlists?", "Why are downloads slow?", "How do I listen without internet?", "Can the others see my music?", "Does it work with Sonos and Chromecast?", "What if the disk breaks?"],
   "diagram": {
-    "label": "The apps, the bridge and the analyzer all connect to the server. The bridge plays on speakers.",
+    "label": "Apps, bridge, analyzer and node connect to the server. Apps can stream from a node. The bridge plays on speakers.",
     "apps": ["Apps", "Phone, browser, desktop"],
     "server": ["Server", "Library and streams"],
     "sources": ["Sources", "YouTube, files, CDs"],
     "bridge": ["Bridge", "optional"],
     "speakers": ["Speakers", "Sonos, Chromecast"],
-    "analyzer": ["Analyzer", "optional"]
+    "analyzer": ["Analyzer", "optional"],
+    "node": ["Node", "optional"]
   },
   "songWay": {
     "label": "Source, original, copies for playing, apps",
-    "steps": ["Link, file or CD", "Original", "AAC and FLAC", "All your apps"]
-  },
-  "scene": {
-    "title": "From your phone\nto the living room",
-    "more": "How the parts fit together",
-    "phone": "Your phone",
-    "server": "Your server",
-    "room": "Your living room",
-    "device": "Living room",
-    "steps": [
-      ["Finds it", "in your library or on YouTube Music"],
-      ["Keeps it", "the original, and copies for every device"],
-      ["Streams it", "only to people who are logged in"],
-      ["The bridge plays", "on Sonos, Chromecast or your stereo"],
-      ["Playing in the living room", "Every device is the remote control"]
-    ]
+    "steps": ["Link, file or CD", "Original", "AAC or FLAC", "All your apps"]
   },
   "client": {
     "copied": "Copied",
@@ -147,10 +115,12 @@
     "folders": "read access for others to the folders: chmod -R o+rX",
     "disks": "a folder on each disk",
     "backup": "another disk or another computer",
+    "node": "a second computer with space for backups and access to the server",
     "more": "answer “More settings” with yes and name your folders",
     "move": "name the two folders when it asks",
     "here": "in the folder of Homejam, usually ~/homejam",
     "pc": "on the strong PC",
+    "nodeHost": "on the second computer, then store the backup key from the admin area",
     "pages": {
       "access": "Choose the address",
       "speakers": "Speakers at home",
@@ -158,6 +128,7 @@
       "folders": "Music folders",
       "move": "Two disks",
       "backup": "Backup",
+      "nodes": "Set up a node",
       "server": "Install the server"
     }
   },
@@ -246,6 +217,22 @@
     ],
     "endings": ["ings", "ing", "est", "ed", "er", "es", "ly", "e", "s"],
     "cases": [
+      ["upgrade from SQLite", "database#upgrade"],
+      ["use external PostgreSQL", "database#external"],
+      ["database is empty", "database#startup"],
+      ["songs come first from", "nodes#source"],
+      ["one file per song", "quality#names"],
+      ["how do I set up a node", "nodes#setup"],
+      ["restore from a node", "backup#restore-node"],
+      ["save backup key", "backup#nodes"],
+      ["move rarely played songs", "nodes#space"],
+      ["stream directly to listeners", "nodes#delivery"],
+      ["MUSIC_COPIES_GB", "configuration#folders"],
+      ["convert all songs in advance", "folders#aac"],
+      ["explore new music", "explore"],
+      ["play a search result", "search#song"],
+      ["can guests add songs from YouTube", "party#guests"],
+      ["transfer interrupted", "merge-servers#retry"],
       ["how do I install it", "server"],
       ["raspberry pi", "plan#hardware"],
       ["how much memory do I need", "plan#hardware"],

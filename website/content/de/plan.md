@@ -2,7 +2,7 @@
 title: Was du brauchst
 description: Der richtige Rechner, die richtige Adresse und ein Planer, der dir die Befehle schreibt.
 also: voraussetzungen, hardware, vor der installation, planung, welcher rechner
-source: 09c0d4048d97
+source: 972dfd655146
 ---
 ## Der Rechner {#hardware}
 ::also voraussetzungen, raspberry pi, nas, mini pc, hardware, wie viel arbeitsspeicher, wie viel speicherplatz, mac, windows server
@@ -15,7 +15,7 @@ Ein Rechner mit **Linux**, der immer an ist: ein Mini-PC, ein alter Laptop oder 
 | Arbeitsspeicher | 2 GB. Mit der [Suche nach Klang](sound-search) 4 GB |
 | Festplatte | 2 GB für das Programm, dazu deine Musik |
 
-Ein Song hat etwa 4 MB, ein verlustfreier bis zu 60 MB. Auf 100 GB passen also rund 25.000 normale Songs.
+Bei 4 MB pro Song passen auf 100 GB rund 25.000 Songs. Für Cover, Datenbank und [Kopien zum Abspielen](folders#aac) brauchst du zusätzlich Platz. Verlustfreie Songs belegen oft mehrere Dutzend MB pro Stück. Plane für [Backups](backup#contents) Platz auf einer anderen Platte oder einer [Node](nodes) ein.
 
 :::note Nur ein Mac oder Windows da?
 Zum Umsehen wähle „Nur ausprobieren“: Das geht auch mit Docker Desktop auf einem Mac. Für jeden Tag nimm Linux. [Lautsprecher](speakers) brauchen es auf jeden Fall.

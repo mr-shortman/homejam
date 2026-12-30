@@ -2,7 +2,6 @@
 import type en from "../../content/en/locale.json";
 import { plan, type Answers } from "./planner.ts";
 import { createSearch, excerpt, type Answer, type Hit, type SearchIndex } from "./search.ts";
-import { startPage } from "./start.ts";
 
 declare global {
   interface Window {
@@ -76,10 +75,6 @@ for (const menu of menus) {
     $("summary", menu)?.focus();
   });
 }
-
-// ------------------------------------------------------------------------------------------------------- start page
-
-if (document.body.classList.contains("home")) startPage((color) => store("color", color));
 
 // ----------------------------------------------------------------------------------------------------------- menus
 
@@ -183,6 +178,8 @@ if (planner) {
     const answers = { who: data.get("who"), proxy: data.get("proxy"), extras: data.getAll("extras") } as Answers;
     const proxy = $<HTMLElement>("[data-group=proxy]", planner);
     if (proxy) proxy.hidden = answers.who !== "all";
+    const node = $<HTMLInputElement>('input[value="node"]', planner)?.closest("label");
+    if (node) node.hidden = answers.who === "try";
     if (!output) return;
     const { needs, commands, read } = plan(answers, plannerTexts);
     const list = element("ul");
@@ -211,7 +208,7 @@ if (planner) {
 
 // ----------------------------------------------------------------------------------------------------------- search
 
-const dialog = $<HTMLDialogElement>("#search");
+const dialog = $<HTMLDialogElement>("dialog.search");
 const input = $<HTMLInputElement>("#search-input");
 if (dialog && input) setUpSearch(dialog, input);
 
@@ -386,7 +383,6 @@ function setUpSearch(dialog: HTMLDialogElement, input: HTMLInputElement): void {
   }
 
   for (const button of $$("[data-search]")) button.addEventListener("click", () => open());
-  for (const button of $$("[data-ask]")) button.addEventListener("click", () => open(button.dataset["ask"]));
   $("[data-close]", dialog)?.addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", (event) => {
     const link = (event.target as Element).closest("a");

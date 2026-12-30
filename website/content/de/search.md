@@ -2,30 +2,32 @@
 title: Suchen und herunterladen
 description: Ein Feld findet deine Bibliothek, YouTube Music, YouTube, SoundCloud und Links.
 also: musik finden, songs holen, song herunterladen, neue musik, songs hinzufügen
-source: dfecdb2256aa
+source: 66c08efcb968
 ---
 Es gibt ein Suchfeld für alles. Zuerst kommt deine eigene Bibliothek, dann das, was du hinzufügen kannst.
 
 ![Die Suche mit Treffern aus der Bibliothek und von YouTube Music](search)
 
-## Einen Song hinzufügen {#song}
-::also song herunterladen, lied holen, pfeil
+## Erst hören oder gleich behalten {#song}
+::also suchtreffer abspielen, anhören ohne import, plus zeichen, song herunterladen, geliehene songs, haken, suchergebnis abspielen
 
-1. Tippe einen Namen. Tippfehler sind kein Problem: „metalika“ findet Metallica.
-2. Geh zu [[Auf YouTube Music]].
-3. Tippe auf den Pfeil neben dem Song.
+1. Gib einen Namen ein. Auch „metalika“ findet Metallica.
+2. Tippe unter [[Auf YouTube Music]] auf den **Titel**. Ein Kreis zeigt, dass der Server den Song lädt. Nur dieser Song läuft. In einer [Party](party#online) landet er in der Warteschlange.
+3. Mit dem **Plus** fügst du ihn deiner Bibliothek hinzu. Das geht auch ohne vorheriges Anhören. Ein Haken heißt, dass du ihn schon hast. Den Fortschritt siehst du unter [Downloads](downloads).
 
-Der Song erscheint unter [Downloads](downloads) und ist nach ein paar Sekunden bereit. Hat ihn die Bibliothek schon, steht das dabei.
+Wenn du nur zuhörst, leihst du den Song für etwa **48 Stunden**. Nur du siehst ihn. Auch mit [[Behalten]], einem Like oder dem Hinzufügen zu einer Playlist speicherst du ihn dauerhaft. Um ihn ohne Verbindung zu hören, [lade ihn anschließend auf dein Gerät](offline#download).
 
 ## Ganze Alben und Künstler {#albums}
 ::also album herunterladen, diskografie, alle songs eines künstlers, singles, ep, veröffentlichungen auswählen
 
 Tippe unter [[Auf YouTube Music]] auf ein Album oder einen Künstler.
 
-- **Album:** [[Album herunterladen]] lädt alle Songs, oder nimm einzelne.
+- Öffne ein Album und tippe auf [[Abspielen]], um es [durchzuhören](explore#play). [[Album herunterladen]] fügt alle Songs deiner Bibliothek hinzu.
 - **Künstler:** Hake die Alben, EPs und Singles an, die du möchtest, höchstens 200 auf einmal. Songs einer Single, die schon auf einem gewählten Album sind, werden übersprungen. Markierungen zeigen, was du ganz oder teilweise hast.
 
 Downloads von Alben und Künstlern legen keine Playlist an. Die Songs stehen in der Bibliothek unter [[Künstler]] und [[Alben]].
+
+Auf der Künstlerseite von YouTube Music findest du unter [[Ähnliche Künstler]] Vorschläge von YouTube Music und Spotify. Tippe auf einen Namen, um die Veröffentlichungen zu sehen.
 
 :::tip Alles Neue von einem Künstler
 [Like den Künstler](home#subscribe), und Neuerscheinungen kommen von selbst.
@@ -36,7 +38,7 @@ Downloads von Alben und Künstlern legen keine Playlist an. Die Songs stehen in 
 
 YouTube Music hat nicht alles. Der Schalter [[Suchen auf]] über den Online-Treffern wechselt zum normalen **YouTube** oder zu **SoundCloud**, für Remixe, Live-Aufnahmen und kleine Künstler. Die App merkt sich deine Wahl.
 
-Bei solchen Videos kannst du vor dem Download Titel und Zeiten wählen, etwa um ein langes Intro wegzulassen. Auf SoundCloud fehlen viele offizielle Songs, weil es sie nur im eigenen Player abspielt.
+Tippe zum Anhören auf den Titel. Das Bild öffnet die Originalseite. In der Web-App kannst du mit der Schere vor dem Import Titel, Anfang und Ende festlegen. Manche Songs von SoundCloud laufen nur in der eigenen App.
 
 ## Einen Link einfügen {#links}
 ::also link importieren, url, youtube playlist, welche links gehen, einfügen, mehrere links

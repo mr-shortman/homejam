@@ -2,17 +2,19 @@
 title: Alle Servereinstellungen
 description: Jede Variable in der Datei .env.
 also: umgebungsvariablen, .env, env datei, referenz, variablen
-source: 432fb41e9eab
+source: 5043e46d77e5
 ---
-Die Datei `.env` liegt neben `setup.sh`. `./setup.sh server` ändert das meiste davon mit Fragen. Nach einer Änderung von Hand starte `docker compose up -d`. Eigene Zeilen bleiben. Die Variablen der [Bridge](speakers#variables) und des [Analyzers](analyzer#daily) stehen auf deren Seiten.
+Die Datei `.env` liegt neben `setup.sh`. `./setup.sh server` ändert das meiste davon mit Fragen. Nach einer Änderung von Hand starte `docker compose up -d`. Eigene Zeilen bleiben. Die Variablen der [Bridge](speakers#variables), des [Analyzers](analyzer#daily) und der [Node](nodes#variables) stehen auf deren Seiten.
 
 ## Adresse und Proxy {#address}
-::also public_url, trusted_proxies, session_secret, homejam_port, proxy_network
+::also public_url, trusted_proxies, session_secret, homejam_port, proxy_network, database_url, postgres_password
 
 | Variable | Vorgabe | Bedeutung |
 |---|---|---|
 | `PUBLIC_URL` | nötig | Genau die Adresse, die alle öffnen, mit `https://` und ohne Pfad. Nur `http://localhost` geht ohne HTTPS |
 | `SESSION_SECRET` | nötig | Zufälliger Schlüssel mit mindestens 32 Zeichen. Ein neuer meldet alle ab und macht alle Tokens ungültig |
+| `POSTGRES_PASSWORD` | vom Skript erzeugt | Passwort für [lokales PostgreSQL](database#local). Nach dem ersten Start den ursprünglichen Wert beibehalten |
+| `DATABASE_URL` | von `compose.postgres.yaml` gesetzt | Für eine [externe Datenbank](database#external) diese Datei weglassen und hier die Verbindungsadresse eintragen |
 | `HOMEJAM_PORT` | `8000` | Port auf diesem Rechner für Tailscale oder einen Proxy |
 | `TRUSTED_PROXIES` | private Netze | Adressen, die sagen dürfen, wer ein Besucher ist. Am besten eine einzelne |
 | `PROXY_NETWORK` | leer | Docker-Netzwerk, das du mit deinem Proxy teilst |
@@ -22,7 +24,7 @@ Die Datei `.env` liegt neben `setup.sh`. `./setup.sh server` ändert das meiste 
 | `TRAEFIK_NETWORK_PREFIX` | `172.30.250` | Netz des mitgelieferten Traefik |
 
 ## Ordner {#folders}
-::also homejam_data, homejam_media, datenordner, wo liegen die daten, music_folder, library_folder
+::also homejam_data, homejam_media, datenordner, wo liegen die daten, music_folder, library_folder, music_copies_gb
 
 | Variable | Vorgabe | Bedeutung |
 |---|---|---|
@@ -31,7 +33,8 @@ Die Datei `.env` liegt neben `setup.sh`. `./setup.sh server` ändert das meiste 
 | `MUSIC_FOLDER`, `MUSIC_FOLDER_2` bis `_5` | leer | [Musikordner](folders) |
 | `MUSIC_FOLDERS` | leer | Dasselbe ohne Docker, mit `;` zwischen den Pfaden |
 | `MUSIC_SCAN_MINUTES` | `15` | Zeit zwischen zwei Suchen nach Änderungen darin |
-| `LIBRARY_FOLDER` | `music` in den Daten | Wo die [Originale](quality#names) lesbare Namen bekommen |
+| `MUSIC_COPIES_GB` | `5` | Platz in GB für die zuletzt genutzten [AAC-Kopien](folders#aac) verlustfreier Songs, einschließlich Uploads und CDs |
+| `LIBRARY_FOLDER` | `music` im Medien- oder Datenordner | Hier speichert Homejam [Songs mit lesbaren Namen](quality#names) |
 | `MIN_FREE_SPACE_MB` | `512` | Platz, der auf der Platte frei bleibt |
 
 ## Downloads und Importe {#downloads}
@@ -56,11 +59,12 @@ Die Datei `.env` liegt neben `setup.sh`. `./setup.sh server` ändert das meiste 
 | `SOUND_SEARCH` | `true` | `false` schaltet die Suche nach einer Beschreibung aus. Sie braucht bis zu 2 GB Arbeitsspeicher, während jemand sie benutzt |
 
 ## Quellen, die sich ändern {#sources}
-::also spotify_playlist_query_hash, spotify query hash, ytdlp_updates
+::also spotify_playlist_query_hash, spotify query hash, ytdlp_updates, spotify_artist_query_hash, spotify_search_query_hash
 
 | Variable | Vorgabe | Bedeutung |
 |---|---|---|
 | `SPOTIFY_PLAYLIST_QUERY_HASH`, `SPOTIFY_ARTIST_QUERY_HASH` | eingebaut | Kennungen, die der Web-Player von Spotify benutzt. Neue reparieren Importe, die mit `spotify_unavailable` scheitern, bis es ein Update gibt |
+| `SPOTIFY_SEARCH_QUERY_HASH` | eingebaut | Spotify-Abfrage für Radio, [Entdecken](explore) und ähnliche Künstler. Leer lassen, um Spotify-Vorschläge abzuschalten. Importe funktionieren weiter |
 | `YTDLP_UPDATES` | `false` | Nur ohne Docker: aktualisiert yt-dlp von selbst |
 
 ## Version, Log und andere {#other}

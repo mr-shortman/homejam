@@ -2,7 +2,7 @@
 title: Usare più dispositivi
 description: Uno riproduce la musica, tutti gli altri fanno da telecomando.
 also: telecomando, connect, spotify connect, trasferire riproduzione, controllare dal telefono, più dispositivi
-source: f7b4f7d1fc9f
+source: 7e83be3399df
 ---
 Hai un’unica coda. Un dispositivo riproduce l’audio e tutti gli altri collegati al tuo account mostrano la stessa cosa e possono controllare la riproduzione.
 
@@ -12,6 +12,8 @@ Hai un’unica coda. Un dispositivo riproduce l’audio e tutti gli altri colleg
 ::also cambiare dispositivo, riprodurre su altro dispositivo, trasferire riproduzione, cast, continuare sul telefono
 
 Il pulsante sul lettore indica dove sta suonando la musica. Toccalo e scegli un altro dispositivo. Il brano continua lì dallo stesso punto. Funziona con tutti i dispositivi su cui è aperto Homejam e con le [casse](speakers) che hai aggiunto.
+
+Ogni dispositivo può avere una [sorgente di streaming preferita](nodes#source). Puoi usare un nodo sul telefono e il server principale sul computer.
 
 Se premi il pulsante di riproduzione in un’app mentre la musica suona su un altro dispositivo, controlli quel dispositivo. Quando apri un’app non parte mai nulla da solo.
 

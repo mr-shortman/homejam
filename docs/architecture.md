@@ -7,8 +7,8 @@ why. Names, fields and limits are in the code; when this document and the code d
 
 - **For a closed circle.** Downloading from YouTube violates its terms of service, so nobody gets in without an invite and audio is only
   served to logged-in users. The server may be reachable without a VPN (decided 2026-12-23), behind a reverse proxy with HTTPS
-  (`compose.caddy.yaml`, `compose.traefik.yaml` or the owner's own). The only thing for people without an account is the guest page of a public party (§5): no audio, no private tracks, no
-  imports.
+  (`compose.caddy.yaml`, `compose.traefik.yaml` or the owner's own). A public party link lets guests search and queue songs (§5).
+  They can request online songs if the host allows it. They cannot stream audio, see private tracks or save imports.
 - **One shared library, plus private tracks.** Everybody sees every shared track and may edit its metadata or replace its source.
   Deleting is for the importer and admins. Playlists, likes, favorite albums, history, queue and settings are per user.
 - **A private track exists only for its user,** also admins get "not found" (only totals like the used storage include it). Every
@@ -48,8 +48,9 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **Spotify imports are reviewed before anything is downloaded.** They are playlists and artists without a later re-sync. Links end at 500
   tracks, CSV files have no limit.
 - **Archiving, stopping and deleting an import never deletes a loaded song.** Only songs that never loaded go with it.
-- **Only the radio, liked artists and the explore page bring songs from outside.** The radio (decided 2026-12-23, before that recommendations were not
-  wanted) begins with a song somebody chose. YouTube Music suggests what follows, never what others on this server hear, because that would tell what they hear.
+- **Listening and importing are separate choices.** Search, Explore, radios and parties can play online songs on loan. Keeping a song
+  adds it to the library. Subscriptions to artists import releases automatically. YouTube Music and optionally Spotify supply
+  suggestions for radios and Explore. Using other accounts' listening history would reveal what they hear.
 - **An artist with a heart is a subscription** (`releases.py`, decided 2026-12-28; before that subscriptions were not wanted). The server looks
   for new releases once a day and imports them for that user, private or shared as the setting for imports says. It takes what came out since
   the heart, never older releases, and what the user deletes does not come back. The artist stays in the library of the user without any song.
@@ -255,13 +256,12 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 
 `setup.sh` is for people who do not want to know Compose, and has no state of its own: it only writes `.env`.
 
-- **PostgreSQL comes along by itself** (`compose.postgres.yaml`), and only who wants another one names it. Its files lie in the data folder and
-  belong to user 1000 like everything there, so a disk, a move and a backup still mean one folder.
-
-- **One Compose project per computer.** `COMPOSE_FILE` in `.env` names the parts (proxy, import folder, bridge, analyzer), and what needs
+- **PostgreSQL comes with the default setup** (`compose.postgres.yaml`). Its files sit under the data folder and belong to user 1000.
+  A database snapshot travels with the rest of the library, including when the operator chooses an external database.
+- **One Compose project per computer.** `COMPOSE_FILE` in `.env` names the parts (database, proxy, import folder, bridge, analyzer, node), and what needs
   an own block, like a sound card, is a small overlay instead of lines to uncomment. So an update can replace all Compose files, and every
   plain `docker compose` command does the same as the script.
-- **It creates bridges and analyzers through the API,** with a login that it ends again. Nobody has to copy tokens.
+- **It creates bridges, analyzers and nodes through the API** with a login that it ends again. Node operators can also use a token issued by an admin.
 - **It speaks to a fresh server through the port on loopback,** as the proxy would: a new domain may take hours until it works.
 - **Files of the data folder are touched only in a container,** as root or as user 1000. That needs no sudo and is right for rootless
   Docker, too.
@@ -476,12 +476,11 @@ One session per user, one device that makes the sound, all others control it, li
 - **The Android and the iOS app download only over Wi-Fi** unless the user allows more, because one playlist can use up a data plan.
   What counts is whether the network has a data limit, so a hotspot waits as well. The web app cannot do it: Safari does not tell the kind of
   the network.
-- **The apps keep what they streamed,** up to 1 GB (`StreamCache.kt`, `RecentSongs.swift`), as browsers do by themselves. It is no download:
-  the system may delete it, and the offline mode does not use it. It holds private songs too, despite their `no-store`, because the folder
-  belongs to the app, and logging out empties it.
-- **On iOS the cache keeps only the next AAC song in the queue.** `AVPlayer` does not hand out what it streams. The next
-  AAC song is loaded as a file in the second half of the current one and then played from it; its ten seconds for a skip come twice. FLAC streams use the native player directly. Reading along with a resource loader would put
-  every start of a song at risk.
+- **The phone apps cache up to 1 GB each** (`StreamCache.kt`, `RecentSongs.swift`). The system may delete the cache, and offline mode
+  uses explicit downloads. Private songs can enter this app-only cache despite their `no-store` header. Logging out empties it.
+- **Android caches streamed audio. On iOS,** `AVPlayer` cannot hand back the bytes it streams. The app can fetch the next AAC song
+  as a file in the second half of the current one and play it from the cache. The ten seconds buffered for a skip may travel twice.
+  FLAC streams use the native player directly. Reading along with a resource loader would put every start of a song at risk.
 - **Without a connection the downloads answer the requests of the pages** (`offline/answers.ts`, `OfflineLibrary.swift`, `OfflineLibrary.kt`), so pages need no
   second way to load. Lists contain only what is here; playlists and albums stay complete, with the missing songs grayed out. One failed request
   is not enough for that: the server must really be gone.
@@ -795,7 +794,8 @@ Decided on 2026-12-28: backups in several places that belong to other people as 
   through every proxy.
 - **restic, and not a format of our own:** encryption, versions, checks, and everybody can read a backup without Homejam. It runs next to the server and
   talks to `node_repository.py`, which speaks its REST protocol on a socket only the user of the server can open.
-- **A complete copy on every node** instead of parts on several: bringing it back needs one node and the key, not enough nodes at the same time.
+- **Each node holds an independent restic repository.** One node and the key can restore everything in its snapshots. Operators
+  choose which music folders to include. Offloaded songs and excluded copies still depend on the nodes that hold the audio.
 - **The node does not trust the server.** It never replaces a file, compares every file with its name, which is its hash, and keeps deleted ones for 30 days.
   It cannot know whether a deletion is right, because it cannot read anything. Only locks are deleted at once. The days count while the node runs
   (`Store._grow_older`), because a Raspberry Pi has no clock of its own.
@@ -855,16 +855,18 @@ Decided on 2026-12-29: a family of twelve people should not wait for one interne
 Decided on 2026-12-29: friends share disks and lines, and the server stays the only one who decides. Its upload is 13 Mbit/s, enough for eleven lossless
 listeners. Moving the server to a faster line was no option.
 
-- **The same file is backup and source.** restic packs cannot be played, so songs lie on nodes a second time, as they are sent. The admin can leave
-  them out of the encrypted backup, which then has what nobody else keeps: private songs, the database, covers.
+- **Playable copies are separate from encrypted backups.** A player cannot read restic packs. An admin can let the node keep the stream
+  files separately and exclude songs with such copies from the encrypted backup to save space.
 - **Not encrypted.** A node should be easy to use with another server, and the files without Homejam. So private songs never go there, and whoever runs a
   node decides what it takes. The id is in the name of the file: the folder needs no index that could be lost.
 - **Byte by byte what the server sends,** without tags. A player may get one part of a song from a node and the next one from the server.
 - **Copies count by place,** and only of nodes that were there in the last seven days. A copy only makes room for a more important one
   (`node_music.plan`), so files do not wander with every play. A list of songs that is empty deletes nothing: that is a server set up anew.
-- **Moving songs away from the server is a choice of the admin,** off at first (`Copies.make_room`). It only deletes what the server keeps itself: a music
-  folder belongs to the operator and stays as it is, also when nobody plays anything in it.
-- **`Copies` is the only way to the AAC audio,** and it knows all ways to one: here, made of the original, from a node, from YouTube again.
+- **Moving songs away from the server is opt-in** (`Copies.make_room`). Uploads need copies in two other places, other songs in one.
+  This can delete server-managed originals as well as streams. A playable copy preserves the streaming format and may lack the
+  original tags. Private tracks, cuts and files in read-only music folders stay in place.
+- **Use `Copies.audio` for listeners and `Copies.path` for ffmpeg.** The server can read an existing AAC track, make it on demand,
+  recover it from a node or download it again. The view sent to listeners omits private tags and pictures.
 - **The way to a node is a redirect with a signed address** (`direct=1`), and the players come back to the server when it breaks. The address is the
   same for six hours, so that a browser may keep what it has. The key for it is made by the server and lives in both databases and nowhere else.
 - **The login never reaches a node.** Browsers and OkHttp leave it out at another host. Nobody could tell for the player of iOS, so that app

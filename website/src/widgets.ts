@@ -33,6 +33,7 @@ function planner(s: Strings): string {
     ["folders", s.planFolders],
     ["disks", s.planDisks],
     ["backup", s.planBackup],
+    ["node", s.planNode],
   ])}
   <div class="plan" aria-live="polite" data-plan></div>
 </form>`;

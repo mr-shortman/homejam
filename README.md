@@ -2,11 +2,14 @@
 
 # Homejam
 
-**[Documentation](https://mr-shortman.github.io/homejam/)** in English, German and Italian, with a search that understands questions.
+**[Documentation](https://mr-shortman.github.io/homejam/docs/)** in English, German and Italian, with a search that understands questions.
 
 Self-hosted music streaming for a household or circle of friends, in the style of Spotify. Your server, your library, on every device.
 
-![The home page of the web app](docs/images/home.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/images/en/home-dark.webp">
+  <img src="website/images/en/home.webp" alt="The Homejam web app with recently played music, Explore and new releases">
+</picture>
 
 - **Fill it from anywhere:** search YouTube Music for songs, albums and whole artists, YouTube and SoundCloud for the rest, import Spotify playlists, upload your files, read
   audio CDs, or play the collection you already have on the server. A tap on a search result plays it at once.
@@ -83,6 +86,9 @@ Each of these can run on the computer of the server or on another one. There, lo
 
 ## Every day
 
+Before upgrading from SQLite or the older music layout, make a [full backup](docs/server.md#backups) and read the
+[upgrade instructions](docs/server.md#updates). The first start imports the library into PostgreSQL and Homejam reorganizes the music files.
+
 | | |
 |---|---|
 | `./setup.sh update` | New version. Do this regularly, and first of all when downloads fail |
@@ -93,7 +99,8 @@ Each of these can run on the computer of the server or on another one. There, lo
 | `./setup.sh logs` | What the server says, `logs bridge` for one part |
 | `./setup.sh server` | Change the address, folders and limits |
 
-The server writes a snapshot of its database every day, but next to the music on the same disk. Set up a real backup, best a [node](docs/nodes.md).
+The server saves the last seven daily database snapshots in the data folder. They exclude audio. Set up an off-site
+[backup](docs/server.md#backups), for example on a [node](docs/nodes.md).
 
 ## Something does not work
 

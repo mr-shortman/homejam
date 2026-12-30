@@ -2,7 +2,7 @@
 title: Wörter in dieser Doku
 description: Kurze Erklärungen für alles Technische.
 also: glossar, begriffe, bedeutung, definition, lexikon
-source: 1e9174d0cb0a
+source: c818d4f793bf
 ---
 Zum Musikhören muss niemand diese Wörter kennen. Sie kommen nur vor, wo jemand einen Server einrichtet oder betreibt.
 
@@ -15,9 +15,10 @@ Zum Musikhören muss niemand diese Wörter kennen. Sie kommen nur vor, wo jemand
 | **Admin** | Ein Konto, das andere einladen und entfernen darf und die Servereinstellungen sieht. Das erste Konto ist eins |
 | **Bridge** | Ein kleines Programm zu Hause, das auf [Lautsprechern](speakers) spielt |
 | **Analyzer** | Ein Programm, das sich jeden Song einmal anhört, für die [Suche nach Klang](analyzer) |
+| **Node** | Ein zusätzliches [Programm auf einem anderen Rechner](nodes) für Backups, Downloads und Streaming |
 | **Import** | Musik in die Bibliothek holen, egal woher |
 | **Download** | Zweierlei: was der Server von YouTube lädt, und was dein Handy für [offline](offline) aufhebt |
-| **Original** | Die Tonspur genau so, wie sie ankam. Der Server hebt sie auf und macht Kopien zum Abspielen |
+| **Original** | Die Datei, wie du sie hochgeladen hast. Manche Formate kann Homejam [direkt abspielen](quality#names) |
 
 ## Server und Netzwerk {#network-terms}
 ::also was ist docker, was ist https, was ist eine domain, was ist ein reverse proxy, was ist tailscale

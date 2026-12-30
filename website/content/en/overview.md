@@ -5,6 +5,8 @@ also: about, introduction, spotify alternative, how does it work, features
 ---
 Homejam is a music service that you run yourself. A computer at home keeps the songs, and your phones, browsers and speakers play them. Everybody in your household or circle of friends gets an account.
 
+[Start with your first song](quickstart) or [plan your installation](plan#planner).
+
 ![The home page of Homejam with the songs you heard last](home)
 
 ## What it can do {#features}
@@ -16,7 +18,7 @@ Homejam is a music service that you run yourself. A computer at home keeps the s
 | **Listen everywhere** | Browser, Linux, Windows, Android and iPhone, also [offline](offline), and lossless where the source is |
 | **Control everything from anywhere** | Every device [controls every other one](devices). With a small extra program also [Chromecast, Sonos, DLNA and Snapcast](speakers) |
 | **Celebrate together** | In a [party](party) everybody shares one queue. Guests add songs with a link, without an account |
-| **Discover** | [Radios](radio) that begin with a song, new releases of the artists you like, and a [search by mood](sound-search) |
+| **Discover** | [Explore](explore) daily picks, mixes and new releases, start a [radio](radio) or [search by mood](sound-search) |
 | **Keep things to yourself** | [Private songs](private) are visible only to you, not even to the admin |
 
 ## The parts and how they fit {#parts}
@@ -24,10 +26,11 @@ Homejam is a music service that you run yourself. A computer at home keeps the s
 
 ::diagram
 
-- **The server** is the heart. It downloads, stores and streams the music. This is the only part you need.
-- **The apps** are what you use every day. They connect to the server and to nothing else.
+- **The server** downloads, stores and streams the music. Setup includes the [PostgreSQL database](database) that holds accounts, playlists and song details.
+- **The apps** connect to your server. They can also stream songs directly from a node.
 - **The bridge** is optional. It runs at home and lets the server play on [speakers](speakers).
 - **The analyzer** is optional. It runs on a stronger computer and listens to every song once, for the [search by sound](analyzer).
+- **A [node](nodes)** on another computer can store encrypted [backups](backup#nodes), help with downloads and serve songs.
 
 ## What it does not do {#not}
 ::also lyrics, video, podcasts, statistics, subsonic, missing features, limitations, macos app, alexa

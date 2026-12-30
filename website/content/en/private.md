@@ -26,9 +26,11 @@ Whoever runs the server can of course see the files on its disk. "Private" prote
 ## Limits {#limits}
 ::also private songs party, private radio, private song limits
 
-- In a [party](party) private songs cannot be played.
+- If you add a private YouTube or SoundCloud song to a [party](party#online), everyone there can hear a separate copy and keep it. Your original stays private. Private files you uploaded cannot join.
 - For your own private files there is no [radio](radio), because the title would have to go to YouTube.
 - If the library has the same song as a shared one, a private import uses it instead of a second copy.
+
+Private songs can be in encrypted [node backups](backup#nodes). They never become playable files on a node. A node that helps [load music](nodes#loading) can see the search or song it handles, without your account name.
 
 ## Have them analyzed {#analyze}
 ::also analyze private songs, sound search private

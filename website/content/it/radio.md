@@ -2,9 +2,9 @@
 title: Radio
 description: Parti da un brano e ascoltane altri che ci stanno bene, anche tra quelli che non conosci.
 also: consigli, scoprire musica, brani simili, radio del brano, riproduzione automatica, musica nuova
-source: 9279c130db7f
+source: f78c4fc8bcfe
 ---
-Scegli [[Go to radio]] (vai alla radio) nel menu di un brano. Il brano parte subito e Homejam ne aggiunge altri che ci stanno bene, da YouTube Music e dalla tua libreria.
+Scegli [[Go to radio]] (vai alla radio) nel menu di un brano. Homejam parte da quel brano e aggiunge musica dalla tua libreria e da YouTube Music. Spotify può suggerire altri brani e Homejam ne cerca l’audio su YouTube Music. La radio funziona anche senza Spotify.
 
 ![La pagina di una radio con i suoi brani](radio)
 
@@ -35,6 +35,8 @@ Sotto l’intestazione trovi [[Like the song]] (come il brano), [[Sadder]] (più
 ::also radio si ferma, altri brani, 125 brani, radio infinita
 
 La radio arriva da sola fino a 125 brani, poi si ferma. Con [[More songs]] in fondo all’elenco ne aggiungi altri, tutte le volte che vuoi.
+
+Homejam scarica in background tutta la lista attuale anche se metti in pausa la radio. Nella coda vedi fino a tre brani in arrivo. Un brano già pronto può precederne uno ancora in caricamento.
 
 ## Ritrovare una radio {#list}
 ::also elenco radio, nascondere radio, dieci radio, radio nelle playlist

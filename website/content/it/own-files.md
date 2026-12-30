@@ -2,7 +2,7 @@
 title: Caricare i tuoi file e CD
 description: MP3, FLAC e altri formati dal computer o direttamente da un disco.
 also: caricare musica, mp3, flac, la mia musica, file locali, bandcamp, itunes
-source: 57102cf54b00
+source: 9cf9d7559726
 ---
 ::apps web, desktop
 
@@ -16,6 +16,8 @@ Trascina file o intere cartelle in un punto qualsiasi della finestra. Oppure sce
 - **Titolo, artista, album e copertina** provengono dai tag del file. Homejam riconosce più artisti se i tag li elencano singolarmente.
 
 Dopo il caricamento i file aspettano la tua verifica nella pagina [[Own music]] per 7 giorni prima di scadere. Non sono ancora importati. Qui puoi correggere i dettagli, escludere brani e decidere se renderli [privati](private). Poi premi [[Import songs ({count})]].
+
+Homejam conserva il file caricato senza modificarlo. Scopri [dove salva i brani](quality#names) e [quando crea una copia](folders#aac). Prima di [spostare i brani sui nodi](nodes#space), fai un backup degli originali.
 
 :::tip Hai una raccolta grande sul server?
 Evita di caricarla. Lascia che Homejam [riproduca i brani dalla cartella in cui si trovano](folders).

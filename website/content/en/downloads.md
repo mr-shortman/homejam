@@ -25,9 +25,9 @@ The arrow at the top of the web app opens [[Downloads]]. A number next to it say
 ## Why is it slow? {#pace}
 ::also slow downloads, pause between downloads, speed up, rate limit, 7 seconds, stuck, hangs
 
-On purpose. About 7 seconds lie between two downloads, because YouTube blocks servers that ask too often. A hundred songs take about 12 minutes. After a rest the first three start at once, and single songs go before albums and playlists.
+To avoid YouTube limits, Homejam normally leaves about 7 seconds between download starts on each connection. After a break, the first three can start without the pause. Songs you want to play take priority over bulk imports.
 
-If YouTube limits the server all the same, everything waits: 15 minutes, then 30, then an hour. After that it goes on by itself. Pressing buttons does not help. SoundCloud and your own files go on meanwhile.
+If YouTube blocks one connection, [nodes in other places](nodes#loading) can keep going. If all available connections are blocked, Homejam retries automatically after 15 minutes, then 30, then an hour. SoundCloud and your own files can still go ahead.
 
 Whoever runs the server can change the pause with [`DOWNLOAD_PAUSE_S`](configuration#downloads). A shorter one makes blocks more likely.
 

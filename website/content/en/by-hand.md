@@ -3,7 +3,7 @@ title: Install by hand
 description: With Docker Compose and your own editor instead of setup.sh.
 also: docker compose, manual installation, without script, compose file, portainer
 ---
-`setup.sh` only writes a file named `.env` and calls `docker compose`. You can do both yourself. You need Docker Compose 2.24 or newer.
+You can set up Homejam with Docker Compose 2.24 or newer. The steps below use the included PostgreSQL database.
 
 ## Steps {#steps}
 ::also git clone, env file, session secret, setup code
@@ -15,9 +15,10 @@ also: docker compose, manual installation, without script, compose file, portain
    sudo install -d -o 1000 -g 1000 -m 700 data
    cp .env.example .env && chmod 600 .env
    openssl rand -hex 32   # paste into SESSION_SECRET
+   openssl rand -hex 32   # paste this second value into POSTGRES_PASSWORD
    ```
 
-2. Set `PUBLIC_URL` in `.env` to the exact address that people will open, and `COMPOSE_FILE` to the parts you want (below).
+2. Set `PUBLIC_URL` in `.env` to the exact address that people will open, and `COMPOSE_FILE` to the parts you want (below). Keep the two generated values separate. To use [external PostgreSQL](database#external), omit `:compose.postgres.yaml` and set `DATABASE_URL`.
 
 3. Start it and open the link from the log. It contains the code for the first account, so that nobody else can be faster:
 
@@ -35,20 +36,21 @@ The container runs as user and group 1000, so the data folder has to belong to t
 
 | Beginning | For |
 |---|---|
-| `compose.yaml` | Tailscale, a proxy on this computer, or `http://localhost` |
-| `compose.yaml:compose.caddy.yaml` | own domain with Caddy |
-| `compose.yaml:compose.traefik.yaml` | own domain with Traefik |
-| `compose.yaml:compose.proxy.yaml` | own proxy in Docker |
+| `compose.yaml:compose.postgres.yaml` | Tailscale, a proxy on this computer, or `http://localhost` |
+| `compose.yaml:compose.postgres.yaml:compose.caddy.yaml` | own domain with Caddy |
+| `compose.yaml:compose.postgres.yaml:compose.traefik.yaml` | own domain with Traefik |
+| `compose.yaml:compose.postgres.yaml:compose.proxy.yaml` | own proxy in Docker |
 
 | Then as you like | For |
 |---|---|
 | `compose.traefik-labels.yaml` | a Traefik of your own that reads labels |
 | `compose.folders.yaml` | [music folders](folders), read-only |
 | `compose.media.yaml` | the music on [another disk](move#two-disks) |
-| `compose.library.yaml` | the originals in [another folder](quality#names) |
+| `compose.library.yaml` | Store [songs with readable names](quality#names) in another folder |
 | `compose.music.yaml` | the [inbox](folders#inbox) that is imported automatically |
 | `compose.bridge.yaml`, `compose.bridge-sound.yaml`, `compose.bridge-fifo.yaml` | [speakers](speakers), the sound card, [Snapcast through a folder](snapcast#docker) |
 | `compose.analyzer.yaml`, `compose.analyzer-gpu.yaml` | the [analyzer](analyzer), with a graphics card |
+| `compose.node.yaml` | Standalone [node](nodes) on another computer. Add `compose.node-caddy.yaml` or `compose.node-port.yaml` for direct streaming and `compose.node-library.yaml` to read an existing library |
 
 ## Your own changes {#own-changes}
 ::also custom compose, override, extend
@@ -58,4 +60,4 @@ Do not change the files of Homejam, an update replaces them. Write yours into a 
 ## Without Docker {#without-docker}
 ::also native, python, uv, bare metal, from source
 
-Possible, but you take care of everything yourself: Python 3.12 with [uv](https://docs.astral.sh/uv/), Node 24 with pnpm to build the web app, ffmpeg, and Deno for YouTube. [Contribute](contribute#run) shows how to start it from the source. Set `DATA_DIR`, `PUBLIC_URL`, `SESSION_SECRET` and `FRONTEND_DIST`, and put a proxy with HTTPS in front.
+You need Python 3.12 with [uv](https://docs.astral.sh/uv/), [PostgreSQL](database#external), Node 24 with pnpm, ffmpeg and Deno. Install restic for node backups. [Contribute](contribute#run) shows how to start the source version. Set `DATABASE_URL`, `DATA_DIR`, `PUBLIC_URL`, `SESSION_SECRET` and `FRONTEND_DIST` and use an HTTPS proxy.

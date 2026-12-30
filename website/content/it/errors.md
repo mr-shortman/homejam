@@ -2,7 +2,7 @@
 title: Messaggi di errore
 description: Tutti i messaggi dell’app che richiedono una spiegazione, con ciò che aiuta.
 also: errore, messaggio, codice, cosa significa
-source: d49f2041556d
+source: 4ae5a4093ee5
 ---
 I titoli sono i messaggi esattamente come li mostra l’app, in inglese. Subito sotto trovi il significato.
 
@@ -12,7 +12,7 @@ I titoli sono i messaggi esattamente come li mostra l’app, in inglese. Subito 
 ::error bot_detected | YouTube ha bloccato il download (controllo bot).
 YouTube scambia il server per un robot. Un amministratore deve caricare un [cookies.txt](admin#cookies). I download in attesa ripartono poi da soli.
 ::error youtube_rate_limited | YouTube sta limitando i download del server.
-Troppi download in poco tempo. Aspettano tutti e ripartono da soli, la prima volta dopo 15 minuti. Riprovare allunga l’attesa. [Altri dettagli](downloads#pace)
+Questa connessione è in pausa. Se non ce ne sono altre disponibili, Homejam riprova dopo 15 minuti. [Limiti dei download](downloads#pace)
 ::error age_restricted | Il video ha un limite di età.
 YouTube vuole vedere un account di un adulto. Aiuta un [cookies.txt](admin#cookies), oppure scegli [un’altra fonte](edit-songs#source) per il brano.
 ::error video_private | Il video è privato.
@@ -38,9 +38,11 @@ Set e profili di SoundCloud e album di Spotify non funzionano. [Cosa funziona](s
 ::also errori di ricerca, errori spotify, errori youtube music
 
 ::error ytmusic_rate_limited | YouTube Music sta limitando le richieste.
-Tutti gli utenti del server condividono lo stesso limite. Aspetta qualche minuto. Nel frattempo forse funziona il normale YouTube.
+Aspetta qualche minuto o passa a YouTube nella ricerca.
 ::error ytmusic_unavailable | YouTube Music non è raggiungibile.
 Di solito passa presto. Se resta, [aggiorna il server](updates).
+::error ytmusic_not_found | Il contenuto non è più disponibile su YouTube Music.
+Ripeti la ricerca o scegli [un’altra fonte](search#sources).
 ::error spotify_playlist_not_found | Spotify non conosce questa playlist, oppure è privata.
 Rendi pubblica la playlist in Spotify oppure usa un [file CSV](spotify#csv).
 ::error spotify_unavailable | Non è stato possibile leggere Spotify.
@@ -85,10 +87,50 @@ Si possono selezionare insieme solo le casse di [Snapcast](snapcast#rooms).
 Un iPhone ascolta solo i propri tasti.
 ::error player_conflict | Nel frattempo la riproduzione è cambiata.
 Qualcuno o un altro dispositivo è stato più veloce. Rifallo.
+::error too_many_borrowed | La coda contiene troppi brani in prestito.
+[Conserva](radio#keep) i tuoi preferiti e svuota la coda prima di aggiungere altri brani.
 ::error invalid_bridge_token | Il token del bridge non è valido.
 Il bridge è stato eliminato nell’app oppure `SESSION_SECRET` è cambiato. Esegui di nuovo `./setup.sh bridge`.
 ::error unknown_model | L’analizzatore e il server non hanno la stessa versione.
 [Aggiorna](updates) il server e l’analizzatore.
+
+## Nodi e backup {#nodes}
+::also errore nodo, restic, chiave di backup persa, linea occupata
+
+::error node_not_found | Nodo non trovato.
+Controlla l’elenco dei [nodi](nodes#setup). Un nodo rimosso ha bisogno di un nuovo token.
+::error restic_missing | Sul server manca restic.
+[Aggiorna](updates) l’immagine del server. Se non usi Docker, installa restic sul server.
+::error backup_key_not_saved | Prima salva la chiave di backup altrove.
+Conserva la [chiave di backup](backup#nodes) fuori dal server e conferma di averlo fatto.
+::error backup_key_missing | Il server ha perso la chiave di backup.
+Inserisci la chiave salvata in [[Nodes and backups]]. Solo quella chiave può aprire i backup esistenti.
+::error wrong_backup_key | La chiave non corrisponde.
+Usa la chiave di backup del server originale. Il token che inizia con `bd_` serve solo a collegare il nodo.
+::error line_busy | La banda disponibile non basta per un brano lossless.
+Riprova più tardi. Un amministratore può controllare il [limite di banda](nodes#delivery).
+::error node_has_only_copies | Alcuni brani esistono solo su questo nodo.
+[Svuota il nodo](nodes#space) prima di rimuoverlo. Lascialo online finché i brani non sono tornati.
+
+## Trasferimento di librerie {#transfer}
+::also errore trasferimento, unione fallita, proxy
+
+::error invalid_transfer_token | Il codice è scaduto o il trasferimento è stato annullato.
+Chiedi un [nuovo codice](merge-servers#steps) al server che riceve.
+::error transfer_unreachable | L’altro server non è raggiungibile.
+Verifica che il mittente raggiunga l’indirizzo pubblico del destinatario.
+::error transfer_too_new | Il server che invia è più recente.
+[Aggiorna](updates) prima il server che riceve.
+::error transfer_invalid | La libreria ricevuta non è valida.
+Controlla il registro e il database del mittente. Avvia un nuovo trasferimento con una nuova istantanea.
+::error transfer_proxy | Il proxy del destinatario rifiuta il trasferimento.
+Controlla il limite di caricamento e le regole di accesso del proxy, poi [riprova](merge-servers#retry).
+::error transfer_receiver_full | Il disco del destinatario è pieno.
+[Libera spazio](troubleshooting#disk-full) sul server che riceve. Il mittente riprenderà da solo.
+::error transfer_sender_storage | Il mittente non riesce a leggere la libreria.
+Controlla che il disco della musica del mittente sia montato e leggibile. I tentativi continuano.
+::error storage_failed | Il destinatario non riesce a scrivere nella cartella dei dati.
+Controlla disco, permessi di scrittura e registro del destinatario. Il mittente continua a riprovare.
 
 ## Account {#account}
 ::also errori di accesso, errori degli inviti
@@ -112,7 +154,13 @@ Non puoi toglierlo agli altri. Puoi però [eliminare](library#delete) un brano c
 ::also errori delle feste, errori della radio
 
 ::error guest_limit | Hai 5 brani in attesa.
-Aspetta che uno di questi sia stato riprodotto.
+Ogni ospite può avere 5 brani in attesa. Togli una richiesta o aspetta che parta un brano.
+::error party_full | Ci sono troppi ospiti alla festa.
+La festa ha già 100 ospiti. Aspetta che esca qualcuno.
+::error party_queue_full | La coda della festa è piena.
+Possono esserci fino a 1000 brani in attesa. Rimuovine alcuni o lasciali suonare.
+::error party_library_only | Sono ammessi solo brani della libreria.
+Scegli un brano condiviso. Chi organizza può consentire le [richieste online](party#guests).
 ::error no_party_speaker | Attiva prima una cassa.
 Scegli almeno un dispositivo in [[Speakers]] (casse) nella festa.
 ::error device_not_supported | Questo dispositivo non può suonare in una festa.

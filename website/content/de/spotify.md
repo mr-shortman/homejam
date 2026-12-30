@@ -2,9 +2,11 @@
 title: Spotify-Playlists mitbringen
 description: Homejam findet die Songs auf YouTube Music, du prüfst die Treffer.
 also: spotify import, von spotify umziehen, playlist übertragen, von spotify wechseln, lieblingssongs spotify, csv
-source: a0d1ec1648b6
+source: 090f796aff9e
 ---
 Homejam holt keinen Ton von Spotify. Es liest die Liste der Songs und sucht jeden auf YouTube Music.
+
+Für [Radio](radio), [Entdecken](explore) und [ähnliche Künstler](search#albums) kann der Server Spotify auch nach Vorschlägen fragen. Dafür brauchst du weder eine Anmeldung bei Spotify noch einen Playlist-Import.
 
 ## Mit einem Link {#link}
 ::also öffentliche playlist, künstler link, teilen link

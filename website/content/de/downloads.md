@@ -2,7 +2,7 @@
 title: Downloads verfolgen
 description: Was gerade lädt, was dich braucht und was du tust, wenn etwas scheitert.
 also: importe, download seite, fortschritt, download warteschlange, pfeil mit zahl
-source: fd1bd592309c
+source: ebd78144872c
 ---
 Der Pfeil oben in der Web-App öffnet [[Downloads]]. Eine Zahl daneben sagt, wie viele Songs laden, ein Punkt bedeutet, dass etwas dich braucht.
 
@@ -26,9 +26,9 @@ Der Pfeil oben in der Web-App öffnet [[Downloads]]. Eine Zahl daneben sagt, wie
 ## Warum ist das so langsam? {#pace}
 ::also langsame downloads, pause zwischen downloads, beschleunigen, rate limit, 7 sekunden, hängt, dauert ewig
 
-Mit Absicht. Zwischen zwei Downloads liegen etwa 7 Sekunden, weil YouTube Server sperrt, die zu oft fragen. Hundert Songs dauern rund 12 Minuten. Nach einer Ruhezeit starten die ersten drei sofort, und einzelne Songs kommen vor Alben und Playlists.
+Damit YouTube den Zugang nicht sperrt, lässt Homejam pro Anschluss etwa 7 Sekunden zwischen zwei Downloadstarts. Nach einer Ruhezeit können die ersten drei ohne Pause starten. Songs, die du abspielen willst, haben Vorrang vor großen Importen.
 
-Begrenzt YouTube den Server trotzdem, wartet alles: 15 Minuten, dann 30, dann eine Stunde. Danach geht es von selbst weiter. Knöpfe drücken hilft nicht. SoundCloud und eigene Dateien laufen solange weiter.
+Sperrt YouTube einen Anschluss, können [Nodes an anderen Orten](nodes#loading) weiterladen. Sind alle verfügbaren Anschlüsse gesperrt, versucht es Homejam nach 15 Minuten, dann nach 30 und schließlich nach einer Stunde automatisch wieder. SoundCloud und eigene Dateien laufen weiter.
 
 Wer den Server betreibt, kann die Pause mit [`DOWNLOAD_PAUSE_S`](configuration#downloads) ändern. Eine kürzere macht Sperren wahrscheinlicher.
 

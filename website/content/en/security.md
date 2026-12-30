@@ -24,15 +24,17 @@ also: safe, hacker, internet exposure, hardening, privacy
 - End a [party](party) with a public link when it is over.
 
 ## What leaves your server {#outgoing}
-::also telemetry, tracking, data sent to, who sees my data, privacy, google sees
+::also telemetry, tracking, who sees my data, privacy, what does google see, spotify suggestions, node operator
 
-Homejam has no telemetry and no account anywhere. The server talks to others only for these things:
+Homejam has no telemetry. External music services see the IP address making each request, which can be the server’s or a [node’s](nodes#loading). Homejam does not send them your Homejam account name.
 
-| To whom | When | What |
+| Service | When | What |
 |---|---|---|
-| YouTube, YouTube Music | search, download, radio, new releases | search words and song ids, from the address of the server |
-| SoundCloud | when you search there or paste a link | the same |
-| Spotify | import by link | the address of the playlist |
-| MusicBrainz, Cover Art Archive | CDs, "Find recording" | ID of the disc, ISRC, or title and artist |
+| YouTube, YouTube Music | Searches, downloads, radio, Explore and new releases | Search terms, song and artist IDs |
+| SoundCloud | Search, links and playback | Search terms and track links |
+| Spotify | Playlist imports, radio, Explore and similar artists | Playlist, song or artist IDs, titles and artist names. Spotify supplies suggestions, never audio |
+| MusicBrainz, Cover Art Archive | CDs, finding a recording | Disc ID, ISRC, title and artist or release ID |
 
-They see your server, not you as a person: no names, no accounts of Homejam. Titles of private files are never sent on their own accord.
+To turn off Spotify suggestions, leave [`SPOTIFY_SEARCH_QUERY_HASH`](configuration#sources) empty. Imports still work.
+
+[Node backups](backup#nodes) are encrypted. The operator can see any searches and downloads assigned to the node, listen to [playable copies](nodes#copies) and see the listener’s IP address for [direct streams](nodes#delivery). Enable only the tasks you trust them with.

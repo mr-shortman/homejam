@@ -2,7 +2,7 @@
 title: Scegliere l’indirizzo
 description: Tailscale, un dominio tuo o il proxy che usi già.
 also: accesso, raggiungere da fuori casa, https, accesso remoto, in viaggio
-source: 41463bc17f1d
+source: 465b67b882c1
 ---
 A configurare tutto pensa `./setup.sh server`. Qui scopri cosa succede e cosa può andare storto. Se cambi indirizzo, tutti devono inserire quello nuovo nelle app in [[Settings → Account → Change server]] (cambia server) e accedere di nuovo.
 
@@ -20,7 +20,7 @@ Chi non ha Tailscale non può aprire il link di una [festa](party#guests). Se vu
 :::
 
 :::details Configurazione manuale
-Imposta `COMPOSE_FILE=compose.yaml` e `PUBLIC_URL=https://<host>.<tailnet>.ts.net` in `.env`, poi esegui questi comandi.
+Imposta `COMPOSE_FILE=compose.yaml:compose.postgres.yaml` e `PUBLIC_URL=https://<host>.<tailnet>.ts.net` in `.env`, poi esegui questi comandi.
 
 ```sh
 docker compose up -d
@@ -50,7 +50,7 @@ Esegui `./setup.sh server`, scegli l’opzione con un dominio tuo e poi **the Tr
 Usa una rete Docker condivisa da entrambi e assegna a Traefik un indirizzo fisso al suo interno.
 
 ```sh title=".env"
-COMPOSE_FILE=compose.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
+COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
 PROXY_NETWORK=music-proxy
 TRUSTED_PROXIES=172.30.251.2
 TRAEFIK_HOST=music.example.com
@@ -60,6 +60,8 @@ TRAEFIK_CERTRESOLVER=letsencrypt
 
 Se Traefik legge le regole da un file, ometti l’ultima parte di `COMPOSE_FILE` e le righe `TRAEFIK_` e inoltra le richieste per l’host a `http://homejam:8000`. Trovi un esempio completo in [docker/traefik.yaml](https://github.com/mr-shortman/homejam/blob/main/docker/traefik.yaml).
 :::
+
+Se usi dei [nodi](nodes), lascia tempo sufficiente per i caricamenti di grandi dimensioni. Il Traefik incluso usa già `--entryPoints.websecure.transport.respondingTimeouts.readTimeout=1h`.
 
 ## Un altro proxy {#proxy}
 ::also nginx, caddy, apache, reverse proxy, nginx proxy manager, x-forwarded-proto, websocket, buffering, 502
@@ -74,7 +76,7 @@ Scegli **With my own proxy in Docker** (con il mio proxy in Docker) o **without 
 Inserisci l’indirizzo dell’ultima colonna in `TRUSTED_PROXIES`. Configura il proxy in modo che rispetti queste regole.
 
 - **Mantieni `Host`**, imposta `X-Forwarded-Proto: https` e sostituisci `X-Forwarded-For` con l’indirizzo del visitatore.
-- **Disattiva il buffering** per `/api/events` e `/api/bridge/events`. Sono connessioni che restano aperte per trasmettere subito ogni modifica.
+- **Disattiva il buffering** per `/api/events`, `/api/bridge/events` e `/api/node/events`. Sono connessioni che restano aperte per trasmettere subito ogni modifica.
 - **Inoltra le richieste Range**, altrimenti non si può saltare a un altro punto del brano.
 - **Consenti caricamenti di grandi dimensioni**, fino a 1 GiB per file audio e 2 GiB per i modelli dell’analizzatore.
 - **Non usare una cache condivisa** tra gli utenti ed escludi dai log le stringhe di query, gli inviti e i link alle feste.

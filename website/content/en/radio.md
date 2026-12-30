@@ -3,7 +3,7 @@ title: Radio
 description: Start with one song and hear what goes with it, also songs you do not know.
 also: recommendations, discover music, similar songs, song radio, autoplay, new music
 ---
-Choose [[Go to radio]] in the menu of a song. It plays at once, and Homejam adds songs that go with it: from YouTube Music and from your library.
+Choose [[Go to radio]] in the menu of a song. Homejam starts with that song and adds music from your library and YouTube Music. Spotify can suggest more matches. The audio for those comes from YouTube Music. The radio works without Spotify, too.
 
 ![The page of a radio with its songs](radio)
 
@@ -34,6 +34,8 @@ Below the head you find [[Like the song]], [[Sadder]], [[Happier]], [[Calmer]] a
 ::also radio stops, more songs, 125 songs, endless radio
 
 A radio gets up to 125 songs by itself, then it ends. [[More songs]] at the end of the list adds more, as often as you like.
+
+Homejam loads the whole current list in the background, even if you pause the radio. Up to three upcoming songs appear in the queue at a time. A song that's ready can play before one that's still loading.
 
 ## Find it again {#list}
 ::also radio list, hide radio, ten radios, radios in playlists

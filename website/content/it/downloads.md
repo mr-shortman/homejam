@@ -2,7 +2,7 @@
 title: Seguire i download
 description: Cosa si sta scaricando, cosa richiede il tuo intervento e come rimediare agli errori.
 also: importazioni, pagina download, avanzamento, coda download, freccia con numero
-source: fd1bd592309c
+source: ebd78144872c
 ---
 La freccia in alto nell’app web apre [[Downloads]]. Il numero accanto indica quanti brani si stanno scaricando. Un puntino segnala che serve il tuo intervento.
 
@@ -26,9 +26,9 @@ La freccia in alto nell’app web apre [[Downloads]]. Il numero accanto indica q
 ## Perché i download sono lenti? {#pace}
 ::also download lenti, pausa tra download, velocizzare, limite richieste, 7 secondi, fermo, bloccato
 
-È voluto. Tra un download e l’altro passano circa 7 secondi perché YouTube blocca i server che fanno richieste troppo frequenti. Per cento brani ci vogliono circa 12 minuti. Dopo un periodo di inattività i primi tre partono subito. I singoli brani hanno la precedenza su album e playlist.
+Per evitare blocchi da parte di YouTube, Homejam lascia passare circa 7 secondi tra l’avvio di due download sulla stessa connessione. Dopo un periodo di inattività i primi tre possono partire senza attesa. I brani che vuoi ascoltare hanno la precedenza sulle importazioni in blocco.
 
-Se YouTube limita comunque il server, tutti i download da YouTube si fermano per 15 minuti, poi per 30, poi per un’ora. Ripartono da soli. Premere i pulsanti non serve. Nel frattempo SoundCloud e i tuoi file vanno avanti.
+Se YouTube blocca una connessione, i [nodi in altre sedi](nodes#loading) possono continuare. Se tutte le connessioni disponibili sono bloccate, Homejam riprova dopo 15 minuti, poi dopo 30 e infine dopo un’ora. SoundCloud e i tuoi file continuano a funzionare.
 
 Chi gestisce il server può modificare la pausa con [`DOWNLOAD_PAUSE_S`](configuration#downloads). Una pausa più breve aumenta il rischio di blocchi.
 

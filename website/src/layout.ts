@@ -1,12 +1,12 @@
 /** The HTML around the content. */
 import type { Page } from "./content.ts";
 import { LOGO } from "./drawings.ts";
-import { LOCALES, nameOf, texts } from "./locale.ts";
+import { appLocale, LOCALES, nameOf, texts } from "./locale.ts";
 import { escapeHtml } from "./markdown.ts";
 import { ANSWERS, areaOf, AREAS, REPOSITORY, SITE_URL, type Area, type Chapter } from "./site.ts";
 
 const icon = (path: string) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
-export const ICONS = {
+const ICONS = {
   search: icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>'),
   menu: icon('<path d="M4 7h16M4 12h16M4 17h16"/>'),
   theme: icon('<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17z" fill="currentColor"/>'),
@@ -16,15 +16,10 @@ export const ICONS = {
   back: icon('<path d="M19 12H5M11 6l-6 6 6 6"/>'),
   pencil: icon('<path d="M4 20l1-4.500L16.500 4l3.500 3.500L8.500 19z"/>'),
   chevron: icon('<path d="M7 10l5 5 5-5"/>'),
-  disk: icon('<ellipse cx="12" cy="6" rx="7.500" ry="3"/><path d="M4.500 6v12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3V6M4.500 12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3"/>'),
-  waves: icon('<path d="M4 10v4M8 6.500v11M12 3.500v17M16 7.500v9M20 10v4"/>'),
-  speaker: icon('<rect x="5.500" y="2.500" width="13" height="19" rx="2.500"/><circle cx="12" cy="14.500" r="3.500"/><path d="M12 6.800v.1"/>'),
-  play: '<svg class="i solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.500v13l10.500-6.500z"/></svg>',
 };
 
 /** Before the first paint, so that nothing flashes. */
-const EARLY_SCRIPT =
-  'try{var r=document.documentElement,t=localStorage.getItem("hj-docs-theme"),c=(localStorage.getItem("hj-docs-color")||"").split(" ");if(t)r.dataset.theme=t;if(c[1]){r.style.setProperty("--hue",c[0]);r.style.setProperty("--tint",c[1])}}catch(e){}';
+const EARLY_SCRIPT = 'try{var t=localStorage.getItem("hj-docs-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}';
 /** Browsers that know this load a page while the pointer is still on its link. */
 const SPECULATION = JSON.stringify({ prerender: [{ where: { selector_matches: "main a, .side a, .areas a" }, eagerness: "moderate" }] });
 
@@ -34,12 +29,11 @@ interface Frame {
   file: string;
   title: string;
   description: string;
-  area: Area | null;
+  area: Area;
   body: string;
-  kind: "home" | "page";
 }
 
-/** The questions of the start page with their answers, also in the empty search. */
+/** Suggested questions in the empty search. */
 function often(locale: string): string {
   return texts(locale)
     .questions.map((text, index) => `<li><a href="${ANSWERS[index]}">${escapeHtml(text)}</a></li>`)
@@ -56,9 +50,9 @@ function languageMenu(locale: string, file: string): string {
   return `<details class="pop languages"><summary aria-label="${texts(locale).ui.language}">${ICONS.globe}<span>${escapeHtml(nameOf(locale))}</span>${ICONS.chevron}</summary><ul>${items.join("")}</ul></details>`;
 }
 
-export const firstPage = (area: Area) => `${area.chapters[0]?.pages[0]}.html`;
+const firstPage = (area: Area) => `${area.chapters[0]?.pages[0]}.html`;
 
-function areaLinks(locale: string, current: Area | null): string {
+function areaLinks(locale: string, current: Area): string {
   return AREAS.map(
     (area) => `<a href="${firstPage(area)}"${area === current ? ' aria-current="true"' : ""}>${escapeHtml(texts(locale).areas[area.id].title)}</a>`,
   ).join("");
@@ -67,7 +61,7 @@ function areaLinks(locale: string, current: Area | null): string {
 function searchDialog(locale: string): string {
   const s = texts(locale).ui;
   const keys = escapeHtml(s.keys).replace(/\[(.+?)\]/g, "<kbd>$1</kbd>");
-  return `<dialog class="search" id="search" aria-label="${s.search}">
+  return `<dialog class="search" aria-label="${s.search}">
   <form role="search" method="dialog">
     ${ICONS.search}
     <input id="search-input" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="${s.searchPlaceholder}" aria-label="${s.search}" role="combobox" aria-expanded="true" aria-controls="search-results" aria-autocomplete="list">
@@ -86,9 +80,9 @@ function searchDialog(locale: string): string {
 </dialog>`;
 }
 
-export function frame({ locale, file, title, description, area, body, kind }: Frame): string {
+function frame({ locale, file, title, description, area, body }: Frame): string {
   const s = texts(locale).ui;
-  const full = kind === "home" ? `${s.name}: ${s.tagline}` : `${title} · ${s.name}`;
+  const full = `${title} · ${s.name}`;
   const links = LOCALES.map((l) => `<link rel="alternate" hreflang="${l}" href="${SITE_URL}${l}/${file}">`).join("");
   return `<!doctype html>
 <html lang="${locale}">
@@ -100,7 +94,7 @@ export function frame({ locale, file, title, description, area, body, kind }: Fr
 <meta property="og:title" content="${escapeHtml(title)}">
 <meta property="og:description" content="${escapeHtml(description)}">
 <meta property="og:type" content="website">
-<meta property="og:image" content="${SITE_URL}images/en/stage-harbor-dark.webp">
+<meta property="og:image" content="${SITE_URL}images/${appLocale(locale)}/home-dark.webp">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="${SITE_URL}${locale}/${file}">
 ${links}
@@ -113,11 +107,11 @@ ${links}
 <script src="../client.js" defer></script>
 <script type="speculationrules">${SPECULATION}</script>
 </head>
-<body class="${kind}">
+<body>
 <a class="skip" href="#content">${s.skip}</a>
 <header class="top">
-  ${kind === "page" ? `<button type="button" class="round menu-button" data-menu aria-expanded="false" aria-controls="nav" aria-label="${s.menu}">${ICONS.menu}</button>` : ""}
-  <a class="brand" href="index.html">${LOGO}<span>${s.name}</span></a>
+  <button type="button" class="round menu-button" data-menu aria-expanded="false" aria-controls="nav" aria-label="${s.menu}">${ICONS.menu}</button>
+  <a class="brand" href="overview.html">${LOGO}<span>${s.name}</span></a>
   <nav class="areas" aria-label="${s.areas}">${areaLinks(locale, area)}</nav>
   <button type="button" class="search-button" data-search>${ICONS.search}<span>${s.search}</span><kbd>/</kbd></button>
   ${languageMenu(locale, file)}
@@ -130,12 +124,12 @@ ${searchDialog(locale)}
 `;
 }
 
-export function footer(locale: string): string {
+function footer(locale: string): string {
   const s = texts(locale).ui;
   return `<footer class="foot"><p>${s.license} ${s.legal}</p><a href="${REPOSITORY}">${s.source}</a></footer>`;
 }
 
-export function pageLinks(slugs: readonly string[], pages: Page[], current?: Page): string {
+function pageLinks(slugs: readonly string[], pages: Page[], current: Page): string {
   return slugs
     .map((slug) => pages.find((page) => page.slug === slug))
     .map((page) => (page ? `<li><a href="${page.slug}.html"${page === current ? ' aria-current="page"' : ""}>${escapeHtml(page.title)}</a></li>` : ""))
@@ -179,14 +173,14 @@ export function contentPage(locale: string, pages: Page[], page: Page): string {
   </div>
 </div>
 <dialog class="zoom" id="zoom" aria-label="${s.enlarge}"><button type="button" class="round" data-close aria-label="${s.close}">${ICONS.close}</button><div></div></dialog>`;
-  return frame({ locale, file: `${page.slug}.html`, title: page.title, description: page.description, area, body, kind: "page" });
+  return frame({ locale, file: `${page.slug}.html`, title: page.title, description: page.description, area, body });
 }
 
-/** The address without a language, and pages that do not exist. Both stand outside of the language folders. */
-export function plainPage(title: string, inner: string, base: string, head = ""): string {
+/** Pages outside the language folders. */
+export function plainPage(title: string, inner: string, base: string): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title>
-<link rel="icon" href="${base}icon.svg" type="image/svg+xml"><link rel="stylesheet" href="${base}style.css">${head}</head>
+<link rel="icon" href="${base}icon.svg" type="image/svg+xml"><link rel="stylesheet" href="${base}style.css"></head>
 <body class="plain"><main>${LOGO}${inner}</main></body></html>
 `;
 }

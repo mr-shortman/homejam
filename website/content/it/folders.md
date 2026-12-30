@@ -2,7 +2,7 @@
 title: Usare la raccolta di musica che hai già
 description: Ascolta i brani dalle cartelle sul server o metti i file in una cartella di arrivo.
 also: libreria esistente, nas, cartella di musica, mount, unità di rete, grande raccolta
-source: 130aa48d86ac
+source: abb869ec245c
 ---
 Hai due possibilità che funzionano in modo opposto.
 
@@ -10,7 +10,7 @@ Hai due possibilità che funzionano in modo opposto.
 |---|---|---|
 | Ideale per | Una raccolta che tieni in ordine tu | File che vuoi affidare a Homejam |
 | Cosa fa Homejam | Riproduce i file dove sono, senza modificare nulla | Li copia nella sua libreria |
-| Se elimini un file | Puoi ancora ascoltare il brano, ma non in qualità lossless | Non succede nulla |
+| Se elimini un file | Puoi ascoltare il brano solo finché esiste una copia AAC | Non succede nulla |
 
 ## Cartelle di musica {#music-folders}
 ::also ascoltare senza copiare, sola lettura, nas, cinque cartelle, scansione, aggiungere cartella
@@ -20,10 +20,6 @@ Hai due possibilità che funzionano in modo opposto.
 3. I brani compaiono man mano che Homejam li legge. Homejam cerca modifiche ogni 15 minuti o subito se premi [[Look for changes now]].
 
 Le cartelle sono collegate **in sola lettura**, quindi Homejam non può modificarne o eliminarne il contenuto. I file devono essere leggibili dagli altri utenti. Usa `chmod -R o+rX /path/to/music`.
-
-:::note Serve comunque un po’ di spazio
-Per telefoni, feste e casse, Homejam salva nella cartella dei dati anche una copia AAC e la copertina di ogni brano. Servono circa 2 MB per minuto di musica.
-:::
 
 :::details Configurazione manuale
 In `.env` aggiungi `:compose.folders.yaml` alla fine di `COMPOSE_FILE` e indica le cartelle come nell’esempio, poi esegui `docker compose up -d`.
@@ -35,6 +31,15 @@ MUSIC_FOLDER_2=/mnt/nas/flac
 
 Senza Docker usa `MUSIC_FOLDERS=/data/music;/mnt/nas/flac`.
 :::
+
+## Quando viene creata una copia? {#aac}
+::also convertire tutti i brani in anticipo, copie aac, music_copies_gb, spazio cache, primo ascolto lento
+
+Homejam salva le copertine e riproduce direttamente i file FLAC e i file AAC compatibili in M4A o MP4. Crea una copia FLAC degli altri formati lossless come WAV e ALAC e conserva una copia AAC dei formati come MP3 e Opus.
+
+Per i download offline, le feste, gli altoparlanti e i dispositivi senza supporto FLAC serve il formato AAC. Homejam di solito converte i brani lossless alla prima richiesta di AAC, anche per i caricamenti e i CD. Occorrono circa 2 secondi su un PC o 10 su un Raspberry Pi 4. Homejam conserva le copie usate di recente, fino a 5 GB per impostazione predefinita (`MUSIC_COPIES_GB`).
+
+Per avviare subito ogni brano, attiva [[Settings → Admin → Music folders → Convert all songs in advance]] (converti tutti i brani in anticipo). Calcola circa 2 MB per minuto di musica lossless in tutta la libreria. Se disattivi l’opzione, Homejam elimina le copie in eccesso. Per proteggere gli originali, [includi la cartella di musica nei backup sui nodi](backup#contents).
 
 ## Da dove vengono i nomi {#names}
 ::also tag, struttura cartelle, nomi file, artista album titolo, cover.jpg, nomi sbagliati
@@ -52,7 +57,7 @@ Se il file non contiene un’immagine, Homejam usa `cover.jpg`, `folder.jpg`, `f
 ::also rinominare file, spostare file, cambiare tag, file mancante, disco scollegato, smettere di usare
 
 - **File spostato, rinominato o con tag modificati.** Homejam riconosce il brano dal suono. Restano i «Mi piace», le playlist e le correzioni che hai fatto nell’app.
-- **File eliminato.** Puoi ancora ascoltare la copia del brano. Nel pannello di amministrazione vedi quanti brani sono in questa situazione e puoi rimuoverli con un pulsante.
+- **File eliminati.** Li trovi nel pannello di amministrazione, dove puoi rimuovere i brani mancanti. Puoi ancora ascoltare solo quelli con una copia AAC.
 - **Disco scollegato.** Una cartella vuota non cambia nulla. Homejam aspetta che i file tornino disponibili.
 - **Un brano già presente nella libreria da un’altra fonte** aspetta la tua decisione in [Qualità audio](quality).
 - **[[Stop using]]** rimuove i brani dalla libreria, dalle playlist e dai «Mi piace». I file restano.
@@ -69,7 +74,7 @@ Homejam importa in automatico tutto quello che metti in questa cartella. In **Mo
 
 :::details Configurazione manuale
 ```sh title=".env"
-COMPOSE_FILE=compose.yaml:compose.caddy.yaml:compose.music.yaml
+COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.caddy.yaml:compose.music.yaml
 IMPORT_USER=anna
 IMPORT_FOLDER=/srv/music
 IMPORT_PRIVATE=true

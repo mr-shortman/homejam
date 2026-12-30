@@ -2,7 +2,7 @@
 title: Private Songs
 description: Musik, die nur du siehst und hörst, nicht einmal der Admin.
 also: songs verstecken, private musik, geheim, peinliche songs, privatsphäre
-source: b273f5072820
+source: d664a2a759d6
 ---
 ## Privat importieren {#import}
 ::also privat schalter, nur für mich importieren, standard privat
@@ -27,9 +27,11 @@ Wer den Server betreibt, kann natürlich die Dateien auf der Platte sehen. „Pr
 ## Grenzen {#limits}
 ::also private songs party, privates radio, grenzen privater songs
 
-- In einer [Party](party) lassen sich private Songs nicht abspielen.
+- Wenn du einen privaten Song von YouTube oder SoundCloud zu einer [Party](party#online) hinzufügst, können alle dort eine Kopie hören und behalten. Dein Original bleibt privat. Eigene private Dateien kannst du nicht hinzufügen.
 - Für deine eigenen privaten Dateien gibt es kein [Radio](radio), weil der Titel dafür zu YouTube müsste.
 - Hat die Bibliothek denselben Song schon geteilt, benutzt ein privater Import ihn, statt ihn doppelt zu laden.
+
+Private Songs können in verschlüsselten [Node-Backups](backup#nodes) liegen. Als abspielbare Dateien kommen sie nie auf eine Node. Hilft eine Node beim [Laden](nodes#loading), sieht sie die jeweilige Suche oder den Song ohne deinen Kontonamen.
 
 ## Analysieren lassen {#analyze}
 ::also private songs analysieren, klangsuche privat

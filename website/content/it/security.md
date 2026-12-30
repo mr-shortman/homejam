@@ -2,7 +2,7 @@
 title: Sicurezza
 description: Come viene protetto il server e cosa spetta a te.
 also: sicuro, hacker, esposizione a internet, protezione, privacy
-source: 81c268b0ae2b
+source: ce43ce92c034
 ---
 ## Cosa fa Homejam da solo {#built-in}
 ::also forza bruta, limite richieste, protezioni, limite accessi
@@ -25,15 +25,17 @@ source: 81c268b0ae2b
 - Quando finisce una [festa](party) con un link pubblico, chiudila anche nell’app.
 
 ## Quali dati escono dal server {#outgoing}
-::also telemetria, tracciamento, dati inviati, chi vede i miei dati, privacy, cosa vede google
+::also telemetria, tracciamento, chi vede i miei dati, privacy, cosa vede google, suggerimenti spotify, gestore nodo
 
-Homejam non usa telemetria e non ha account su servizi esterni. Il server comunica con l’esterno solo in questi casi.
+Homejam non raccoglie dati di telemetria. I servizi musicali esterni vedono l’indirizzo IP da cui parte la richiesta, che può essere quello del server o di un [nodo](nodes#loading). Homejam non invia il tuo nome utente.
 
-| Destinatario | Quando | Cosa riceve |
+| Servizio | Quando | Cosa |
 |---|---|---|
-| YouTube, YouTube Music | Ricerca, download, radio, nuove uscite | Termini di ricerca e ID dei brani, dall’indirizzo del server |
-| SoundCloud | Quando cerchi lì o incolli un link | Gli stessi dati |
-| Spotify | Importazione tramite link | L’indirizzo della playlist |
-| MusicBrainz, Cover Art Archive | CD, «Find recording» (cerca registrazione) | ID del disco, ISRC o titolo e artista |
+| YouTube, YouTube Music | Ricerche, download, radio, Esplora e novità | Termini di ricerca, ID di brani e artisti |
+| SoundCloud | Ricerca, link e riproduzione | Termini di ricerca e link ai brani |
+| Spotify | Importazione di playlist, radio, Esplora e artisti simili | ID di playlist, brani o artisti, titoli e nomi degli artisti. Spotify fornisce suggerimenti, mai l’audio |
+| MusicBrainz, Cover Art Archive | CD, ricerca di una registrazione | ID del disco, ISRC, titolo e artista o ID della pubblicazione |
 
-Questi servizi vedono solo il server, senza nomi né account Homejam che ti identifichino. Homejam non invia mai di propria iniziativa i titoli dei file privati.
+Per disattivare i suggerimenti di Spotify, lascia vuoto [`SPOTIFY_SEARCH_QUERY_HASH`](configuration#sources). Le importazioni continuano a funzionare.
+
+I [backup sui nodi](backup#nodes) sono cifrati. Chi gestisce un nodo vede le ricerche e i download che gli vengono assegnati, può ascoltare le [copie riproducibili](nodes#copies) e vede l’indirizzo IP degli ascoltatori per lo [streaming diretto](nodes#delivery). Abilita solo le attività che vuoi affidare a quella persona.

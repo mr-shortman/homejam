@@ -2,7 +2,7 @@
 title: Brani privati
 description: Musica che solo tu puoi vedere e ascoltare. Nemmeno l’amministratore può farlo.
 also: nascondere canzoni, musica privata, segreto, piacere proibito, privacy
-source: b273f5072820
+source: d664a2a759d6
 ---
 ## Importare in privato {#import}
 ::also opzione privato, importare solo per me, privato di default
@@ -27,9 +27,11 @@ Naturalmente chi gestisce il server può vedere i file sul disco. L’opzione «
 ## Limiti {#limits}
 ::also brani privati festa, radio privata, limiti brani privati
 
-- Durante una [festa](party) non puoi riprodurre brani privati.
+- Se aggiungi un brano privato di YouTube o SoundCloud a una [festa](party#online), tutti i partecipanti possono ascoltarne e conservarne una copia. L’originale resta privato. Non puoi aggiungere file privati caricati da te.
 - Per i tuoi file privati non è disponibile la [radio](radio), perché bisognerebbe inviare il titolo a YouTube.
 - Se lo stesso brano è già condiviso nella libreria, l’importazione privata usa quello senza creare una seconda copia.
+
+I brani privati possono essere inclusi nei [backup cifrati sui nodi](backup#nodes). Non vengono mai salvati sul nodo come file riproducibili. Un nodo che aiuta a [scaricare musica](nodes#loading) vede la ricerca o il brano che gestisce, senza il nome del tuo account.
 
 ## Far analizzare i brani privati {#analyze}
 ::also analizzare brani privati, ricerca per suono privata

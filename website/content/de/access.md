@@ -2,7 +2,7 @@
 title: Die Adresse wählen
 description: Tailscale, eine eigene Domain oder der Proxy, den du schon hast.
 also: zugang, von außen erreichen, https, fernzugriff, unterwegs
-source: 41463bc17f1d
+source: 465b67b882c1
 ---
 `./setup.sh server` richtet all das ein. Diese Seite erklärt, was dabei passiert und was schiefgehen kann. Eine neue Adresse bedeutet, dass sich alle neu anmelden und sie in ihren Apps unter [[Einstellungen → Konto → Server wechseln]] eintragen.
 
@@ -20,7 +20,7 @@ Wer kein Tailscale hat, kann den Link einer [Party](party#guests) nicht öffnen.
 :::
 
 :::details Von Hand
-Setze in `.env` `COMPOSE_FILE=compose.yaml` und `PUBLIC_URL=https://<rechner>.<tailnet>.ts.net`, dann:
+Setze in `.env` `COMPOSE_FILE=compose.yaml:compose.postgres.yaml` und `PUBLIC_URL=https://<rechner>.<tailnet>.ts.net`, dann:
 
 ```sh
 docker compose up -d
@@ -50,7 +50,7 @@ Starte `./setup.sh server` und wähle den Weg mit eigener Domain und **dem Traef
 Nimm ein Docker-Netzwerk, in dem beide sind, und gib Traefik darin eine feste Adresse.
 
 ```sh title=".env"
-COMPOSE_FILE=compose.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
+COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
 PROXY_NETWORK=music-proxy
 TRUSTED_PROXIES=172.30.251.2
 TRAEFIK_HOST=music.example.com
@@ -60,6 +60,8 @@ TRAEFIK_CERTRESOLVER=letsencrypt
 
 Nimmt Traefik seine Routen aus einer Datei, lass den letzten Teil von `COMPOSE_FILE` und die `TRAEFIK_`-Zeilen weg und schick den Host an `http://homejam:8000`. [docker/traefik.yaml](https://github.com/mr-shortman/homejam/blob/main/docker/traefik.yaml) ist ein vollständiges Beispiel.
 :::
+
+Bei [Nodes](nodes) brauchen große Uploads ausreichend Zeit. Der mitgelieferte Traefik setzt dafür bereits `--entryPoints.websecure.transport.respondingTimeouts.readTimeout=1h`.
 
 ## Ein anderer Proxy {#proxy}
 ::also nginx, caddy, apache, reverse proxy, nginx proxy manager, x-forwarded-proto, websocket, puffern, 502
@@ -74,7 +76,7 @@ Wähle **Mit meinem eigenen Proxy in Docker** oder **ohne Docker**. Das Skript s
 Letztere kommt in `TRUSTED_PROXIES`. Der Proxy muss Folgendes tun:
 
 - **`Host` behalten**, `X-Forwarded-Proto: https` setzen und `X-Forwarded-For` durch die Adresse des Besuchers ersetzen.
-- `/api/events` und `/api/bridge/events` **nicht puffern**. Das sind offene Verbindungen, die jede Änderung sofort bringen.
+- `/api/events`, `/api/bridge/events` und `/api/node/events` **nicht puffern**. Das sind offene Verbindungen, die jede Änderung sofort bringen.
 - **Range-Anfragen durchlassen**, sonst kann niemand in einem Song springen.
 - **Große Uploads erlauben:** 1 GiB pro Audiodatei, 2 GiB für die Modelle des Analyzers.
 - **Nichts gemeinsam zwischenspeichern** und Query-Strings, Einladungen und Party-Links aus seinen Logs heraushalten.

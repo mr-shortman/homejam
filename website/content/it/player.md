@@ -2,7 +2,7 @@
 title: Riproduzione, coda e ordine casuale
 description: Come funziona il lettore e a cosa serve ogni pulsante.
 also: riproduzione, lettore, ascoltare musica, comandi, pulsanti
-source: a6280d064e73
+source: 68d75fd3b733
 ---
 ![La barra del lettore e la coda accanto a una playlist](queue)
 
@@ -45,9 +45,14 @@ Il pulsante passa per tre stati, nell’ordine, disattivato, ripeti tutto e ripe
 ## Dissolvenza incrociata e pause {#crossfade}
 ::also crossfade, gapless, pausa tra brani, dissolvenza, sovrapposizione, silenzio tra canzoni
 
-I brani si susseguono senza pause. Se preferisci che si sovrappongano, attiva [[Settings → Playback → Crossfade songs]] e scegli una durata da 1 a 12 secondi. Per i brani brevi la sovrapposizione dura al massimo un terzo del brano.
+Se preferisci che si sovrappongano, attiva [[Settings → Playback → Crossfade songs]] e scegli una durata da 1 a 12 secondi. Per i brani brevi la sovrapposizione dura al massimo un terzo del brano.
 
 L’opzione non ha effetto nel browser di iPhone o iPad né su Chromecast, Sonos e DLNA.
+
+## Passare al brano successivo {#preload}
+::also precaricamento, brano successivo, dati mobili, salto lento
+
+Quando ha già caricato abbastanza musica per proseguire l’ascolto, l’app prepara l’inizio del brano successivo. Così aspetti meno quando salti un brano. Le app per telefono precaricano circa dieci secondi. I browser decidono quanto caricare. Su iPhone e iPad l’app web salta questo passaggio e potresti sentire una breve pausa.
 
 ## Volume percepito {#loudness}
 ::also normalizzare volume, troppo forte, volume diverso, brani bassi, volume

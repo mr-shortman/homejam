@@ -2,7 +2,7 @@
 title: Die Verwaltung
 description: Alles unter Einstellungen → Verwaltung.
 also: administration, admin seite, server verwalten, admin bereich
-source: 0e19572de0cc
+source: 0cc709756dd3
 ---
 [[Einstellungen → Verwaltung]] sehen nur Admins, im Browser und in der Desktop-App.
 
@@ -16,12 +16,15 @@ source: 0e19572de0cc
 | [[Nutzer]] | [Rollen und löschen](accounts#remove) |
 | [[Einladungen]] | [Links erstellen und widerrufen](accounts#invite) |
 | [[Speicher]] | Wie viel Audio, Cover, Datenbank und Backups brauchen und was frei ist |
+| [[Nodes und Backups]] | [Nodes](nodes) verbinden, Upload und Speicher des Servers begrenzen, den [Backup-Schlüssel](backup#nodes) sichern und den Fortschritt prüfen |
 | [[Musikordner]] | [Ordner benutzen](folders) und nach Änderungen suchen |
 | [[Bibliothek eines anderen Servers]] | [Zwei Server zusammenführen](merge-servers) |
 | [[Klanganalyse]] | [Analyzer](analyzer) und ihr Fortschritt |
 | **yt-dlp** | Version des Teils, der YouTube liest, und wann der letzte Download geklappt hat |
 | [[Cookies]] | Siehe unten |
 | [[Alle Importe]] | Die Downloads aller Nutzer, ohne private |
+
+Solange unter [[Speicher]] noch [[Wird berechnet…]] steht, misst der Server die Ordner im Hintergrund. Die Werte erscheinen von selbst. Ein roter Punkt an den Einstellungen und ein Hinweis auf der Startseite melden Admins [Probleme mit Nodes](backup#nodes).
 
 ## cookies.txt für YouTube {#cookies}
 ::also youtube bot-prüfung, bestätige dass du kein bot bist, roboter, altersbeschränkung, cookies hochladen, netscape format, cookies exportieren

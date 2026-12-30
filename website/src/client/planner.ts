@@ -20,7 +20,7 @@ export interface Plan {
 const DOWNLOAD = "curl -fsSLO https://raw.githubusercontent.com/mr-shortman/homejam/main/setup.sh";
 
 export function plan({ who, proxy, extras }: Answers, text: PlannerTexts): Plan {
-  const has = (extra: string) => extras.includes(extra);
+  const has = (extra: string) => extras.includes(extra) && !(extra === "node" && who === "try");
   const needs = [who === "try" ? text.any : text.linux];
   const read: [string, string][] = [["server.html", text.pages.server]];
   let access = "local";
@@ -43,13 +43,20 @@ export function plan({ who, proxy, extras }: Answers, text: PlannerTexts): Plan 
   const later = [has("speakers") ? "./setup.sh bridge" : "", has("backup") ? "./setup.sh backup nightly" : ""].filter(Boolean);
   if (later.length > 0) commands.push("", `# ${text.here}`, ...later);
   if (has("sound")) commands.push("", `# ${text.pc}`, DOWNLOAD, "bash setup.sh analyzer");
+  if (has("node")) commands.push("", `# ${text.nodeHost}`, DOWNLOAD, "bash setup.sh node");
 
-  const pages = { speakers: "speakers.html", sound: "analyzer.html", folders: "folders.html", disks: "move.html#two-disks", backup: "backup.html#nightly" } as const;
-  const names = { speakers: "speakers", sound: "analyzer", folders: "folders", disks: "move", backup: "backup" } as const;
-  for (const extra of ["speakers", "sound", "folders", "disks", "backup"] as const) {
+  const pages = [
+    ["speakers", "speakers.html", text.pages.speakers],
+    ["sound", "analyzer.html", text.pages.analyzer],
+    ["folders", "folders.html", text.pages.folders],
+    ["disks", "move.html#two-disks", text.pages.move],
+    ["backup", "backup.html#nightly", text.pages.backup],
+    ["node", "nodes.html#setup", text.pages.nodes],
+  ] as const;
+  for (const [extra, page, title] of pages) {
     if (!has(extra)) continue;
     needs.push(text[extra]);
-    read.push([pages[extra], text.pages[names[extra]]]);
+    read.push([page, title]);
   }
   return { needs, commands: commands.join("\n"), read };
 }

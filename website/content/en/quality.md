@@ -17,6 +17,8 @@ also: sound quality, lossless, flac streaming, bitrate, better sound, hifi
 
 What comes from YouTube is never lossless. For that you need your own files, CDs or a music folder. Converting an MP3 to FLAC does not bring back what is missing.
 
+When the server has little upload bandwidth left, it may send AAC for a new stream. A [node](nodes#delivery) can take over some streams. You can [choose a preferred source](nodes#source) on each device.
+
 ## Replace a song with a better file {#replace}
 ::also upgrade quality, replace mp3 with flac, better version, proposals, compare files
 
@@ -33,15 +35,17 @@ Likes, playlists and history stay. The change counts for everybody and removes a
 
 [[Find recording]] in the details of a song asks MusicBrainz which recording it is. Only the ISRC, or title and artist, leave your server for that, never the sound.
 
-## The files on the disk {#names}
-::also where are my songs, readable file names, data/music, export music, use files in other programs, library folder
+## The files on disk {#names}
+::also where are my songs, readable file names, data/music, export music, library folder, one file per song
 
-The originals lie as `Artist/Album/01 - Title.flac` in `music` inside the data folder, so other programs can use them, too. Downloads carry title, artist, album and cover as tags. Files that you uploaded keep every byte.
+Homejam stores shared downloads, uploads and CDs in `music/` under the data folder or `HOMEJAM_MEDIA`. Other players can read files such as `Artist/Album/01 - Title.flac`. Homejam adds the title, artist, album and cover to downloads. Opus files get no cover. Uploads keep their original tags and contents.
 
-Homejam renames a file when you change its song. Do not change anything there yourself; a [music folder](folders) is made for that. Private songs and cut songs are not there but in `audio`, under a number.
-
-To have them elsewhere, append `:compose.library.yaml` to `COMPOSE_FILE` and set `LIBRARY_FOLDER`. That folder is then not part of the backups of `setup.sh`.
-
-:::note How much space?
-Lossless songs exist up to three times: the original, a FLAC for streaming and an AAC copy. With FLAC files the first two are about equal in size.
+:::warning This may be the only copy
+Edit songs in Homejam. It renames the files for you. If you want to manage the files yourself, use a read-only [music folder](folders).
 :::
+
+Private songs, the full recordings of cut songs and playback copies stay in `audio/`. This also includes older uploads for which only a playback copy survives.
+
+To use another disk, append `:compose.library.yaml` to `COMPOSE_FILE` and set `LIBRARY_FOLDER` to a separate folder owned by user 1000. Keep it separate from the read-only music folders. All three [backup methods](backup#contents) include it.
+
+Homejam can stream FLAC and compatible AAC straight from the original, omitting tags and artwork. See [when it makes a copy](folders#aac) and [what happens to older files during an update](updates#storage).

@@ -14,7 +14,7 @@ A computer with **Linux** that is always on: a mini PC, an old laptop, or a Rasp
 | Memory | 2 GB. With the [search by sound](sound-search) 4 GB |
 | Disk | 2 GB for the program, plus your music |
 
-A song has about 4 MB, a lossless one up to 60 MB. So 100 GB hold about 25,000 normal songs.
+At 4 MB per song, 100 GB holds about 25,000 songs before allowing for covers, the database and [playback copies](folders#aac). Lossless songs often take tens of MB each. Plan extra space for [backups](backup#contents) on a separate disk or [node](nodes).
 
 :::note Only a Mac or Windows?
 To look around, choose "Only try it out": that works with Docker Desktop on a Mac, too. For everyday use take Linux. [Speakers](speakers) need it in any case.

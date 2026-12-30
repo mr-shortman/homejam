@@ -23,7 +23,7 @@ The app notices by itself that the server is gone and shows what is on the devic
 - like songs, change, create and delete playlists. All that is sent later
 - listen as usual. The plays arrive later with the right time
 
-You need a connection for searching YouTube, importing, radios and parties, and for following, forking and merging playlists.
+You need a connection for online searches, [Explore](explore), imports, radios and parties, and for following, forking and merging playlists.
 
 If a change is not possible any more later, for example because the playlist was deleted, the app tells you.
 
@@ -45,7 +45,9 @@ If a change is not possible any more later, for example because the playlist was
 ## Mobile data {#data}
 ::also data usage, wifi only, mobile data, cache, how much data
 
-A song has about 4 MB, a lossless one up to 60 MB. The phone apps keep up to 1 GB of what you streamed, so a playlist you hear again costs no data. That is no download: the system may delete it at any time.
+Allow about 4 MB per song and up to 60 MB for a lossless one. The phone apps can preload about 10 seconds of the next song, even if you skip it.
+
+Android caches streamed audio. On iPhone, the app can also fetch the next AAC song as a file halfway through the current song, so the beginning may load twice. Each app keeps up to 1 GB temporarily. For reliable offline playback, download the music explicitly.
 
 ## Log out and change accounts {#logout}
 ::also do downloads stay, downloads deleted, logging out

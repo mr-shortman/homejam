@@ -2,7 +2,7 @@
 title: Dein erster Abend
 description: Von null bis zum ersten Song auf dem Handy.
 also: erste schritte, loslegen, anfangen, anleitung, anfänger
-source: 91e0871e5346
+source: 17eecc9678e0
 ---
 Das ist der kurze Weg. Jeder Schritt führt zu der Seite mit den Einzelheiten.
 
@@ -17,7 +17,7 @@ Das ist der kurze Weg. Jeder Schritt führt zu der Seite mit den Einzelheiten.
 
 2. **Melde dich an.** Öffne die Adresse, die das Skript am Ende zeigt, mit dem Konto, das du gerade angelegt hast. Dieses erste Konto ist der Admin.
 
-3. **Hol dir den ersten Song.** Tippe einen Namen in die Suche und dann auf den Pfeil neben einem Treffer von YouTube Music. Ein paar Sekunden später ist er in deiner Bibliothek. [Mehr zur Suche](search)
+3. **Hör deinen ersten Song.** Suche nach einem Titel und tippe unter [[Auf YouTube Music]] darauf. Mit dem **Plus** daneben behältst du ihn in deiner Bibliothek. [Mehr zur Suche](search)
 
 4. **Bring deine Playlists mit.** Füge den Link einer öffentlichen Spotify-Playlist in die Suche ein. Homejam findet die Songs, du prüfst die Treffer. [Mehr zu Spotify](spotify)
 
@@ -26,7 +26,7 @@ Das ist der kurze Weg. Jeder Schritt führt zu der Seite mit den Einzelheiten.
 6. **Lade jemanden ein.** [[Einstellungen → Verwaltung → Einladung erstellen]] macht einen Link für genau ein Konto. [Mehr zu Konten](accounts)
 
 :::tip In der ersten Woche erledigen
-Richte ein [Backup](backup) ein. Der Server hebt zwar Kopien seiner Datenbank auf, aber auf derselben Platte wie die Musik.
+Richte ein [Backup](backup) auf einer anderen Platte oder einem anderen Rechner ein. Die täglichen Datenbankkopien im Datenordner enthalten keine Musik.
 :::
 
 ## Sieben Dinge, die man leicht übersieht {#tips}

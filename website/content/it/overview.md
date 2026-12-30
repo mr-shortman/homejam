@@ -2,9 +2,11 @@
 title: Cos’è Homejam?
 description: Un servizio musicale come Spotify, che gira a casa tua e appartiene a te.
 also: informazioni, introduzione, alternativa a spotify, come funziona, funzioni
-source: b61d182622d2
+source: eb6d9521b539
 ---
 Homejam è un servizio musicale che gestisci tu. Un computer di casa conserva i brani e puoi ascoltarli dal telefono, dal browser o dalle casse. Ogni persona della tua famiglia o della tua cerchia di amici ha un account.
+
+[Inizia dal primo brano](quickstart) o [pianifica l’installazione](plan#planner).
 
 ![La pagina iniziale di Homejam con gli ultimi brani che hai ascoltato](home)
 
@@ -17,7 +19,7 @@ Homejam è un servizio musicale che gestisci tu. Un computer di casa conserva i 
 | **Ascoltare ovunque** | Dal browser, su Linux, Windows, Android e iPhone, anche [offline](offline) e senza perdita di qualità se lo consente la fonte |
 | **Controllare tutto da qualsiasi dispositivo** | Ogni dispositivo [controlla tutti gli altri](devices). Con un programmino in più puoi controllare anche [Chromecast, Sonos, DLNA e Snapcast](speakers) |
 | **Fare festa insieme** | A una [festa](party) tutti condividono la stessa coda. Agli ospiti basta un link per aggiungere brani, anche senza account |
-| **Scoprire musica** | [Radio](radio) che partono da un brano, novità degli artisti che ti piacciono e [ricerca per atmosfera](sound-search) |
+| **Scoprire musica** | In [Esplora](explore) trovi consigli quotidiani, mix e novità. Puoi anche avviare una [radio](radio) o [cercare per atmosfera](sound-search) |
 | **Tenere qualcosa per te** | Solo tu vedi i [brani privati](private). Non li vede nemmeno l’amministratore |
 
 ## I componenti e come funzionano insieme {#parts}
@@ -25,10 +27,11 @@ Homejam è un servizio musicale che gestisci tu. Un computer di casa conserva i 
 
 ::diagram
 
-- **Il server** è il cuore di Homejam. Scarica, conserva e trasmette la musica in streaming. È l’unico componente indispensabile.
-- **Le app** sono quelle che usi ogni giorno. Si collegano solo al server.
+- **Il server** scarica, conserva e trasmette la musica. L’installazione include il [database PostgreSQL](database) per account, playlist e dettagli dei brani.
+- **Le app** si collegano al tuo server. Possono anche riprodurre i brani direttamente da un nodo.
 - **Il bridge** è facoltativo. Gira a casa tua e permette al server di riprodurre musica sulle [casse](speakers).
 - **L’analizzatore** è facoltativo. Gira su un computer più potente e ascolta ogni brano una volta per consentire la [ricerca per suono](analyzer).
+- **Un [nodo](nodes)** su un altro computer può conservare [backup](backup#nodes) cifrati, aiutare con i download e trasmettere brani.
 
 ## Cosa manca {#not}
 ::also testi canzoni, video, podcast, statistiche, subsonic, funzioni mancanti, limiti, app macos, alexa

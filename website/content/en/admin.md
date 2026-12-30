@@ -15,12 +15,15 @@ also: administration, admin page, manage server, admin panel
 | [[Users]] | [Roles and deleting](accounts#remove) |
 | [[Invites]] | [Create and revoke links](accounts#invite) |
 | [[Storage]] | How much audio, covers, database and backups need, and what is free |
+| [[Nodes and backups]] | Connect [nodes](nodes), set the server’s upload and storage limits, save the [backup key](backup#nodes) and check progress |
 | [[Music folders]] | [Put folders into use](folders) and look for changes |
 | [[Library of another server]] | [Merge two servers](merge-servers) |
 | [[Sound analysis]] | [Analyzers](analyzer) and their progress |
 | **yt-dlp** | Version of the part that reads YouTube, and when the last download worked |
 | [[Cookies]] | Below |
 | [[All imports]] | The downloads of all users, without private ones |
+
+While [[Storage]] says [[Calculating…]], the server is measuring its folders in the background. The figures appear automatically. A red dot on the settings and a warning on the home page tell admins about [node problems](backup#nodes).
 
 ## cookies.txt for YouTube {#cookies}
 ::also youtube bot check, sign in to confirm you're not a bot, age restricted, cookies upload, netscape format, cookie export

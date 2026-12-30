@@ -11,7 +11,7 @@ The headings are the messages exactly as the app shows them.
 ::error bot_detected
 YouTube takes the server for a robot. An admin uploads a [cookies.txt](admin#cookies). Downloads that wait go on by themselves then.
 ::error youtube_rate_limited
-Too many downloads in a short time. All of them wait and go on by themselves, after 15 minutes at first. Trying again makes it longer. [More](downloads#pace)
+This connection pauses. If no other one is available, Homejam tries again automatically after 15 minutes. [Download limits](downloads#pace)
 ::error age_restricted
 YouTube wants to see a grown-up account. A [cookies.txt](admin#cookies) helps, or choose [another source](edit-songs#source) for the song.
 ::error video_private
@@ -37,9 +37,11 @@ Sets and profiles of SoundCloud and albums of Spotify do not work. [What works](
 ::also search errors, spotify errors, youtube music errors
 
 ::error ytmusic_rate_limited
-Everybody on the server shares one limit. Wait a few minutes. Meanwhile regular YouTube may work.
+Wait a few minutes or switch to regular YouTube in the search.
 ::error ytmusic_unavailable
 Usually over soon. If it stays, [update the server](updates).
+::error ytmusic_not_found
+Search again or choose [another source](search#sources).
 ::error spotify_playlist_not_found
 Make the playlist public in Spotify, or take a [CSV file](spotify#csv).
 ::error spotify_unavailable
@@ -84,10 +86,50 @@ Only speakers of [Snapcast](snapcast#rooms) can be ticked together.
 An iPhone only listens to its own buttons.
 ::error player_conflict
 Somebody or another device was faster. Do it once more.
+::error too_many_borrowed
+[Keep](radio#keep) your favorites, then clear the queue before adding more.
 ::error invalid_bridge_token
 The bridge was deleted in the app, or `SESSION_SECRET` changed. Run `./setup.sh bridge` again.
 ::error unknown_model
 [Update](updates) the server and the analyzer.
+
+## Nodes and backups {#nodes}
+::also node error, restic, backup key lost, line busy
+
+::error node_not_found
+Check the list of [nodes](nodes#setup). A removed node needs a new token.
+::error restic_missing
+[Update](updates) the server image. Without Docker, install restic on the server.
+::error backup_key_not_saved
+Store the [backup key](backup#nodes) away from the server and confirm you have done so.
+::error backup_key_missing
+Enter your saved key under [[Nodes and backups]]. Only that key can open the existing backups.
+::error wrong_backup_key
+Use the original server’s backup key. The node token beginning with `bd_` only connects the node.
+::error line_busy
+Try again later. An admin can check the [upload limit](nodes#delivery).
+::error node_has_only_copies
+[Empty the node](nodes#space) before removing it. Leave it online until the songs are back.
+
+## Library transfers {#transfer}
+::also library transfer error, merge failed, proxy
+
+::error invalid_transfer_token
+Get a [new code](merge-servers#steps) from the receiving server.
+::error transfer_unreachable
+Check that the sender can reach the receiving server at its public address.
+::error transfer_too_new
+[Update](updates) the receiving server first.
+::error transfer_invalid
+Check the sending server’s log and database. Start a fresh transfer with a new snapshot.
+::error transfer_proxy
+Check the upload limit and login rules on the proxy, then [retry the transfer](merge-servers#retry).
+::error transfer_receiver_full
+[Free up space](troubleshooting#disk-full) on the receiving server. The sender will resume.
+::error transfer_sender_storage
+Check that the sender’s music disk is mounted and readable. The sender keeps trying.
+::error storage_failed
+Check the receiving server’s disk, write permissions and log. The sender keeps trying.
 
 ## Account {#account}
 ::also login errors, invite errors
@@ -111,7 +153,13 @@ Taking it away from them is not possible. You can [delete](library#delete) a son
 ::also party errors, radio errors
 
 ::error guest_limit
-Wait until one of them has played.
+Each guest can have 5 songs waiting. Remove a request or wait until one plays.
+::error party_full
+The party has reached 100 guests. Wait until someone leaves.
+::error party_queue_full
+Up to 1000 songs can be waiting. Remove a few or let them play.
+::error party_library_only
+Choose a shared song. The host can allow [online requests](party#guests).
 ::error no_party_speaker
 Choose at least one device under [[Speakers]] in the party.
 ::error device_not_supported

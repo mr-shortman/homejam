@@ -2,9 +2,9 @@
 title: Radio
 description: Beginne mit einem Song und hör, was dazu passt, auch Songs, die du nicht kennst.
 also: empfehlungen, musik entdecken, ähnliche songs, song radio, autoplay, neue musik
-source: 9279c130db7f
+source: f78c4fc8bcfe
 ---
-Wähle [[Zum Radio]] im Menü eines Songs. Er spielt sofort, und Homejam fügt passende Songs hinzu: von YouTube Music und aus deiner Bibliothek.
+Wähle [[Zum Radio]] im Menü eines Songs. Homejam startet mit diesem Song und ergänzt passende Musik aus deiner Bibliothek und von YouTube Music. Spotify kann weitere Vorschläge liefern. Die Musik dazu kommt von YouTube Music. Das Radio funktioniert auch ohne Spotify.
 
 ![Die Seite eines Radios mit seinen Songs](radio)
 
@@ -35,6 +35,8 @@ Unter dem Kopf der Seite stehen [[Wie der Song]], [[Trauriger]], [[Fröhlicher]]
 ::also radio hört auf, mehr songs, 125 songs, endloses radio
 
 Von selbst bekommt ein Radio bis zu 125 Songs, dann endet es. [[Mehr Songs]] am Ende der Liste holt weitere, so oft du magst.
+
+Homejam lädt die ganze aktuelle Liste im Hintergrund, auch wenn du das Radio pausierst. In der Warteschlange siehst du bis zu drei kommende Radiosongs. Ein fertiger Song kann einen überholen, der noch lädt.
 
 ## Wiederfinden {#list}
 ::also radio liste, radio ausblenden, zehn radios, radios bei playlists

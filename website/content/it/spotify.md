@@ -2,9 +2,11 @@
 title: Importare le playlist di Spotify
 description: Homejam cerca i brani su YouTube Music e tu controlli che siano quelli giusti.
 also: importare da spotify, passare da spotify, trasferire playlist, brani che mi piacciono spotify, csv
-source: a0d1ec1648b6
+source: 090f796aff9e
 ---
 Homejam non prende l’audio da Spotify. Legge l’elenco dei brani e li cerca uno per uno su YouTube Music.
+
+Il server può chiedere suggerimenti a Spotify anche per la [radio](radio), [Esplora](explore) e gli [artisti simili](search#albums). Non serve accedere a Spotify né importare una playlist.
 
 ## Con un link {#link}
 ::also playlist pubblica, link artista, condividere link

@@ -22,6 +22,7 @@ The round button with your initial at the top right opens the settings. What con
 | [[Normalize volume]] | [Loud songs are turned down](player#loudness) |
 | [[Crossfade songs]] | [Overlap](player#crossfade) of 1 to 12 seconds |
 | [[Smart Shuffle]] | How many songs come [before the next suggestion](player#smart-shuffle) |
+| [[Songs come first from]] | [Choose the preferred source on this device](nodes#source) when a node offers direct streaming |
 
 ## Devices {#devices}
 ::also device settings, autostart setting, bridge settings, speaker settings

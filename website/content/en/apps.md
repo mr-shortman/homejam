@@ -10,7 +10,7 @@ also: install app, phone app, download app, client
 
 | | Browser | Desktop | Android | iPhone app |
 |---|---|---|---|---|
-| Play, search, playlists, radio, party | ✓ | ✓ | ✓ | ✓ |
+| Play, search, playlists, radio, Explore, party | ✓ | ✓ | ✓ | ✓ |
 | Listen offline | ✓ | ✓ | ✓ | ✓ |
 | Downloads go on while it is closed | – | – | ✓ | ✓ |
 | Crossfade | ✓, not on iPhone | ✓ | ✓ | ✓ |

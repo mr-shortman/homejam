@@ -7,24 +7,26 @@ There is one search field for everything. Your own library comes first, then wha
 
 ![The search with results from the library and YouTube Music](search)
 
-## Add a song {#song}
-::also download a song, get a song, arrow button
+## Listen first or keep a song {#song}
+::also play a search result, listen without importing, plus button, download a song, borrowed songs, check mark, listen to search results
 
-1. Type a name. Typos are fine: "metalika" finds Metallica.
-2. Scroll to [[On YouTube Music]].
-3. Tap the arrow next to the song.
+1. Type a name. Even “metalika” finds Metallica.
+2. Under [[On YouTube Music]], tap the **title**. A circle shows while the server loads the song. Only that song plays. In a [party](party#online) it joins the queue instead.
+3. To add it to your library, tap the **plus**. You can do this without listening first. A check mark means it's already there. [Downloads](downloads) shows progress.
 
-The song appears under [Downloads](downloads) and is ready after some seconds. If the library has it already, it says so.
+Just listening borrows the song for about **48 hours**. Only you see it. [[Keep]], a like or adding it to a playlist also saves it. To listen without a connection, [download it to your device](offline#download) afterwards.
 
 ## Whole albums and artists {#albums}
 ::also download album, discography, all songs of an artist, singles, ep, select releases
 
 Tap an album or an artist under [[On YouTube Music]].
 
-- **Album:** [[Download album]] loads all songs, or take single ones.
+- Open an album and tap [[Play]] to [listen through it](explore#play). [[Download album]] adds every song to your library.
 - **Artist:** tick the albums, EPs and singles you want, at most 200 at once. Songs of a single that are already on a chosen album are skipped. Marks show what you have completely or partly.
 
 Album and artist downloads create no playlist. The songs are under [[Artists]] and [[Albums]] in the library.
+
+On a YouTube Music artist page, [[Similar artists]] combines suggestions from YouTube Music and Spotify. Tap a name to open that artist’s releases.
 
 :::tip Everything new from an artist
 [Like the artist](home#subscribe), and new releases come by themselves.
@@ -35,7 +37,7 @@ Album and artist downloads create no playlist. The songs are under [[Artists]] a
 
 YouTube Music does not have everything. The switch [[Search on]] above the online results changes to regular **YouTube** or **SoundCloud**, for remixes, live recordings and small artists. The app remembers your choice.
 
-With such videos you can choose title and times before the download, for example to leave out a long intro. On SoundCloud many official songs are missing, because it only plays them in its own app.
+Tap the title to listen or the picture to open the original page. In the web app, use the scissors to set the title and start and end times before importing. Some SoundCloud songs only play in its own app.
 
 ## Paste a link {#links}
 ::also import link, url, youtube playlist, which links work, paste, several links

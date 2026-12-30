@@ -2,7 +2,7 @@
 title: Startseite und Neuerscheinungen
 description: Wo du weiterhörst, und wie neue Musik deiner Künstler von selbst kommt.
 also: startseite, home, für dich, empfehlungen, täglich
-source: b892d009a20b
+source: 088e64e856fc
 ---
 ## Was die Reihen bedeuten {#rows}
 ::also zuletzt gehört, für dich, noch nicht gehört, lange nicht gehört, alben für heute, warum wird mir das vorgeschlagen
@@ -11,6 +11,7 @@ source: b892d009a20b
 |---|---|
 | Künstler | Wen du zuletzt gehört hast |
 | [[Zuletzt gehört]] | Playlists, Alben und Radios, aus denen die Musik kam. Ein Tipp öffnet die Seite |
+| [[Entdecken]] | [Tägliche Vorschläge, ähnliche Künstler und Mixe](explore) außerhalb deiner Bibliothek |
 | [[Neuerscheinungen]] | Die letzten 60 Tage von Künstlern, die du likest, deren Songs du likest oder deren Alben Favoriten sind |
 | [[Für dich]] | Songs wie einer, den du gehört hast, Alben für heute, nie gehörte Songs und lange nicht gehörte |
 | [[Neu dazugekommen]] | Neu in der Bibliothek |

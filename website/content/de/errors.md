@@ -2,7 +2,7 @@
 title: Fehlermeldungen
 description: Jede Meldung der App, die eine Erklärung braucht, mit dem, was hilft.
 also: fehler, meldung, code, was bedeutet das
-source: d49f2041556d
+source: 4ae5a4093ee5
 ---
 Die Überschriften sind die Meldungen genau so, wie die App sie zeigt.
 
@@ -12,7 +12,7 @@ Die Überschriften sind die Meldungen genau so, wie die App sie zeigt.
 ::error bot_detected
 YouTube hält den Server für einen Roboter. Ein Admin lädt eine [cookies.txt](admin#cookies) hoch. Wartende Downloads gehen dann von selbst weiter.
 ::error youtube_rate_limited
-Zu viele Downloads in kurzer Zeit. Alle warten und gehen von selbst weiter, zuerst nach 15 Minuten. Erneutes Versuchen macht es länger. [Mehr](downloads#pace)
+Dieser Anschluss pausiert. Ist kein anderer verfügbar, versucht es Homejam nach 15 Minuten automatisch wieder. [Downloadlimits](downloads#pace)
 ::error age_restricted
 YouTube will ein erwachsenes Konto sehen. Eine [cookies.txt](admin#cookies) hilft, oder wähle für den Song [eine andere Quelle](edit-songs#source).
 ::error video_private
@@ -38,9 +38,11 @@ Sets und Profile von SoundCloud und Alben von Spotify gehen nicht. [Was geht](se
 ::also suche fehler, spotify fehler, youtube music fehler
 
 ::error ytmusic_rate_limited
-Alle auf dem Server teilen sich eine Grenze. Warte ein paar Minuten. Solange geht vielleicht das normale YouTube.
+Warte ein paar Minuten oder wechsle in der Suche zum normalen YouTube.
 ::error ytmusic_unavailable
 Meist bald vorbei. Bleibt es dabei, [aktualisiere den Server](updates).
+::error ytmusic_not_found
+Suche erneut oder wähle [eine andere Quelle](search#sources).
 ::error spotify_playlist_not_found
 Mach die Playlist in Spotify öffentlich, oder nimm eine [CSV-Datei](spotify#csv).
 ::error spotify_unavailable
@@ -85,10 +87,50 @@ Nur Lautsprecher von [Snapcast](snapcast#rooms) lassen sich zusammen anhaken.
 Ein iPhone hört nur auf seine eigenen Tasten.
 ::error player_conflict
 Jemand oder ein anderes Gerät war schneller. Mach es noch einmal.
+::error too_many_borrowed
+[Behalte](radio#keep) deine Favoriten und leere die Warteschlange, bevor du weitere Songs hinzufügst.
 ::error invalid_bridge_token
 Die Bridge wurde in der App gelöscht, oder `SESSION_SECRET` hat sich geändert. Starte `./setup.sh bridge` noch einmal.
 ::error unknown_model
 [Aktualisiere](updates) den Server und den Analyzer.
+
+## Nodes und Backups {#nodes}
+::also fehler node, restic, backup-schlüssel verloren, leitung ausgelastet
+
+::error node_not_found
+Prüfe die Liste der [Nodes](nodes#setup). Eine entfernte Node braucht einen neuen Token.
+::error restic_missing
+[Aktualisiere](updates) das Server-Image. Ohne Docker installierst du restic auf dem Server.
+::error backup_key_not_saved
+Bewahre den [Backup-Schlüssel](backup#nodes) getrennt vom Server auf und bestätige das in der Verwaltung.
+::error backup_key_missing
+Gib unter [[Nodes und Backups]] den gesicherten Schlüssel ein. Nur er öffnet die bisherigen Backups.
+::error wrong_backup_key
+Verwende den Backup-Schlüssel des ursprünglichen Servers. Der Node-Token mit `bd_` am Anfang dient nur zum Verbinden.
+::error line_busy
+Versuche es später erneut. Ein Admin kann die [Upload-Grenze](nodes#delivery) prüfen.
+::error node_has_only_copies
+[Leere die Node](nodes#space) vor dem Entfernen. Lass sie online, bis die Songs zurück sind.
+
+## Bibliotheken übertragen {#transfer}
+::also übertragungsfehler, zusammenführen fehlgeschlagen, proxy
+
+::error invalid_transfer_token
+Hol dir auf dem empfangenden Server einen [neuen Code](merge-servers#steps).
+::error transfer_unreachable
+Prüfe, ob der Sender die öffentliche Adresse des Empfängers erreicht.
+::error transfer_too_new
+[Aktualisiere](updates) zuerst den empfangenden Server.
+::error transfer_invalid
+Prüfe das Protokoll und die Datenbank des Senders. Starte eine neue Übertragung mit einem frischen Abbild.
+::error transfer_proxy
+Prüfe Upload-Limit und Anmeldung am Proxy und [wiederhole die Übertragung](merge-servers#retry).
+::error transfer_receiver_full
+[Schaffe Platz](troubleshooting#disk-full) auf dem empfangenden Server. Der Sender macht von selbst weiter.
+::error transfer_sender_storage
+Prüfe, ob die Musikplatte des Senders eingebunden und lesbar ist. Der Sender versucht es weiter.
+::error storage_failed
+Prüfe Festplatte, Schreibrechte und Protokoll des Empfängers. Der Sender versucht es weiter.
 
 ## Konto {#account}
 ::also anmeldung fehler, einladung fehler
@@ -112,7 +154,13 @@ Ihn anderen wegzunehmen geht nicht. Einen Song, den du importiert hast, kannst d
 ::also party fehler, radio fehler
 
 ::error guest_limit
-Warte, bis einer davon gelaufen ist.
+Jeder Gast darf 5 Songs in der Warteschlange haben. Entferne einen Wunsch oder warte, bis einer spielt.
+::error party_full
+Die Party hat schon 100 Gäste. Warte, bis jemand geht.
+::error party_queue_full
+Bis zu 1000 Songs können warten. Entferne ein paar oder lass sie spielen.
+::error party_library_only
+Wähle einen gemeinsamen Song. Der Gastgeber kann [Online-Wünsche](party#guests) erlauben.
 ::error no_party_speaker
 Wähle in der Party unter [[Lautsprecher]] mindestens ein Gerät.
 ::error device_not_supported

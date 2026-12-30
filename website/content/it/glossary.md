@@ -2,7 +2,7 @@
 title: Le parole di questa guida
 description: Brevi spiegazioni per tutto ciò che è tecnico.
 also: glossario, termini, significato, definizione, dizionario
-source: 1e9174d0cb0a
+source: c818d4f793bf
 ---
 Per ascoltare musica non serve conoscere queste parole. Compaiono solo dove si configura o si gestisce un server.
 
@@ -15,9 +15,10 @@ Per ascoltare musica non serve conoscere queste parole. Compaiono solo dove si c
 | **Amministratore** | Un account che può invitare e rimuovere altri utenti e vede le impostazioni del server. Il primo account lo è |
 | **Bridge** | Un piccolo programma a casa tua che riproduce la musica sulle [casse](speakers) |
 | **Analizzatore** | Un programma che ascolta ogni brano una volta, per la [ricerca per suono](analyzer) |
+| **Nodo** | Un [programma facoltativo su un altro computer](nodes) per backup, download e streaming |
 | **Importazione** | Portare musica nella libreria, da qualsiasi parte arrivi |
 | **Download** | Due cose: ciò che il server scarica da YouTube e ciò che il telefono conserva per l’ascolto [offline](offline) |
-| **Originale** | L’audio esattamente come è arrivato. Il server lo conserva e ne fa copie per l’ascolto |
+| **Originale** | Il file così come lo hai caricato. Homejam può [riprodurre direttamente alcuni formati](quality#names) |
 
 ## Server e rete {#network-terms}
 ::also cos’è docker, cos’è https, cos’è un dominio, cos’è un reverse proxy, cos’è tailscale

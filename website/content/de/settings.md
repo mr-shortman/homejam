@@ -2,7 +2,7 @@
 title: Jede Einstellung erklärt
 description: Alle Schalter der App, in ihrer Reihenfolge.
 also: einstellungen, optionen, schalter, konfiguration der app
-source: 1ecb985e676f
+source: 2c5ff9a03959
 ---
 Der runde Knopf mit deinem Anfangsbuchstaben oben rechts öffnet die Einstellungen. Was dein Konto betrifft, gilt auf allen Geräten, was ein Gerät betrifft, bleibt dort.
 
@@ -23,6 +23,7 @@ Der runde Knopf mit deinem Anfangsbuchstaben oben rechts öffnet die Einstellung
 | [[Lautstärke normalisieren]] | [Laute Songs werden leiser](player#loudness) |
 | [[Titel überblenden]] | [Überlappung](player#crossfade) von 1 bis 12 Sekunden |
 | [[Smart Shuffle]] | Wie viele Songs [vor dem nächsten Vorschlag](player#smart-shuffle) kommen |
+| [[Songs kommen zuerst von]] | [Bevorzugte Quelle für dieses Gerät wählen](nodes#source), sobald eine Node direkt streamen kann |
 
 ## Geräte {#devices}
 ::also geräte einstellungen, autostart einstellung, bridge einstellungen, lautsprecher einstellungen

@@ -10,6 +10,7 @@ also: start page, home, for you, recommendations, daily
 |---|---|
 | Artists | Whom you heard last |
 | [[Recently played]] | Playlists, albums and radios the music came from. A tap opens the page |
+| [[Explore]] | [Daily suggestions, similar artists and mixes](explore) outside your library |
 | [[New releases]] | The last 60 days from artists you like, whose songs you like or whose albums are favorites |
 | [[For you]] | Songs like one you heard, albums for today, songs you never heard, and songs you have not heard in a while |
 | [[Recently added]] | New in the library |

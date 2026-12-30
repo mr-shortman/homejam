@@ -14,9 +14,10 @@ Nobody has to know these words to listen to music. They only appear where somebo
 | **Admin** | An account that may invite and remove others and see the server settings. The first account is one |
 | **Bridge** | A small program at home that plays on [speakers](speakers) |
 | **Analyzer** | A program that listens to every song once, for the [search by sound](analyzer) |
+| **Node** | An optional [program on another computer](nodes) for backups, downloads and streaming |
 | **Import** | Bringing music into the library, no matter from where |
 | **Download** | Two things: what the server loads from YouTube, and what your phone keeps for [offline](offline) |
-| **Original** | The audio exactly as it arrived. The server keeps it and makes copies for playing |
+| **Original** | The file as you uploaded it. Homejam can [play some formats directly](quality#names) |
 
 ## Server and network {#network-terms}
 ::also what is docker, what is https, what is a domain, what is a reverse proxy, what is tailscale

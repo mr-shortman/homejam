@@ -2,7 +2,7 @@
 title: Die Apps holen
 description: Für Browser, Android, iPhone, Linux und Windows.
 also: app installieren, handy app, app herunterladen, client
-source: 3e41bd3fa094
+source: a083cb650de6
 ---
 `./setup.sh apps` auf dem Server führt dich und zeigt einen QR-Code fürs Handy. Jede App beginnt mit denselben zwei Schritten: die **Adresse deines Servers**, dann deine **Anmeldung**. Mit Tailscale muss das Gerät zuerst im Tailnet sein.
 
@@ -11,7 +11,7 @@ source: 3e41bd3fa094
 
 | | Browser | Desktop | Android | iPhone-App |
 |---|---|---|---|---|
-| Abspielen, suchen, Playlists, Radio, Party | ✓ | ✓ | ✓ | ✓ |
+| Abspielen, suchen, Playlists, Radio, Entdecken, Party | ✓ | ✓ | ✓ | ✓ |
 | Offline hören | ✓ | ✓ | ✓ | ✓ |
 | Downloads laufen weiter, wenn sie zu ist | – | – | ✓ | ✓ |
 | Überblenden | ✓, nicht am iPhone | ✓ | ✓ | ✓ |

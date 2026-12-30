@@ -2,7 +2,7 @@
 title: Den Server installieren
 description: Zwei Befehle, ein paar Fragen, fertig.
 also: installation, setup.sh, docker, wie installiere ich homejam
-source: f0ec6290cbe0
+source: ee5c0002af67
 ---
 ## Zwei Befehle {#commands}
 ::also installationsbefehl, herunterladen, curl, skript
@@ -20,6 +20,8 @@ Wähle **Den Server betreiben**. Das Skript installiert Docker, falls es fehlt, 
 Lies es vorher, wenn du magst: `less setup.sh`. Es ändert nur seinen eigenen Ordner, installiert nur, was du erlaubst, und fragt vor jedem Schritt, der mehr Rechte braucht.
 :::
 
+Das Skript richtet [PostgreSQL](database#local) samt Passwort für dich ein. Läuft dein Server noch mit SQLite, folge der [Anleitung zum Umstieg](database#upgrade).
+
 ## Die Fragen {#questions}
 ::also fragen bei der einrichtung, was soll ich antworten, optionen beim setup
 
@@ -31,7 +33,7 @@ Mit [k:Enter] nimmst du den Vorschlag.
 | **Adresse** | Deine Domain, etwa `music.example.com`. Mit Tailscale findet das Skript sie selbst heraus |
 | **Ordner für Datenbank und Cover** | Klein, mag eine schnelle Platte. Bei nur einer Platte passt der Vorschlag |
 | **Ordner für die Musik** | Derselbe, oder einer auf einer [großen zweiten Platte](move#two-disks) |
-| **Weitere Einstellungen?** | [Musikordner](folders), Grenzen für Downloads, Suche nach Klang. Kann warten |
+| **Weitere Einstellungen?** | Bei der ersten Einrichtung kannst du eine [externe Datenbank](database#external) wählen. [Musikordner](folders), Downloadlimits und Klangsuche kannst du später ändern |
 | **Das Admin-Konto gleich hier anlegen?** | Ja legt es sofort an. Nein gibt dir einen Link für den Browser |
 | **Die Android-App von deinem Server verteilen?** | Ja: Handys finden die App in den Einstellungen und aktualisieren sich von dort |
 | **Von diesem Rechner aus auf Lautsprechern spielen?** | Richtet gleich die [Bridge](speakers) ein. Kann warten |

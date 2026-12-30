@@ -2,7 +2,7 @@
 title: La tua prima serata
 description: Da zero al primo brano sul telefono.
 also: da dove comincio, iniziare, primi passi, guida, principianti
-source: 91e0871e5346
+source: 17eecc9678e0
 ---
 Ecco il percorso più breve. A ogni passaggio trovi il link alla pagina con i dettagli.
 
@@ -17,7 +17,7 @@ Ecco il percorso più breve. A ogni passaggio trovi il link alla pagina con i de
 
 2. **Accedi.** Apri l’indirizzo che lo script mostra alla fine e accedi con l’account appena creato. Il primo account è quello di amministratore.
 
-3. **Aggiungi il primo brano.** Scrivi un nome nella ricerca e tocca la freccia accanto a un risultato di YouTube Music. Dopo qualche secondo trovi il brano nella libreria. [Come funziona la ricerca](search)
+3. **Ascolta il primo brano.** Cerca un titolo e toccalo tra i risultati di [[On YouTube Music]]. Tocca il **più** accanto al titolo per tenerlo nella libreria. [Come funziona la ricerca](search)
 
 4. **Porta con te le tue playlist.** Incolla nella ricerca il link a una playlist pubblica di Spotify. Homejam trova i brani e tu controlli che siano quelli giusti. [Importare da Spotify](spotify)
 
@@ -26,7 +26,7 @@ Ecco il percorso più breve. A ogni passaggio trovi il link alla pagina con i de
 6. **Invita qualcuno.** Con [[Settings → Admin → Create invite]] crei un link valido per un solo account. [Gestire gli account](accounts)
 
 :::tip Da fare nella prima settimana
-Configura un [backup](backup). Il server conserva copie del database, ma sullo stesso disco della musica.
+Configura un [backup](backup) su un altro disco o computer. Le istantanee giornaliere del database nella cartella dei dati escludono la musica.
 :::
 
 ## Sette funzioni che possono sfuggirti {#tips}

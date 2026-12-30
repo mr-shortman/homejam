@@ -1,24 +1,46 @@
-# The website with the documentation
+# Homejam documentation
 
-Static pages from Markdown, for GitHub Pages or any other place. No framework: `src/build.ts` and Node are enough.
+The [user guide](https://mr-shortman.github.io/homejam/docs/) is a static site generated from Markdown with Node 24.
+Run these commands in `website/`.
 
 ```sh
 pnpm install
-pnpm dev                 # http://localhost:4321, builds again after a change
-pnpm build               # dist/, also opens straight from the disk
+pnpm dev                 # http://localhost:4321/docs/ with automatic rebuilds
+pnpm build               # open dist/index.html directly or host all of dist/
+pnpm check               # links, button labels, search results and translations
 pnpm typecheck && pnpm test
 ```
+
+## GitHub Pages
+
+1. In [Settings → Pages](https://github.com/mr-shortman/homejam/settings/pages), under **Build and deployment**, set **Source** to
+   **GitHub Actions**. The workflow builds the site from `website/`. The repository's `docs/` folder holds technical notes.
+2. Merge through `develop` into `main`. Changes to the website and its inputs trigger the
+   [Website workflow](../.github/workflows/website.yml). To publish again, use **Actions → Website → Run workflow** and select `main`.
+3. Check that the [project address](https://mr-shortman.github.io/homejam/) and
+   [documentation address](https://mr-shortman.github.io/homejam/docs/) both open the guide.
+
+If deployment branches are restricted under **Settings → Environments → github-pages**, allow `main` there.
+The [Pages publishing guide](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site#publishing-with-a-custom-github-actions-workflow)
+explains how GitHub creates the environment. The workflow uses GitHub's built-in token.
+
+The workflow tests the pages, then uploads all of `website/dist/`. The two entry files, `index.html` and `docs/index.html`, go straight
+to `docs/<locale>/overview.html`. The language picker saves the reader's preference. Otherwise the browser languages decide, with
+English as the fallback and for readers without JavaScript. Page links and assets are relative. The build takes `PAGES_BASE_URL`
+from GitHub Pages for canonical URLs, the sitemap and the 404 page. For another host, set it to the project URL **before** `/docs/`.
+
+## Files
 
 | Path | Content |
 |---|---|
 | `content/<locale>/` | One language: a Markdown file per page, and `locale.json` with all other texts and the words of the search |
 | `src/site.ts` | Areas, their chapters and pages |
-| `src/style.css` | The look: neutral ground, large type, hairlines. The only color is the accent; it comes from the cover that somebody picks on the start page, so any hue has to work |
-| `src/home.ts`, `src/client/start.ts` | The start page and what moves on it. Without JavaScript or with little motion everything is there at once |
+| `src/build.ts`, `src/layout.ts` | Entry points, page layout, search index and sitemap |
+| `src/style.css` | Typography, navigation, light and dark themes |
 | `src/markdown.ts` | The Markdown and its additions, described at the top of the file |
-| `src/client/` | What runs in the browser: search, planner, tabs, start page |
+| `src/client/` | Search, planner, tabs, language and theme selection |
 | `src/check.ts` | What a page has to fulfil |
-| `src/screenshots.ts` | Takes the pictures of the app in `images/`, light and dark. The start page and all pages show the one that fits |
+| `src/screenshots.ts` | Captures light and dark versions of the app in `images/` |
 
 The app is described as it is: button names stand in `[[…]]` and are compared with the texts of the app, error messages come from
 `frontend/src/i18n/errors.ts`, and a test finds variables and commands that no page mentions.
@@ -51,9 +73,8 @@ Translate:
   questions, and the English terms they use as well.
 - Comments in code blocks.
 - `::error code` becomes `::error code | what the message means`. The app shows the English message, this line explains it.
-- `locale.json`, everything but the keys. `{q}`, and the keys in `[…]` stay (`[Enter]` may get its local name). `diagram` and `scene`
-  texts have to stay short. `\n` in a headline starts a new line of at most 20 characters. `manifest` is a text with links: translate the
-  words, keep the targets.
+- `locale.json`, everything but the keys. `{q}` and the keys in `[…]` stay (`[Enter]` may get its local name). Keep the
+  `diagram` and `songWay` labels short enough for their boxes.
 
 Keep exactly:
 

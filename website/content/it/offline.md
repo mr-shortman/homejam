@@ -2,7 +2,7 @@
 title: Ascoltare offline
 description: In aereo, in cantina o per risparmiare dati mobili.
 also: offline, usare senza internet, ascoltare in aereo, modalità aereo, scaricare sul telefono, senza connessione, viaggio, treno
-source: 04d1b2491b96
+source: 14bb5745c8b9
 ---
 ## Conservare la musica sul dispositivo {#download}
 ::also scaricare playlist, salvare offline, scaricare album sul telefono, brani preferiti offline
@@ -24,7 +24,7 @@ L’app si accorge da sola quando il server non è raggiungibile e mostra quello
 - Mettere «Mi piace» ai brani, modificare, creare ed eliminare playlist. L’app invierà le modifiche più tardi.
 - Ascoltare come sempre. Gli ascolti arriveranno in seguito con l’orario giusto.
 
-Serve una connessione per cercare su YouTube, importare, usare radio e feste e per seguire, copiare e unire playlist.
+Serve una connessione per le ricerche online, [Esplora](explore), le importazioni, le radio e le feste e per seguire, copiare e unire playlist.
 
 Se al ritorno della connessione una modifica non è più possibile, per esempio perché la playlist è stata eliminata, l’app ti avvisa.
 
@@ -46,7 +46,9 @@ In [[Settings → Offline → Storage location]] puoi scegliere una cartella, pe
 ## Dati mobili {#data}
 ::also consumo dati, solo wifi, dati mobili, cache, quanti giga
 
-Un brano occupa circa 4 MB, fino a 60 MB se è lossless. Le app per telefono conservano fino a 1 GB di musica ascoltata in streaming, così riascoltare una playlist non consuma dati. È una copia temporanea che il sistema può eliminare in qualsiasi momento, a differenza dei download.
+Calcola circa 4 MB per brano, fino a 60 MB per uno lossless. Le app per telefono possono precaricare circa 10 secondi del brano successivo anche se poi lo salti.
+
+Android conserva in cache l’audio ascoltato in streaming. A metà brano l’iPhone può scaricare anche l’intero file AAC successivo, quindi l’inizio può essere trasferito due volte. Ogni app conserva temporaneamente fino a 1 GB. Per ascoltare offline, scarica i brani che ti interessano.
 
 ## Uscire e cambiare account {#logout}
 ::also i download restano, download eliminati, disconnessione

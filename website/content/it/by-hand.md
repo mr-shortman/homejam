@@ -2,9 +2,9 @@
 title: Installazione manuale
 description: Con Docker Compose e il tuo editor al posto di setup.sh.
 also: docker compose, installazione manuale, senza script, file compose, portainer
-source: fa2a2b213765
+source: a69f87f8202f
 ---
-`setup.sh` si limita a scrivere un file chiamato `.env` e a eseguire `docker compose`. Puoi fare entrambe le cose a mano. Ti serve Docker Compose 2.24 o successivo.
+Puoi configurare Homejam con Docker Compose 2.24 o successivo. I passaggi seguenti usano il database PostgreSQL incluso.
 
 ## Procedura {#steps}
 ::also git clone, file env, session secret, codice di configurazione
@@ -16,9 +16,10 @@ source: fa2a2b213765
    sudo install -d -o 1000 -g 1000 -m 700 data
    cp .env.example .env && chmod 600 .env
    openssl rand -hex 32   # Incolla il risultato in SESSION_SECRET
+   openssl rand -hex 32   # Incolla questo secondo valore in POSTGRES_PASSWORD
    ```
 
-2. In `.env` imposta `PUBLIC_URL` sull’indirizzo esatto che apriranno gli utenti e `COMPOSE_FILE` sui componenti che vuoi usare (vedi sotto).
+2. In `.env` imposta `PUBLIC_URL` sull’indirizzo esatto che apriranno gli utenti e `COMPOSE_FILE` sui componenti che vuoi usare (vedi sotto). Usa due valori distinti per le due chiavi. Per usare [PostgreSQL esterno](database#external) ometti `:compose.postgres.yaml` e imposta `DATABASE_URL`.
 
 3. Avvia Homejam e apri il link che trovi nel log. Contiene il codice per creare il primo account, così nessuno può batterti sul tempo.
 
@@ -36,20 +37,21 @@ In `COMPOSE_FILE` elenca i componenti da eseguire su questo computer, separati d
 
 | Per iniziare | A cosa serve |
 |---|---|
-| `compose.yaml` | Tailscale, un proxy su questo computer o `http://localhost` |
-| `compose.yaml:compose.caddy.yaml` | Dominio tuo con Caddy |
-| `compose.yaml:compose.traefik.yaml` | Dominio tuo con Traefik |
-| `compose.yaml:compose.proxy.yaml` | Proxy tuo in Docker |
+| `compose.yaml:compose.postgres.yaml` | Tailscale, un proxy su questo computer o `http://localhost` |
+| `compose.yaml:compose.postgres.yaml:compose.caddy.yaml` | Dominio tuo con Caddy |
+| `compose.yaml:compose.postgres.yaml:compose.traefik.yaml` | Dominio tuo con Traefik |
+| `compose.yaml:compose.postgres.yaml:compose.proxy.yaml` | Proxy tuo in Docker |
 
 | Aggiunte facoltative | A cosa servono |
 |---|---|
 | `compose.traefik-labels.yaml` | Il tuo Traefik se legge le etichette |
 | `compose.folders.yaml` | [Cartelle di musica](folders) in sola lettura |
 | `compose.media.yaml` | Musica su [un altro disco](move#two-disks) |
-| `compose.library.yaml` | Originali in [un’altra cartella](quality#names) |
+| `compose.library.yaml` | Salva i [brani con nomi leggibili](quality#names) in un’altra cartella |
 | `compose.music.yaml` | [Cartella di arrivo](folders#inbox) per l’importazione automatica |
 | `compose.bridge.yaml`, `compose.bridge-sound.yaml`, `compose.bridge-fifo.yaml` | [Casse](speakers), scheda audio, [Snapcast tramite una cartella](snapcast#docker) |
 | `compose.analyzer.yaml`, `compose.analyzer-gpu.yaml` | [Analizzatore](analyzer), anche con scheda grafica |
+| `compose.node.yaml` | [Nodo](nodes) autonomo su un altro computer. Aggiungi `compose.node-caddy.yaml` o `compose.node-port.yaml` per lo streaming diretto e `compose.node-library.yaml` per leggere una libreria esistente |
 
 ## Le tue modifiche {#own-changes}
 ::also compose personalizzato, override, estendere
@@ -59,4 +61,4 @@ Non modificare i file di Homejam, perché gli aggiornamenti li sostituiscono. Sc
 ## Senza Docker {#without-docker}
 ::also nativo, python, uv, bare metal, dai sorgenti
 
-È possibile, ma devi occuparti di tutto tu. Servono Python 3.12 con [uv](https://docs.astral.sh/uv/), Node 24 con pnpm per compilare l’app web, ffmpeg e Deno per YouTube. In [Come contribuire](contribute#run) trovi le istruzioni per avviare Homejam dai sorgenti. Imposta `DATA_DIR`, `PUBLIC_URL`, `SESSION_SECRET` e `FRONTEND_DIST` e metti davanti al server un proxy con HTTPS.
+Servono Python 3.12 con [uv](https://docs.astral.sh/uv/), [PostgreSQL](database#external), Node 24 con pnpm, ffmpeg e Deno. Installa anche restic per i backup sui nodi. In [Come contribuire](contribute#run) trovi la procedura per avviare Homejam dai sorgenti. Imposta `DATABASE_URL`, `DATA_DIR`, `PUBLIC_URL`, `SESSION_SECRET` e `FRONTEND_DIST` e usa un proxy HTTPS.

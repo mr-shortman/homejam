@@ -2,7 +2,7 @@
 title: Mehrere Geräte
 description: Eines spielt, alle anderen sind seine Fernbedienung.
 also: fernbedienung, spotify connect, wiedergabe übertragen, vom handy steuern, mehrere geräte
-source: f7b4f7d1fc9f
+source: 7e83be3399df
 ---
 Deine Warteschlange gibt es einmal. Ein Gerät macht den Ton, und jedes andere mit deinem Konto zeigt dasselbe und kann es steuern.
 
@@ -12,6 +12,8 @@ Deine Warteschlange gibt es einmal. Ein Gerät macht den Ton, und jedes andere m
 ::also gerät wechseln, auf anderem gerät abspielen, wiedergabe übertragen, streamen auf, am handy weiterhören
 
 Der Knopf am Player sagt, wo die Musik spielt. Tippe darauf und wähle ein anderes Gerät: Der Song geht dort an derselben Stelle weiter. Das geht mit jedem Gerät, auf dem Homejam offen ist, und mit [Lautsprechern](speakers), die du hinzugefügt hast.
+
+Auf jedem Gerät kannst du eine [bevorzugte Streaming-Quelle](nodes#source) festlegen. So kann dein Handy von einer Node streamen und der Rechner vom Hauptserver.
 
 Drückst du in einer App auf Abspielen, während ein anderes Gerät spielt, steuerst du dieses Gerät. Von selbst startet beim Öffnen einer App nie etwas.
 

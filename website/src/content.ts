@@ -34,7 +34,7 @@ export function webpSize(file: string): [number, number] {
 }
 
 /** The picture in both brightnesses; the CSS shows the one that fits. A hidden one is not loaded. */
-export function imageTag(locale: string, name: string, alt: string, eager = false): string {
+function imageTag(locale: string, name: string, alt: string): string {
   // The app itself speaks two languages, so do its pictures.
   const language = appLocale(locale);
   return (["light", "dark"] as const)
@@ -42,7 +42,7 @@ export function imageTag(locale: string, name: string, alt: string, eager = fals
       const file = `${name}${theme === "dark" ? "-dark" : ""}.webp`;
       const path = join(ROOT, "images", language, file);
       const [width, height] = existsSync(path) ? webpSize(path) : [1280, 800];
-      return `<img class="in-${theme}" src="../images/${language}/${file}" width="${width}" height="${height}" alt="${escapeHtml(alt)}"${eager ? "" : ' loading="lazy"'} decoding="async">`;
+      return `<img class="in-${theme}" src="../images/${language}/${file}" width="${width}" height="${height}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">`;
     })
     .join("");
 }

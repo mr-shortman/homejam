@@ -2,7 +2,7 @@
 title: Installare le app
 description: Per browser, Android, iPhone, Linux e Windows.
 also: installare app, app telefono, scaricare app, client
-source: 3e41bd3fa094
+source: a083cb650de6
 ---
 Sul server, `./setup.sh apps` ti guida e mostra un codice QR per il telefono. Per tutte le app i primi due passaggi sono gli stessi. Inserisci **l’indirizzo del server**, poi **accedi**. Se usi Tailscale, prima aggiungi il dispositivo alla tailnet.
 
@@ -11,7 +11,7 @@ Sul server, `./setup.sh apps` ti guida e mostra un codice QR per il telefono. Pe
 
 | | Browser | Desktop | Android | App per iPhone |
 |---|---|---|---|---|
-| Riproduzione, ricerca, playlist, radio, feste | ✓ | ✓ | ✓ | ✓ |
+| Riproduzione, ricerca, playlist, radio, Esplora, feste | ✓ | ✓ | ✓ | ✓ |
 | Ascolto offline | ✓ | ✓ | ✓ | ✓ |
 | Download anche ad app chiusa | – | – | ✓ | ✓ |
 | Dissolvenza incrociata | ✓, tranne su iPhone | ✓ | ✓ | ✓ |

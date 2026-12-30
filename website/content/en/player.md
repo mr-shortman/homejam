@@ -44,9 +44,14 @@ The button goes through three states: off, repeat all, and repeat this song (wit
 ## Crossfade and gaps {#crossfade}
 ::also crossfade, gapless, pause between songs, fade, overlap, silence between songs
 
-Songs follow each other without a gap. If you like them to overlap, switch on [[Settings → Playback → Crossfade songs]] and choose 1 to 12 seconds. Short songs overlap for a third of their length at most.
+If you like them to overlap, switch on [[Settings → Playback → Crossfade songs]] and choose 1 to 12 seconds. Short songs overlap for a third of their length at most.
 
 It has no effect in the browser of an iPhone or iPad and on Chromecast, Sonos and DLNA.
+
+## Skipping ahead {#preload}
+::also next song loads early, preload, mobile data, slow skip
+
+Once playback has a buffer, the app starts loading the beginning of the next song so you can skip sooner. The phone apps aim for about ten seconds. Browsers decide how much to load. On iPhone and iPad the web app skips this step, so you may hear a short gap.
 
 ## Loudness {#loudness}
 ::also normalize volume, too loud, different volume, quiet songs, volume

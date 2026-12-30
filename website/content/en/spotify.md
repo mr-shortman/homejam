@@ -5,6 +5,8 @@ also: spotify import, move from spotify, transfer playlist, switch from spotify,
 ---
 Homejam does not take audio from Spotify. It reads the list of songs and looks for each one on YouTube Music.
 
+For [radio](radio), [Explore](explore) and [similar artists](search#albums), the server can also ask Spotify for suggestions. No Spotify login or playlist import is required.
+
 ## With a link {#link}
 ::also public playlist, artist link, share link
 

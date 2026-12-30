@@ -18,6 +18,8 @@ Look for a line with "Homejam cannot start". It says what to do. The usual reaso
 - The disk with the music is not connected. Connect it and start again.
 - The data folder does not belong to the user 1000: `sudo chown -R 1000:1000 data`
 
+If the log mentions `DATABASE_URL`, an empty database or two libraries, check [PostgreSQL startup](database#startup). Keep the existing files until you know which database to use.
+
 ## The address does not open {#address}
 ::also page does not load, connection refused, timeout, site can't be reached, 502 bad gateway, not reachable from outside
 
@@ -71,6 +73,7 @@ You opened another address than the one from the setup, for example the IP addre
 ## The music stops {#stops}
 ::also music pauses by itself, playback stops, stops after one song, stops in background, battery optimization, buffering, stutters
 
+- A single online [search result](search#song) plays on its own. Start an album or a [mix](explore#play) to keep listening.
 - **After a song:** three songs in a row could not be played, or in offline mode the rest is not on the device.
 - **On Android in the background:** some phones stop apps to save energy. Take Homejam out of the battery optimization in the system settings.
 - **When somebody else presses play:** you share [one account](devices#one-account).
@@ -86,6 +89,7 @@ Homejam needs one connection that stays open. A proxy that buffers `/api/events`
 
 - [[Settings → Admin → Storage]] shows what needs how much.
 - [Move the music](move#two-disks) to a larger disk.
+- If you already have copies elsewhere, [move rarely played songs to nodes](nodes#space).
 - Remove old Docker images: `docker image prune`
 - After `./setup.sh move` or a restore, old copies may still lie in the former folder.
 
@@ -93,6 +97,7 @@ Homejam needs one connection that stays open. A proxy that buffers `/api/events`
 ::also laggy, slow server, raspberry pi slow, high cpu, search slow
 
 - **Downloads** are slow [on purpose](downloads#pace).
+- The first [AAC conversion](folders#aac) of a lossless song can take a few seconds. This also applies to uploads and CDs.
 - **The first search by sound** loads a large model. On a small computer switch it [off](configuration#search).
 - **After adding a music folder** the server is busy for hours with a large collection. The music plays on.
 

@@ -2,9 +2,11 @@
 title: Was ist Homejam?
 description: Ein Musikdienst wie Spotify, der bei dir zu Hause läuft und dir gehört.
 also: über, einführung, spotify alternative, wie funktioniert das, funktionen
-source: b61d182622d2
+source: eb6d9521b539
 ---
 Homejam ist ein Musikdienst, den du selbst betreibst. Ein Rechner zu Hause bewahrt die Songs auf, und deine Handys, Browser und Lautsprecher spielen sie ab. Jeder in deinem Haushalt oder Freundeskreis bekommt ein Konto.
+
+[In wenigen Schritten zum ersten Song](quickstart) oder [die Installation planen](plan#planner).
 
 ![Die Startseite von Homejam mit dem, was du zuletzt gehört hast](home)
 
@@ -17,7 +19,7 @@ Homejam ist ein Musikdienst, den du selbst betreibst. Ein Rechner zu Hause bewah
 | **Überall hören** | Browser, Linux, Windows, Android und iPhone, auch [offline](offline), und verlustfrei, wenn die Quelle es ist |
 | **Alles von überall steuern** | Jedes Gerät [steuert jedes andere](devices). Mit einem kleinen Zusatzprogramm auch [Chromecast, Sonos, DLNA und Snapcast](speakers) |
 | **Zusammen feiern** | In einer [Party](party) teilen sich alle eine Warteschlange. Gäste fügen über einen Link Songs hinzu, ohne Konto |
-| **Entdecken** | [Radios](radio), die mit einem Song beginnen, Neuerscheinungen deiner Künstler und eine [Suche nach Stimmung](sound-search) |
+| **Neues finden** | In [Entdecken](explore) gibt es tägliche Empfehlungen, Mixe und Neuerscheinungen. Starte ein [Radio](radio) oder [suche nach Stimmung](sound-search) |
 | **Für dich behalten** | [Private Songs](private) siehst nur du, nicht einmal der Admin |
 
 ## Die Teile und wie sie zusammenspielen {#parts}
@@ -25,10 +27,11 @@ Homejam ist ein Musikdienst, den du selbst betreibst. Ein Rechner zu Hause bewah
 
 ::diagram
 
-- **Der Server** ist das Herz. Er lädt, speichert und streamt die Musik. Nur diesen Teil brauchst du.
-- **Die Apps** benutzt du jeden Tag. Sie sprechen mit dem Server und mit sonst nichts.
+- **Der Server** lädt, speichert und streamt die Musik. Die [PostgreSQL-Datenbank](database) für Konten, Playlists und Songdetails ist bei der Installation dabei.
+- **Die Apps** verbinden sich mit deinem Server. Sie können Songs auch direkt von einer Node streamen.
 - **Die Bridge** ist optional. Sie läuft bei dir zu Hause und lässt den Server auf [Lautsprechern](speakers) spielen.
 - **Der Analyzer** ist optional. Er läuft auf einem stärkeren Rechner und hört sich jeden Song einmal an, für die [Suche nach Klang](analyzer).
+- **Eine [Node](nodes)** auf einem anderen Rechner kann verschlüsselte [Backups](backup#nodes) speichern, bei Downloads helfen und Songs ausliefern.
 
 ## Was es nicht kann {#not}
 ::also lyrics, songtexte, video, podcasts, statistik, subsonic, fehlende funktionen, grenzen, macos app, alexa

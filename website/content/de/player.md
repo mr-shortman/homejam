@@ -2,7 +2,7 @@
 title: Abspielen, Warteschlange, Zufall
 description: Wie der Player denkt, und jeder Knopf daran.
 also: wiedergabe, player, musik abspielen, steuerung, knöpfe
-source: a6280d064e73
+source: 68d75fd3b733
 ---
 ![Die Playerleiste und die Warteschlange neben einer Playlist](queue)
 
@@ -45,9 +45,14 @@ Der Knopf kennt drei Zustände: aus, alle wiederholen und diesen Song wiederhole
 ## Überblenden und Lücken {#crossfade}
 ::also crossfade, gapless, pause zwischen songs, lücke, übergang, stille zwischen songs
 
-Songs folgen ohne Lücke aufeinander. Sollen sie sich überlappen, schalte [[Einstellungen → Wiedergabe → Titel überblenden]] ein und wähle 1 bis 12 Sekunden. Kurze Songs überlappen höchstens ein Drittel ihrer Länge.
+Sollen sie sich überlappen, schalte [[Einstellungen → Wiedergabe → Titel überblenden]] ein und wähle 1 bis 12 Sekunden. Kurze Songs überlappen höchstens ein Drittel ihrer Länge.
 
 Im Browser eines iPhones oder iPads und auf Chromecast, Sonos und DLNA hat das keine Wirkung.
+
+## Zum nächsten Song springen {#preload}
+::also vorladen, nächster song lädt schon, mobile daten, überspringen dauert
+
+Sobald der laufende Song genug Puffer hat, lädt die App den Anfang des nächsten. So hörst du ihn beim Überspringen schneller. Die Handy-Apps laden etwa zehn Sekunden vor. Browser bestimmen die Menge selbst. Auf iPhone und iPad lädt die Web-App nichts vor, da kann eine kurze Pause entstehen.
 
 ## Lautstärke {#loudness}
 ::also lautstärke normalisieren, zu laut, unterschiedliche lautstärke, leise songs

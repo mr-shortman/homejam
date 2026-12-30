@@ -2,7 +2,7 @@
 title: Qualità audio
 description: Cosa significa lossless, come migliorare l’audio e dove trovare i file originali.
 also: qualità del suono, lossless, streaming flac, bitrate, audio migliore, hifi
-source: a87c0cc90e14
+source: 73bfa3c12455
 ---
 ::apps web, desktop
 
@@ -17,6 +17,8 @@ In [[Downloads → Audio quality]] trovi la libreria a partire dai brani che hai
 | Download per l’ascolto offline, feste e casse | Sempre AAC, perché tutti i dispositivi possono riprodurlo |
 
 L’audio di YouTube non è mai lossless, cioè senza perdita di qualità. Per averlo ti servono i tuoi file, CD o una cartella di musica. Convertire un MP3 in FLAC non recupera le informazioni perse.
+
+Se al server resta poca banda in uscita, un nuovo ascolto può partire in AAC. Un [nodo](nodes#delivery) può gestire parte degli ascolti. Puoi [scegliere la sorgente preferita](nodes#source) su ogni dispositivo.
 
 ## Sostituire un brano con un file migliore {#replace}
 ::also migliorare qualità, sostituire mp3 con flac, versione migliore, proposte, confrontare file
@@ -35,14 +37,16 @@ L’audio di YouTube non è mai lossless, cioè senza perdita di qualità. Per a
 Con [[Find recording]] nei dettagli del brano chiedi a MusicBrainz di identificare la registrazione. Dal server escono solo il codice ISRC o il titolo e l’artista, mai l’audio.
 
 ## I file sul disco {#names}
-::also dove sono i miei brani, nomi file leggibili, data/music, esportare musica, usare file in altri programmi, cartella libreria
+::also dove sono i brani, nomi leggibili, data/music, esportare musica, cartella della libreria, un file per brano
 
-Gli originali si trovano in `music` nella cartella dei dati, con percorsi come `Artist/Album/01 - Title.flac`, così anche altri programmi possono usarli. I file scaricati hanno tag per titolo, artista, album e copertina. I file che hai caricato restano identici fino all’ultimo byte.
+Homejam salva i brani condivisi scaricati, caricati o importati da CD in `music/` nella cartella dei dati o sotto `HOMEJAM_MEDIA`. Anche altri programmi possono leggere file come `Artista/Album/01 - Titolo.flac`. Homejam aggiunge titolo, artista, album e copertina ai download. I file Opus restano senza copertina. I file caricati rimangono intatti.
 
-Quando modifichi un brano Homejam rinomina il file. Non intervenire direttamente in questa cartella. Per gestire i file di persona usa una [cartella di musica](folders). I brani privati e quelli tagliati si trovano invece in `audio`, identificati da un numero.
-
-Per tenere gli originali altrove aggiungi `:compose.library.yaml` alla fine di `COMPOSE_FILE` e imposta `LIBRARY_FOLDER`. Quella cartella resterà esclusa dai backup di `setup.sh`.
-
-:::note Quanto spazio serve?
-Per i brani lossless possono esserci fino a tre file, l’originale, un FLAC per lo streaming e una copia AAC. Se l’originale è un FLAC, i primi due occupano più o meno lo stesso spazio.
+:::warning Potrebbe essere l’unica copia
+Modifica i brani in Homejam. Il programma rinomina i file per te. Per gestirli personalmente usa una [cartella di musica](folders) in sola lettura.
 :::
+
+I brani privati, le registrazioni integrali dei brani tagliati e le copie per l’ascolto rimangono in `audio/`. Qui si trovano anche i vecchi caricamenti di cui rimane solo la copia per l’ascolto.
+
+Per usare un altro disco aggiungi `:compose.library.yaml` a `COMPOSE_FILE` e imposta `LIBRARY_FOLDER` su una cartella dedicata di proprietà dell’utente 1000. Tienila separata dalle cartelle di musica in sola lettura. Tutti e tre i [metodi di backup](backup#contents) la includono.
+
+Homejam può trasmettere direttamente l’originale dei file FLAC e AAC compatibili, omettendo tag e copertina. Scopri [quando crea una copia](folders#aac) e [cosa succede ai vecchi file durante un aggiornamento](updates#storage).

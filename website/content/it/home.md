@@ -2,7 +2,7 @@
 title: Home e nuove uscite
 description: Dove riprendere l’ascolto e come ricevere in automatico le novità dei tuoi artisti.
 also: pagina iniziale, home, per te, consigli, ogni giorno
-source: b892d009a20b
+source: 088e64e856fc
 ---
 ## Cosa trovi in ogni riga {#rows}
 ::also ascoltati di recente, per te, mai ascoltati, non li ascolto da un po’, album di oggi, perché mi viene consigliato
@@ -11,6 +11,7 @@ source: b892d009a20b
 |---|---|
 | Artisti | Gli ultimi artisti che hai ascoltato |
 | [[Recently played]] | Playlist, album e radio da cui provengono i brani che hai ascoltato. Tocca per aprire la pagina |
+| [[Explore]] | [Consigli del giorno, artisti simili e mix](explore) da scoprire fuori dalla tua libreria |
 | [[New releases]] | Le uscite degli ultimi 60 giorni degli artisti a cui hai messo «Mi piace», di cui ti piacciono dei brani o di cui hai album tra i preferiti |
 | [[For you]] | Brani simili a uno che hai ascoltato, album per oggi, brani che non hai mai ascoltato o che non ascolti da un po’ |
 | [[Recently added]] | Le ultime aggiunte alla libreria |

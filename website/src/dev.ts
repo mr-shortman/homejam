@@ -33,9 +33,16 @@ for (const folder of ["content", "src", "images"]) {
 }
 
 createServer((request, response) => {
-  const path = normalize(decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname));
+  const url = new URL(request.url ?? "/", "http://localhost");
+  const path = normalize(decodeURIComponent(url.pathname));
   let file = join(DIST, path);
-  if (existsSync(file) && statSync(file).isDirectory()) file = join(file, "index.html");
+  if (existsSync(file) && statSync(file).isDirectory()) {
+    if (!url.pathname.endsWith("/")) {
+      response.writeHead(308, { Location: `${url.pathname}/${url.search}` }).end();
+      return;
+    }
+    file = join(file, "index.html");
+  }
   if (!file.startsWith(DIST) || !existsSync(file)) {
     response.writeHead(404, { "Content-Type": "text/html; charset=utf-8" });
     createReadStream(join(DIST, "404.html")).pipe(response);
@@ -43,4 +50,4 @@ createServer((request, response) => {
   }
   response.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "text/plain", "Cache-Control": "no-store" });
   createReadStream(file).pipe(response);
-}).listen(PORT, "127.0.0.1", () => console.log(`http://localhost:${PORT}`));
+}).listen(PORT, "127.0.0.1", () => console.log(`http://localhost:${PORT}/docs/`));

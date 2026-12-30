@@ -2,7 +2,7 @@
 title: Eigene Dateien und CDs
 description: MP3, FLAC und mehr von deinem Rechner, oder direkt von der Scheibe.
 also: musik hochladen, mp3, flac, eigene musik, lokale dateien, bandcamp, itunes
-source: 57102cf54b00
+source: 9cf9d7559726
 ---
 ::apps web, desktop
 
@@ -16,6 +16,8 @@ Zieh Dateien oder ganze Ordner irgendwo ins Fenster. Oder: [[Downloads → Hinzu
 - **Titel, Künstler, Album und Cover** kommen aus den Tags der Datei. Mehrere Künstler erkennt Homejam, wenn die Tags sie einzeln nennen.
 
 Hochladen importiert noch nicht. Die Dateien warten auf der Seite [[Eigene Musik]], bis du sie geprüft hast, 7 Tage lang. Dort verbesserst du Angaben, lässt Songs weg und entscheidest, ob sie [privat](private) sind. Dann [[Songs importieren ({count})]].
+
+Homejam lässt deine hochgeladene Datei unverändert. Lies nach, [wo die Songs liegen](quality#names) und [wann eine zusätzliche Kopie entsteht](folders#aac). Sichere die Originale, bevor du [Songs auf Nodes auslagerst](nodes#space).
 
 :::tip Eine große Sammlung auf dem Server?
 Lade sie nicht hoch. Lass Homejam [den Ordner dort abspielen, wo er liegt](folders).

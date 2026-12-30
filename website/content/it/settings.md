@@ -2,7 +2,7 @@
 title: Guida alle impostazioni
 description: Tutte le opzioni dell’app nell’ordine in cui le trovi.
 also: impostazioni, opzioni, preferenze, interruttori
-source: 1ecb985e676f
+source: 2c5ff9a03959
 ---
 Il pulsante rotondo con la tua iniziale in alto a destra apre le impostazioni. Quelle dell’account valgono su tutti i dispositivi, quelle del singolo dispositivo valgono solo lì.
 
@@ -23,6 +23,7 @@ Il pulsante rotondo con la tua iniziale in alto a destra apre le impostazioni. Q
 | [[Normalize volume]] | [Abbassa il volume dei brani più forti](player#loudness) |
 | [[Crossfade songs]] | [Sovrappone i brani](player#crossfade) per un periodo da 1 a 12 secondi |
 | [[Smart Shuffle]] | Determina quanti brani ascolti [prima del prossimo suggerimento](player#smart-shuffle) |
+| [[Songs come first from]] | [Scegli la sorgente preferita su questo dispositivo](nodes#source) quando un nodo offre lo streaming diretto |
 
 ## Dispositivi {#devices}
 ::also impostazioni dispositivi, avvio automatico, impostazioni bridge, impostazioni casse

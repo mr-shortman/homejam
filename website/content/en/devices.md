@@ -12,6 +12,8 @@ Your queue exists once. One device makes the sound, and every other device with 
 
 The button at the player says where the music plays. Tap it and choose another device: the song goes on there at the same place. This works with every device on which Homejam is open, and with [speakers](speakers) you have added.
 
+Each device can have its own [preferred streaming source](nodes#source). For example, your phone can use a node while the computer plays from the main server.
+
 When you press play in an app while another device plays, you control that device. Nothing ever starts by itself when you open an app.
 
 :::note Tap to play here

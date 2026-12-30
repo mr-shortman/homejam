@@ -2,7 +2,7 @@
 title: Installare il server
 description: Due comandi, qualche domanda e ci sei.
 also: come lo installo, come si installa, installazione, setup.sh, docker, come installo homejam
-source: f0ec6290cbe0
+source: ee5c0002af67
 ---
 ## Due comandi {#commands}
 ::also comando per installare, download, curl, script
@@ -20,6 +20,8 @@ Scegli **Run the server** (avvia il server). Lo script installa Docker se manca,
 Se vuoi, prima leggilo con `less setup.sh`. Modifica solo la propria cartella, installa ciò che autorizzi e ti chiede il permesso prima di ogni operazione che richiede privilegi superiori.
 :::
 
+Lo script configura [PostgreSQL](database#local) e genera la password. Se il tuo server usa ancora SQLite, segui la [guida alla migrazione](database#upgrade).
+
 ## Le domande {#questions}
 ::also domande di setup, cosa rispondere, opzioni durante l’installazione
 
@@ -31,7 +33,7 @@ Premi [k:Enter] per accettare la risposta proposta.
 | **Address** | Il tuo dominio, per esempio `music.example.com`. Con Tailscale lo script trova l’indirizzo da solo |
 | **Folder for the database and the covers** | Cartella per database e copertine. Occupa poco spazio e conviene tenerla su un disco veloce. Con un solo disco va bene la proposta |
 | **Folder for the music** | Cartella per la musica. Può essere la stessa o una su un [secondo disco più capiente](move#two-disks) |
-| **More settings?** | Altre impostazioni per [cartelle di musica](folders), limiti dei download e ricerca per suono. Puoi pensarci dopo |
+| **More settings?** | Nelle altre impostazioni puoi scegliere un [database esterno](database#external) alla prima installazione. Puoi cambiare [cartelle di musica](folders), limiti dei download e ricerca per suono anche in seguito |
 | **Create the admin account here?** | Vuoi creare qui l’account amministratore? Con sì lo crei subito, con no ricevi un link da aprire nel browser |
 | **Offer the Android app from your server?** | Vuoi distribuire l’app Android dal tuo server? Se rispondi sì, i telefoni la trovano nelle impostazioni e si aggiornano da lì in automatico |
 | **Play on speakers at home from this computer?** | Vuoi usare questo computer per ascoltare dalle casse di casa? Configura subito il [bridge](speakers). Puoi farlo anche dopo |

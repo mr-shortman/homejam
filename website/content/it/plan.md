@@ -2,7 +2,7 @@
 title: Cosa ti serve
 description: Come scegliere il computer e l’indirizzo. Pianifica l’installazione e ottieni i comandi da eseguire.
 also: requisiti, hardware, prima di installare, pianificazione, quale computer
-source: 09c0d4048d97
+source: 972dfd655146
 ---
 ## Il computer {#hardware}
 ::also requisiti, raspberry pi, nas, mini pc, hardware, quanta ram, quanta memoria mi serve, quanto spazio su disco, mac, server windows
@@ -15,7 +15,7 @@ Ti serve un computer con **Linux** sempre acceso, per esempio un mini PC, un vec
 | Memoria | 2 GB. Con la [ricerca per suono](sound-search) 4 GB |
 | Disco | 2 GB per il programma più lo spazio per la musica |
 
-Un brano occupa circa 4 MB, fino a 60 MB se è in formato lossless. Quindi in 100 GB ci stanno circa 25.000 brani in qualità normale.
+Con 4 MB per brano, in 100 GB entrano circa 25.000 brani. Serve spazio aggiuntivo per copertine, database e [copie per l’ascolto](folders#aac) e spesso decine di MB per ogni brano lossless. Riserva spazio per i [backup](backup#contents) su un altro disco o su un [nodo](nodes).
 
 :::note Hai solo un Mac o un PC Windows?
 Per dare un’occhiata scegli **Only try it out** (solo una prova). Funziona anche su Mac con Docker Desktop. Per l’uso quotidiano scegli Linux. Per le [casse](speakers) serve comunque Linux.

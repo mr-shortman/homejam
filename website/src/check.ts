@@ -131,10 +131,6 @@ export function problemsOf(locale: string): string[] {
   });
 
   const { search, ...rest } = texts(locale);
-  const inSentence = (text: string) => [...text.matchAll(/\]\(([^)]+)\)/g)].map((match) => match[1] ?? "");
-  const ofStart = difference(inSentence(rest.ui.manifest), inSentence(texts("en").ui.manifest));
-  if (ofStart !== "") problems.push(`locale.json: links of ui.manifest: ${ofStart}`);
-  for (const target of inSentence(rest.ui.manifest)) if (!targets.has(target)) problems.push(`locale.json: the link ${target} in ui.manifest leads nowhere`);
   if (locale !== "en") {
     const { search: source, ...englishRest } = texts("en");
     compareTexts(rest, englishRest, "", problems);

@@ -18,12 +18,15 @@ export function partsDiagram(text: LocaleTexts["diagram"]): string {
   <defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
   <g class="lines">
     <path d="M170 135H226" marker-end="url(#tip)"/>
+    <path d="M86 168V236H226" class="extra" marker-end="url(#tip)"/>
+    <path d="M314 203V172" class="extra" marker-end="url(#tip)"/>
     <path d="M398 122C440 122 420 34 456 34" marker-end="url(#tip)"/>
     <path d="M460 135H402" class="extra" marker-end="url(#tip)"/>
     <path d="M460 236C420 236 440 148 402 148" class="extra" marker-end="url(#tip)"/>
     <path d="M630 135H686" class="extra" marker-end="url(#tip)"/>
   </g>
   ${box(2, 102, text.apps)}${box(230, 102, text.server, "main")}${box(460, 1, text.sources)}${box(460, 102, text.bridge, "extra")}${box(690, 102, text.speakers)}${box(460, 203, text.analyzer, "extra")}
+  ${box(230, 203, text.node, "extra")}
   </svg></div></figure>`;
 }
 

@@ -19,7 +19,7 @@ Somebody without Tailscale cannot open the link of a [party](party#guests). If y
 :::
 
 :::details By hand
-Set `COMPOSE_FILE=compose.yaml` and `PUBLIC_URL=https://<host>.<tailnet>.ts.net` in `.env`, then:
+Set `COMPOSE_FILE=compose.yaml:compose.postgres.yaml` and `PUBLIC_URL=https://<host>.<tailnet>.ts.net` in `.env`, then:
 
 ```sh
 docker compose up -d
@@ -49,7 +49,7 @@ Run `./setup.sh server` and choose the way with your own domain and **the Traefi
 Use a Docker network that both share and give Traefik a fixed address in it.
 
 ```sh title=".env"
-COMPOSE_FILE=compose.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
+COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
 PROXY_NETWORK=music-proxy
 TRUSTED_PROXIES=172.30.251.2
 TRAEFIK_HOST=music.example.com
@@ -59,6 +59,8 @@ TRAEFIK_CERTRESOLVER=letsencrypt
 
 Leave out the last part of `COMPOSE_FILE` and the `TRAEFIK_` lines when Traefik takes its routes from a file, and send the host to `http://homejam:8000`. [docker/traefik.yaml](https://github.com/mr-shortman/homejam/blob/main/docker/traefik.yaml) is a complete example.
 :::
+
+If you use [nodes](nodes), allow enough time for large uploads. The bundled Traefik already sets `--entryPoints.websecure.transport.respondingTimeouts.readTimeout=1h`.
 
 ## Another proxy {#proxy}
 ::also nginx, caddy, apache, reverse proxy, nginx proxy manager, x-forwarded-proto, websocket, buffering, 502
@@ -73,7 +75,7 @@ Choose **With my own proxy in Docker** or **without Docker**. The script says wh
 Put the last one into `TRUSTED_PROXIES`. The proxy has to do this:
 
 - **Keep `Host`**, set `X-Forwarded-Proto: https`, and replace `X-Forwarded-For` with the address of the visitor.
-- **Not buffer** `/api/events` and `/api/bridge/events`. They are open connections that bring every change at once.
+- **Not buffer** `/api/events`, `/api/bridge/events` and `/api/node/events`. They are open connections that bring every change at once.
 - **Pass on range requests**, otherwise nobody can jump in a song.
 - **Allow large uploads:** 1 GiB per audio file, 2 GiB for the models of the analyzer.
 - **Cache nothing** in common for all users, and leave query strings, invites and party links out of its logs.

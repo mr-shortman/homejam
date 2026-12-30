@@ -19,6 +19,8 @@ Choose **Run the server**. The script installs Docker if it is missing, asks its
 Read it first if you like: `less setup.sh`. It only changes its own folder, installs what you agree to, and asks before every step that needs more rights.
 :::
 
+The script includes [PostgreSQL](database#local) and creates its password for you. If you already have a server with SQLite, follow the [upgrade instructions](database#upgrade).
+
 ## The questions {#questions}
 ::also setup questions, what should i answer, options during setup
 
@@ -30,7 +32,7 @@ Press [k:Enter] to take what is suggested.
 | **Address** | Your domain, like `music.example.com`. With Tailscale the script finds it out itself |
 | **Folder for the database and the covers** | Small, wants a fast disk. The suggestion is fine for one disk |
 | **Folder for the music** | The same folder, or one on a [large second disk](move#two-disks) |
-| **More settings?** | [Music folders](folders), limits for downloads, search by sound. Can wait |
+| **More settings?** | On first setup you can choose an [external database](database#external). You can change [music folders](folders), download limits and search by sound later |
 | **Create the admin account here?** | Yes creates it right away. No gives you a link for the browser |
 | **Offer the Android app from your server?** | Yes: phones find the app in the settings and update themselves from there |
 | **Play on speakers at home from this computer?** | Sets up the [bridge](speakers) right away. Can wait |

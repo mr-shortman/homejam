@@ -1,6 +1,7 @@
 /**
  * Takes the pictures of the app for the pages from the demo server with its invented music. One run is one language in one
- * brightness, each with a demo server of its own, because it plays, starts a radio and a party:
+ * brightness, each with a demo server of its own, because it plays, starts a radio and a party.
+ * The demo database needs Docker or TEST_DATABASE_URL (see backend/tests/databases.py).
  *
  *   cd backend && FRONTEND_DIST=../frontend/dist PORT=8017 PUBLIC_URL=http://localhost:8017 uv run python ../ios/ci/demo_server.py /tmp/demo-docs
  *   cd website && CHROME=/usr/bin/chromium LANGUAGE=de THEME=dark pnpm screenshots        or only some: pnpm screenshots radio party
@@ -13,7 +14,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ROOT } from "./locale.ts";
-import { COVERS } from "./site.ts";
 
 const SERVER = process.env["SERVER"] ?? "http://localhost:8017";
 const CHROME = process.env["CHROME"] ?? "chromium";
@@ -25,8 +25,8 @@ const wanted = (...names: string[]) => only.length === 0 || names.some((name) =>
 const SIZE = { width: 1280, height: 800 };
 
 const TEXT = {
-  en: { edit: "Edit", radio: "Go to radio", options: "Track options", queue: "Queue", device: "This device", start: "Start a party", begin: "Start", play: "Play", player: "Open player" },
-  de: { edit: "Bearbeiten", radio: "Zum Radio", options: "Titel-Optionen", queue: "Warteschlange", device: "Dieses Gerät", start: "Party starten", begin: "Starten", play: "Abspielen", player: "Player öffnen" },
+  en: { edit: "Edit", radio: "Go to radio", options: "Track options", queue: "Queue", device: "This device", start: "Start a party", begin: "Start", play: "Play" },
+  de: { edit: "Bearbeiten", radio: "Zum Radio", options: "Titel-Optionen", queue: "Warteschlange", device: "Dieses Gerät", start: "Party starten", begin: "Starten", play: "Abspielen" },
 };
 
 const browser = spawn(CHROME, [
@@ -122,27 +122,16 @@ try {
       await click(text.device);
       await shot("devices");
     }
+    if (wanted("explore")) {
+      await open("/explore");
+      await shot("explore");
+    }
     if (wanted("home")) {
       await open("/");
       await shot("home");
     }
-    // The start page of the website: the same moment on a computer and on a phone, once for every cover.
-    if (wanted("stage")) {
-      for (const { id, album } of COVERS) {
-        await open(`/albums/${album}`);
-        await click(text.play, "main");
-        await open("/");
-        await shot(`stage-${id}`);
-        console.log(id, await run(`["--hue", "--tint"].map((name) => getComputedStyle(document.documentElement).getPropertyValue(name)).join(" ")`));
-        await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1.6, mobile: true });
-        await open("/");
-        await click(text.player);
-        await shot(`phone-${id}`);
-        await send("Emulation.setDeviceMetricsOverride", { ...SIZE, deviceScaleFactor: 1.5, mobile: false });
-      }
-    }
     if (wanted("search")) {
-      await open("/search?q=mira");
+      await open("/search?q=tide");
       await shot("search");
     }
     if (wanted("edit")) {
@@ -156,6 +145,11 @@ try {
       await run(`fetch("/api/users").then((r) => r.json()).then((users) => Promise.all(users.filter((user) => !["demo", "robin", "friend"].includes(user.username)).map((user) => fetch("/api/users/" + user.id, { method: "DELETE" }))))`);
       await open("/admin");
       await shot("admin");
+    }
+    if (wanted("nodes")) {
+      await open("/admin#nodes");
+      await click(language === "de" ? "Node hinzufügen" : "Add node", "#nodes");
+      await shot("nodes");
     }
     if (wanted("radio")) {
       await open("/playlists/1");

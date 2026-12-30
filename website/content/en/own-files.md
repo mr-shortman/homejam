@@ -16,6 +16,8 @@ Drag files or whole folders anywhere onto the window. Or: [[Downloads â†’ Add â†
 
 Uploading does not import yet. The files wait on the page [[Own music]] until you have checked them, for 7 days. There you correct details, leave out songs and decide whether they are [private](private). Then [[Import songs ({count})]].
 
+Homejam keeps your uploaded file intact. See [where it stores songs](quality#names) and [when it creates an extra copy](folders#aac). If you plan to [move songs to nodes](nodes#space), back up your originals first.
+
 :::tip A big collection on the server?
 Do not upload it. Let Homejam [play the folder where it is](folders).
 :::

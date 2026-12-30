@@ -2,7 +2,7 @@
 title: Offline hören
 description: Im Flugzeug, im Keller, oder um Datenvolumen zu sparen.
 also: offline, ohne internet, flugzeug, flugmodus, aufs handy laden, kein netz, reise, bahn, unterwegs
-source: 04d1b2491b96
+source: 14bb5745c8b9
 ---
 ## Musik auf dem Gerät behalten {#download}
 ::also playlist herunterladen, offline speichern, album aufs handy, lieblingssongs offline
@@ -24,7 +24,7 @@ Die App merkt selbst, dass der Server weg ist, und zeigt, was auf dem Gerät lie
 - Songs liken, Playlists ändern, anlegen und löschen. Das wird später alles gesendet
 - wie gewohnt hören. Gehörtes kommt später mit der richtigen Zeit an
 
-Eine Verbindung brauchst du für die Suche auf YouTube, Importe, Radios und Partys und zum Folgen, Forken und Zusammenfügen von Playlists.
+Eine Verbindung brauchst du für die Online-Suche, [Entdecken](explore), Importe, Radios und Partys und zum Folgen, Forken und Zusammenfügen von Playlists.
 
 Ist eine Änderung später nicht mehr möglich, etwa weil die Playlist gelöscht wurde, sagt dir die App Bescheid.
 
@@ -46,7 +46,9 @@ Unter [[Einstellungen → Offline → Speicherort]] wählst du einen Ordner, etw
 ## Mobile Daten {#data}
 ::also datenverbrauch, nur wlan, mobile daten, cache, wie viel datenvolumen
 
-Ein Song hat etwa 4 MB, ein verlustfreier bis zu 60 MB. Die Handy-Apps heben bis zu 1 GB von dem auf, was du gestreamt hast, eine wieder gehörte Playlist kostet also keine Daten. Das ist kein Download: Das System darf es jederzeit löschen.
+Rechne mit etwa 4 MB pro Song, bei verlustfreier Musik mit bis zu 60 MB. Die Handy-Apps können etwa 10 Sekunden des nächsten Songs vorladen, auch wenn du ihn überspringst.
+
+Android speichert gestreamte Musik zwischen. Ab der Hälfte des laufenden Songs kann das iPhone den nächsten AAC-Song zusätzlich als Datei laden. Der Anfang kann so zweimal übertragen werden. Jede App speichert vorübergehend bis zu 1 GB. Wenn du offline hören willst, lade die Musik gezielt herunter.
 
 ## Abmelden und Konto wechseln {#logout}
 ::also bleiben downloads, downloads gelöscht, abmelden

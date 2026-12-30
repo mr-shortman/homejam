@@ -2,7 +2,7 @@
 title: Audioqualität
 description: Was verlustfrei ist, wie du besseren Klang bekommst und wo die Originale liegen.
 also: klangqualität, verlustfrei, flac streaming, bitrate, besserer klang, hifi
-source: a87c0cc90e14
+source: 73bfa3c12455
 ---
 ::apps web, desktop
 
@@ -17,6 +17,8 @@ source: a87c0cc90e14
 | Downloads für offline, Partys, Lautsprecher | immer AAC, weil es jedes Gerät abspielen kann |
 
 Was von YouTube kommt, ist nie verlustfrei. Dafür brauchst du eigene Dateien, CDs oder einen Musikordner. Eine MP3 in FLAC umzuwandeln bringt nichts zurück, was fehlt.
+
+Hat der Server nur noch wenig Bandbreite für den Upload, kann ein neuer Stream in AAC starten. Eine [Node](nodes#delivery) kann Streams übernehmen. Du kannst auf jedem Gerät [eine bevorzugte Quelle wählen](nodes#source).
 
 ## Einen Song durch eine bessere Datei ersetzen {#replace}
 ::also qualität verbessern, mp3 durch flac ersetzen, bessere version, vorschläge, dateien vergleichen
@@ -34,15 +36,17 @@ Likes, Playlists und Verlauf bleiben. Die Änderung gilt für alle und entfernt 
 
 [[Aufnahme suchen]] in den Details eines Songs fragt MusicBrainz, welche Aufnahme es ist. Dafür verlassen nur der ISRC oder Titel und Künstler deinen Server, nie der Ton.
 
-## Die Dateien auf der Platte {#names}
-::also wo liegen meine songs, lesbare dateinamen, data/music, musik exportieren, dateien in anderen programmen, library folder
+## Die Dateien auf der Festplatte {#names}
+::also wo sind meine songs, lesbare dateinamen, data/music, musik exportieren, bibliotheksordner, eine datei pro song
 
-Die Originale liegen als `Artist/Album/01 - Title.flac` in `music` im Datenordner, auch andere Programme können sie also benutzen. Downloads tragen Titel, Künstler, Album und Cover als Tags. Dateien, die du hochgeladen hast, behalten jedes Byte.
+Gemeinsame Downloads, Uploads und CDs legt Homejam in `music/` im Datenordner oder unter `HOMEJAM_MEDIA` ab. Dateien wie `Künstler/Album/01 - Titel.flac` können auch andere Programme lesen. Homejam schreibt Titel, Künstler, Album und Cover in Downloads. Bei Opus entfällt das Cover. Hochgeladene Dateien bleiben unverändert.
 
-Homejam benennt eine Datei um, wenn du ihren Song änderst. Ändere dort selbst nichts; dafür ist ein [Musikordner](folders) da. Private und geschnittene Songs liegen nicht dort, sondern unter einer Nummer in `audio`.
-
-Sollen sie woanders liegen, häng `:compose.library.yaml` an `COMPOSE_FILE` an und setze `LIBRARY_FOLDER`. Dieser Ordner gehört dann nicht zu den Backups von `setup.sh`.
-
-:::note Wie viel Platz?
-Verlustfreie Songs gibt es bis zu dreimal: das Original, ein FLAC zum Streamen und eine AAC-Kopie. Bei FLAC-Dateien sind die ersten beiden etwa gleich groß.
+:::warning Das kann die einzige Kopie sein
+Bearbeite die Songs in Homejam. Es benennt die Dateien für dich um. Wenn du sie selbst verwalten möchtest, nutze einen schreibgeschützten [Musikordner](folders).
 :::
+
+Private Songs, die vollständigen Aufnahmen geschnittener Songs und Kopien zum Abspielen bleiben in `audio/`. Dort liegen auch ältere Uploads, von denen nur noch eine Kopie zum Abspielen existiert.
+
+Für eine andere Festplatte hänge `:compose.library.yaml` an `COMPOSE_FILE` an und setze `LIBRARY_FOLDER` auf einen eigenen Ordner, der dem Benutzer 1000 gehört. Halte ihn von den schreibgeschützten Musikordnern getrennt. Alle drei [Backup-Verfahren](backup#contents) sichern ihn mit.
+
+Homejam kann FLAC und kompatible AAC-Dateien direkt aus dem Original streamen. Dabei lässt es Tags und Cover weg. Lies nach, [wann eine Kopie entsteht](folders#aac) und [was beim Update mit älteren Dateien passiert](updates#storage).

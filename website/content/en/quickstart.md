@@ -16,7 +16,7 @@ This is the short way. Every step links to the page with the details.
 
 2. **Log in.** Open the address that the script shows at the end, with the account you just created. This first account is the admin.
 
-3. **Get your first song.** Type a name into the search and tap the arrow next to a result of YouTube Music. A few seconds later it is in your library. [More about searching](search)
+3. **Play your first song.** Search for a title and tap it under [[On YouTube Music]]. Tap the **plus** next to it to keep it in your library. [More about searching](search)
 
 4. **Bring your playlists.** Paste the link of a public Spotify playlist into the search. Homejam finds the songs, you check the matches. [More about Spotify](spotify)
 
@@ -25,7 +25,7 @@ This is the short way. Every step links to the page with the details.
 6. **Invite somebody.** [[Settings → Admin → Create invite]] makes a link for exactly one account. [More about accounts](accounts)
 
 :::tip Do this in the first week
-Set up a [backup](backup). The server keeps snapshots of its database, but on the same disk as the music.
+Set up a [backup](backup) on another disk or computer. The daily database snapshots in the data folder leave out the music.
 :::
 
 ## Seven things that are easy to miss {#tips}

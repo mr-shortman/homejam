@@ -2,7 +2,7 @@
 title: Il pannello di amministrazione
 description: Tutto quello che trovi in Settings → Admin.
 also: amministrazione, pagina admin, gestire server, pannello di controllo
-source: 0e19572de0cc
+source: 0cc709756dd3
 ---
 Solo gli amministratori vedono [[Settings → Admin]], nel browser e nell’app desktop.
 
@@ -16,12 +16,15 @@ Solo gli amministratori vedono [[Settings → Admin]], nel browser e nell’app 
 | [[Users]] | [Gestire i ruoli ed eliminare utenti](accounts#remove) |
 | [[Invites]] | [Creare e revocare link](accounts#invite) |
 | [[Storage]] | Vedere quanto spazio occupano audio, copertine, database e backup e quanto ne resta libero |
+| [[Nodes and backups]] | Collegare i [nodi](nodes), limitare la banda in uscita e lo spazio sul server, salvare la [chiave di backup](backup#nodes) e controllare i progressi |
 | [[Music folders]] | [Attivare le cartelle](folders) e cercare modifiche |
 | [[Library of another server]] | [Unire due server](merge-servers) |
 | [[Sound analysis]] | Controllare gli [analizzatori](analyzer) e i loro progressi |
 | **yt-dlp** | Vedere la versione del componente che legge YouTube e la data dell’ultimo download riuscito |
 | [[Cookies]] | Vedi sotto |
 | [[All imports]] | Vedere i download di tutti gli utenti, esclusi quelli privati |
+
+Se in [[Storage]] vedi [[Calculating…]], il server sta calcolando le dimensioni delle cartelle in background. I valori compaiono da soli. Un punto rosso sulle impostazioni e un avviso nella pagina iniziale segnalano agli amministratori i [problemi dei nodi](backup#nodes).
 
 ## cookies.txt per YouTube {#cookies}
 ::also controllo bot youtube, accedi per confermare che non sei un bot, sign in to confirm you're not a bot, limiti di età, caricare cookie, formato netscape, esportare cookie
