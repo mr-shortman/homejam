@@ -169,7 +169,7 @@ On the new computer set up an empty server first (`./setup.sh server`). Then one
 ./setup.sh restore node
 ```
 
-Both ask for the key. What was on the new server goes to a folder `before-…` and is not deleted. After an error the same command goes on where
+Both ask for the key. What was on the new server goes to a folder `before-…` and is not deleted, the database as `library.db`. After an error the same command goes on where
 it stopped. Afterwards everything is as in the last backup, also the accounts, so the nodes need a new token once: the button with the key.
 
 **Without Homejam** it is an ordinary repository of restic, with the key as its password: `restic -r /mnt/disk/homejam-backup snapshots`.

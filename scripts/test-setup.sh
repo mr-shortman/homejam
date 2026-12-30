@@ -14,6 +14,9 @@ cat >"$work/bin/docker" <<EOF
 echo "docker \$*" >>"$work/calls"
 case "\$*" in
   "compose version"*) echo 5.0.0 ;;
+  "run "*"ls /data/homejam.db "*) if [[ -f data/homejam.db ]]; then echo /data/homejam.db; fi ;;
+  "compose exec -T homejam python -c "*) if [[ -f "$work/conflict" ]]; then exit 1; fi ;;
+  "compose logs --since "*) if [[ -f "$work/conflict" ]]; then echo "Homejam cannot start"; fi ;;
   "compose config"*) if [[ -n "$real" ]] && "$real" compose version >/dev/null 2>&1; then exec "$real" "\$@"; fi ;;
   "compose ps --status running --quiet homejam") cat "$work/running" 2>/dev/null ;;
   "compose ps --status running"*) echo id ;;
@@ -56,7 +59,9 @@ case "\$method \${!#}" in
   "POST "*/api/nodes) echo '{"id":1,"token":"bd_new"}' >"\$out" ;;
   "GET "*/api/bridges) echo '[{"id":1,"online":true}]' >"\$out" ;;
   "GET "*github*) exit 22 ;;
-  " "*) exit 22 ;;
+  " "*)
+    if [[ \$* == *codeload.github.com* ]]; then cp "$work/release.tar.gz" "\$out"; exit; fi
+    exit 22 ;;
   *) echo '{}' >"\$out" ;;
 esac
 printf 200
@@ -78,7 +83,7 @@ begin() {
 }
 # Without a terminal the answers come from stdin.
 setup() { setsid -w ./setup.sh "$@" >"$work/output" 2>&1; }
-fail() { echo "FAILED: $name: $1" >&2; echo "--- output" >&2; cat "$work/output" >&2; echo "--- .env" >&2; cat .env >&2 || true; exit 1; }
+fail() { echo "FAILED: $name: $1" >&2; echo "--- output" >&2; cat "$work/output" >&2; echo "--- .env" >&2; sed -E '/^(DATABASE_URL|POSTGRES_PASSWORD|SESSION_SECRET)=/d' .env >&2 || true; exit 1; }
 has() { grep -qxF -- "$1" .env || fail "missing in .env: $1"; }
 lacks() { if grep -q -- "$1" .env; then fail "should not be in .env: $1"; fi; }
 shows() { grep -qF -- "$1" "$work/output" || fail "not shown: $1"; }
@@ -87,17 +92,29 @@ begin "try it out" local
 ACCESS=local HOMEJAM_PORT=8055 setup server --yes </dev/null || fail "exit code"
 has PUBLIC_URL=http://localhost:8055
 has HOMEJAM_PORT=8055
-has COMPOSE_FILE=compose.yaml
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml
 shows "http://localhost:8055/setup#0123abcd"
 [[ $(stat -c %a .env) == 600 ]] || fail ".env can be read by others"
 [[ $(sed -n 's/^SESSION_SECRET=//p' .env) =~ ^[0-9a-f]{64}$ ]] || fail "no secret"
+[[ $(sed -n 's/^POSTGRES_PASSWORD=//p' .env) =~ ^[0-9a-f]{64}$ ]] || fail "no database password"
+shows "The server runs"
 cp .env before
 setup server --yes </dev/null || fail "second run"
 cmp -s .env before || fail "a second run changes .env"
 
+if DATABASE_URL=postgresql://user:hidden@other/db setup server --yes </dev/null; then fail "changes databases"; fi
+shows "leave the library behind"
+cmp -s .env before || fail "changed database settings"
+setup status || fail "status"
+shows "local PostgreSQL"
+
+echo id >"$work/running"
+setup backup now --yes || fail "backup"
+grep -q -- '--exclude=data/postgres' "$work/calls" || fail "includes live PostgreSQL in a backup"
+
 name="change to a domain, own lines stay"
 printf '# mine\nCOMPOSE_FILE=compose.yaml:mine.yaml\nOWN=1\n' >>.env
-sed -i '/^COMPOSE_FILE=compose.yaml$/d' .env
+sed -i '/^COMPOSE_FILE=compose.yaml:compose.postgres.yaml$/d' .env
 cp compose.music.yaml mine.yaml
 echo id >"$work/running"
 IMPORT_FOLDER=/tmp IMPORT_USER=anna ACCESS=caddy PUBLIC_URL=Music.Example.com/ setup server --yes </dev/null || true
@@ -105,16 +122,49 @@ IMPORT_FOLDER=/tmp IMPORT_USER=anna ACCESS=caddy PUBLIC_URL=Music.Example.com/ s
 # The ports 80 and 443 may be taken on this computer; then the script stops on purpose.
 if ! grep -q "in use" "$work/output"; then
   has PUBLIC_URL=https://music.example.com
-  has COMPOSE_FILE=compose.yaml:mine.yaml:compose.caddy.yaml:compose.music.yaml
+  has COMPOSE_FILE=compose.yaml:compose.postgres.yaml:mine.yaml:compose.caddy.yaml:compose.music.yaml
   has IMPORT_USER=anna
 fi
 has "# mine"
 has OWN=1
 
+begin "external database" external
+DATABASE_URL='postgresql://user:hidden@db.example.com:5432/library?sslmode=require' ACCESS=local setup server --yes || fail "external"
+has COMPOSE_FILE=compose.yaml
+lacks POSTGRES_PASSWORD
+setup status || fail "status"
+shows "external PostgreSQL (db.example.com:5432)"
+if grep -q hidden "$work/output"; then fail "shows the password"; fi
+if DATABASE_URL= setup server --yes; then fail "switches to local"; fi
+mkdir -p data/backups
+touch data/backups/latest.db
+tar cf "$work/external.tar" .env data/backups/latest.db
+if setup restore "$work/external.tar" --yes; then fail "empties the external database without asking"; fi
+shows "needs confirmation"
+if grep -q set-aside "$work/calls"; then fail "empties the database"; fi
+printf 'y\n' | setup restore "$work/external.tar" || fail "restore with confirmation"
+grep -q 'homejam.restore set-aside' "$work/calls" || fail "no copy of external database"
+
+begin "restore elsewhere" elsewhere
+setup restore "$work/external.tar" --yes || fail "restore on a new computer"
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml
+lacks DATABASE_URL
+if grep -q set-aside "$work/calls"; then fail "empties the source database"; fi
+
+begin "restore from before PostgreSQL" legacy
+mkdir -p data/backups
+touch data/backups/latest.db
+printf '%s\n' COMPOSE_FILE=compose.yaml PUBLIC_URL=http://localhost:8000 HOMEJAM_VERSION=old "SESSION_SECRET=$(printf 'a%.0s' {1..64})" >.env
+tar cf "$work/legacy.tar" .env data/backups/latest.db
+rm .env
+setup restore "$work/legacy.tar" --yes || fail "legacy restore"
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml
+lacks HOMEJAM_VERSION
+
 begin "music folders" folders
 mkdir "$work/one" "$work/two songs"
 ACCESS=local MUSIC_FOLDER="$work/one" MUSIC_FOLDER_2= MUSIC_FOLDER_3="$work/two songs" LIBRARY_FOLDER="$work/one" setup server --yes </dev/null || fail "exit code"
-has COMPOSE_FILE=compose.yaml:compose.folders.yaml:compose.library.yaml
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.folders.yaml:compose.library.yaml
 has "MUSIC_FOLDER=$work/one"
 grep -q "^MUSIC_FOLDER_2=.*two songs" .env || fail "the second folder does not move up"
 lacks MUSIC_FOLDER_3
@@ -126,13 +176,13 @@ cp .env before
 setup server --yes </dev/null || fail "second run"
 cmp -s .env before || fail "a second run changes .env"
 MUSIC_FOLDER= MUSIC_FOLDER_2= LIBRARY_FOLDER= setup server --yes </dev/null || fail "exit code"
-has COMPOSE_FILE=compose.yaml
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml
 lacks MUSIC_FOLDER
 if ACCESS=local MUSIC_FOLDER=/nowhere/else setup server --yes </dev/null; then fail "takes a folder that does not exist"; fi
 
 begin "database and music on two disks" disks
 ACCESS=local HOMEJAM_DATA="$work/ssd/" HOMEJAM_MEDIA="$work/hdd" setup server --yes </dev/null || fail "exit code"
-has COMPOSE_FILE=compose.yaml:compose.media.yaml
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.media.yaml
 has "HOMEJAM_DATA=$work/ssd"
 has "HOMEJAM_MEDIA=$work/hdd"
 if grep -q relocate "$work/calls"; then fail "moves something in a new installation"; fi
@@ -151,23 +201,24 @@ name="move a library to two disks"
 printf '%s\n' COMPOSE_FILE=compose.yaml PUBLIC_URL=http://localhost:8000 "SESSION_SECRET=$(printf 'a%.0s' {1..64})" >.env
 mkdir data
 HOMEJAM_DATA="$work/new ssd" setup move --yes </dev/null || fail "exit code"
-has COMPOSE_FILE=compose.yaml:compose.media.yaml
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.media.yaml
 has "HOMEJAM_DATA='$work/new ssd'"
 # Nobody asked for another place for the music.
 has HOMEJAM_MEDIA=./data
 sed -n 's/.*homejam.relocate \([a-z]*\) .*/\1/p; s/^docker compose stop.*/stop/p' "$work/calls" | tr '\n' ' ' >"$work/output"
 shows "size copy stop finish accept "
+grep -q 'compose stop homejam postgres' "$work/calls" || fail "moves a running database"
 [[ ! -e .env.before-move ]] || fail "the old settings stay"
 HOMEJAM_DATA=./data HOMEJAM_MEDIA=./data setup move --yes </dev/null || fail "back"
-has COMPOSE_FILE=compose.yaml
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml
 lacks HOMEJAM_
 
 begin "own proxy" proxy
 ACCESS=proxy PUBLIC_URL=music.example.com PROXY_NETWORK=net TRUSTED_PROXIES=172.30.251.2 setup server --yes </dev/null || fail "exit code"
-has COMPOSE_FILE=compose.yaml:compose.proxy.yaml
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.proxy.yaml
 has TRUSTED_PROXIES=172.30.251.2
 ACCESS=host PUBLIC_URL=music.example.com DOWNLOAD_PAUSE_S=9 setup server --yes </dev/null || fail "exit code"
-has COMPOSE_FILE=compose.yaml
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml
 has DOWNLOAD_PAUSE_S=9
 lacks PROXY_NETWORK
 shows "http://127.0.0.1:"
@@ -175,7 +226,7 @@ shows "http://127.0.0.1:"
 begin "Traefik that runs already" traefik
 printf '%s\n' --providers.docker=true --entrypoints.web.address=:8080 --entrypoints.secure.address=:8443 --certificatesresolvers.le.acme.tlschallenge=true >"$work/arguments"
 ACCESS=traefik PUBLIC_URL=music.example.com setup server --yes </dev/null || fail "exit code"
-has COMPOSE_FILE=compose.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
 has PROXY_NETWORK=many
 has TRUSTED_PROXIES=172.20.0.0/16,fd00::/64
 has TRAEFIK_HOST=music.example.com
@@ -192,7 +243,7 @@ lacks TRAEFIK_CERTRESOLVER
 name="Traefik without labels"
 printf '%s\n' --providers.file.filename=/routes.yaml --entrypoints.secure.address=:8443 >"$work/arguments"
 setup server --yes </dev/null || fail "exit code"
-has COMPOSE_FILE=compose.yaml:compose.proxy.yaml
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.proxy.yaml
 shows "entryPoints: [secure]"
 shows "url: http://homejam:8000"
 
@@ -214,7 +265,7 @@ begin "example as .env" example
 cp "$root/.env.example" .env
 ACCESS=host PUBLIC_URL=music.example.com setup server --yes </dev/null || fail "exit code"
 lacks change-me
-has COMPOSE_FILE=compose.yaml
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml
 [[ $(grep -c ^PUBLIC_URL= .env) == 1 ]] || fail "PUBLIC_URL twice"
 
 begin "everything on one computer, one login" all
@@ -225,7 +276,7 @@ if [[ $(uname -s) == Linux ]]; then
   has BRIDGE_TOKEN=bb_new
   has "LOCAL_NAME='Big stereo'"
   has SERVER_URL=http://localhost:8056
-  has COMPOSE_FILE=compose.yaml:compose.bridge.yaml:compose.bridge-sound.yaml
+  has COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.bridge.yaml:compose.bridge-sound.yaml
   has SNAPSERVER=localhost
 
   name="snapserver in a container"
@@ -239,7 +290,7 @@ if [[ $(uname -s) == Linux ]]; then
   SNAPSERVER_FIFO=/tmp/fifos/homejam/ setup bridge --yes </dev/null || fail "bridge"
   has SNAPSERVER_FIFO=/tmp/fifos/homejam
   has SNAPSERVER_FIFO_HOST=/srv/fifos/homejam
-  has COMPOSE_FILE=compose.yaml:compose.bridge.yaml:compose.bridge-sound.yaml:compose.bridge-fifo.yaml
+  has COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.bridge.yaml:compose.bridge-sound.yaml:compose.bridge-fifo.yaml
   if grep -qF 172.31.0.0 "$work/output"; then fail "a FIFO needs no firewall rule"; fi
   cp .env before
   setup bridge --yes </dev/null || fail "second run"
@@ -329,6 +380,8 @@ shows "This folder has no backups of a node"
 touch "$work/backup/config"
 BACKUP_KEY=x setup restore "$work/backup" --yes </dev/null || true
 shows "Restore from a node"
+grep -q 'compose run .*--cap-add DAC_OVERRIDE .*homejam.restore apply' "$work/calls" || fail "apply lacks the server network or permissions"
+grep -q 'compose up -d --wait postgres' "$work/calls" || fail "apply without PostgreSQL"
 # It belongs to the user of the node, so only the container can look into it.
 chmod 0 "$work/backup"
 BACKUP_KEY=x setup restore "$work/backup" --yes </dev/null || true
@@ -340,10 +393,30 @@ printf 'PUBLIC_URL=https://music.example.com\nSESSION_SECRET=%s\nBRIDGE_TOKEN=bb
 setup status </dev/null || fail "exit code"
 has COMPOSE_FILE=compose.yaml:compose.bridge.yaml
 
+echo SERVER_URL=https://music.example.com >>.env
+mkdir -p data release/scripts
+touch data/homejam.db
+cp -R compose*.yaml setup.sh docker "$root/.env.example" "$root/README.md" release/
+cp "$root/scripts/backup.sh" release/scripts/
+tar czf "$work/release.tar.gz" release
+rm compose.postgres.yaml
+setup start --yes || fail "upgrade on start"
+shows "Converting homejam.db"
+[[ -f compose.postgres.yaml ]] || fail "no database overlay"
+touch "$work/conflict"
+if setup start --yes; then fail "ignores a failed takeover"; fi
+shows "previous HOMEJAM_VERSION"
+rm "$work/conflict"
+has COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.bridge.yaml
+grep -q 'pull --policy always' "$work/calls" || fail "uses the old image"
+cp .env before
+setup update-images --yes || fail "update"
+cmp -s .env before || fail "update changes password"
+
 name="comments behind values"
 printf 'COMPOSE_FILE=compose.yaml:compose.bridge.yaml   # by hand\nPUBLIC_URL=http://localhost:8000\nBRIDGE_TOKEN=bb_x\nSERVER_URL=http://localhost:8000\nSESSION_SECRET=%s\n' "$(printf 'a%.0s' {1..64})" >.env
 ANALYZER_TOKEN=bn_given DEVICE=cpu setup analyzer --yes </dev/null || true
-if ! grep -qE "GB free|this processor" "$work/output"; then has COMPOSE_FILE=compose.yaml:compose.bridge.yaml:compose.analyzer.yaml; fi
+if ! grep -qE "GB free|this processor" "$work/output"; then has COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.bridge.yaml:compose.analyzer.yaml; fi
 
 name="another installation of the same name"
 if [[ -n $real ]]; then

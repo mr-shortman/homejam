@@ -19,7 +19,7 @@ from homejam.config import Settings
 from homejam.copies import Copies
 from homejam.cuts import Cut, set_cut
 from homejam.cutting import cut_track
-from homejam.db import get_db
+from homejam.db import get_db, nocase
 from homejam.descriptions import analysis_of, encode_descriptions, set_description
 from homejam.downloader import Downloader, DownloadError
 from homejam.errors import AppError
@@ -72,12 +72,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
 
 SearchSort = Literal["added_at", "title", "artist", "album", "duration"]
-# The FTS id filter and the `ids` parameter are both capped at 1000.
+# The ids of a search and the `ids` parameter are both capped at 1000.
 SEARCH_LIMIT = 1000
 MAX_IDS = 1000
 # As much as an analyzer may write.
 MAX_DESCRIPTION = 4000
-# SQLite binds signed 64-bit integers only; larger values would raise OverflowError (500).
+# The ids are signed 64-bit integers; larger values would be an error of the database (500).
 MAX_ID = 2**63 - 1
 MAX_GUESTS = 100
 STREAM_CACHE_CONTROL = "private, max-age=31536000, immutable"
@@ -256,7 +256,7 @@ def list_tracks(
     sort_key = sort or "added_at"
     descending = (order or ("desc" if sort_key == "added_at" else "asc")) == "desc"
     tie = desc(Track.id) if descending else asc(Track.id)
-    title_key = Track.title.collate("NOCASE")
+    title_key = nocase(Track.title)
     if sort_key == "title":
         statement = statement.order_by(desc(title_key) if descending else asc(title_key), tie)
     elif sort_key == "artist":

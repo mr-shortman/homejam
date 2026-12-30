@@ -30,7 +30,8 @@ from pathlib import Path
 from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
-from sqlalchemy import func, select
+from sqlalchemy import BigInteger, ColumnElement, func, select
+from sqlalchemy import cast as cast_to
 from sqlalchemy.orm import Session, joinedload, sessionmaker
 
 from homejam import media, originals, paths
@@ -510,9 +511,7 @@ class NodeMusic:
         assert report.music is not None and report.music.storage is not None
         storage = report.music.storage
         with self._sessions() as db:
-            held = db.scalar(
-                select(func.sum(NodeSong.size)).where(NodeSong.node_id == node.id, ~NodeSong.foreign)
-            )
+            held = db.scalar(select(_bytes()).where(NodeSong.node_id == node.id, ~NodeSong.foreign))
         grown = max(0, (held or 0) - (storage.used_bytes - storage.deleted_bytes))
         return max(0, storage.free_bytes - grown)
 
@@ -749,9 +748,7 @@ class NodeMusic:
 
     def info(self, db: Session, node: Node) -> MusicInfo:
         count, size = db.execute(
-            select(func.count(func.distinct(NodeSong.audio_id)), func.sum(NodeSong.size)).where(
-                NodeSong.node_id == node.id
-            )
+            select(func.count(func.distinct(NodeSong.audio_id)), _bytes()).where(NodeSong.node_id == node.id)
         ).one()
         state = self._state(node.id)
         return MusicInfo(
@@ -762,6 +759,11 @@ class NodeMusic:
             reach=state.reach if self._hub.alive(node.id) else "unknown",
             listeners=self._budget(node.id).listeners(),
         )
+
+
+def _bytes() -> ColumnElement[int]:
+    # The sum of large numbers would be a `Decimal`.
+    return cast_to(func.sum(NodeSong.size), BigInteger)
 
 
 def copies_by_place(db: Session) -> dict[Key, int]:

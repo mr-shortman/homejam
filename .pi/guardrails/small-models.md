@@ -40,7 +40,7 @@ wins over both.
 |---|---|
 | `backend/src/homejam/api/*.py` | One router per area. A module with `router` is included automatically |
 | `backend/src/homejam/models.py`, `schemas.py` | Tables; shared output models |
-| `backend/src/homejam/migrations/versions/` | Alembic migrations, numbered |
+| `backend/src/homejam/migrations/versions/` | Alembic migrations for PostgreSQL, numbered |
 | `backend/src/homejam/worker.py`, `importer.py`, `downloader.py`, `media.py` | Import pipeline: queue, jobs, yt-dlp, ffmpeg |
 | `backend/src/homejam/player.py`, `outputs.py`, `events.py` | Player session, speakers, live events |
 | `frontend/src/lib/api.ts`, `lib/types.ts` | fetch wrapper, API types |

@@ -750,8 +750,10 @@ class RadioHub:
         found: dict[str, SpotifyRadio] = {}
         for entry, weight in entries:
             # Somebody imported it from there.
-            remembered = select(SpotifyTrackMatch.spotify_track_id).where(
-                SpotifyTrackMatch.youtube_id == entry.youtube_id
+            remembered = (
+                select(SpotifyTrackMatch.spotify_track_id)
+                .where(SpotifyTrackMatch.youtube_id == entry.youtube_id)
+                .order_by(SpotifyTrackMatch.updated_at, SpotifyTrackMatch.spotify_track_id)
             )
             spotify_id = (db.scalar(remembered.limit(1)) if entry.youtube_id else None) or self._spotify.find(
                 entry
@@ -774,6 +776,8 @@ class RadioHub:
                 Track.uploaded.is_(False),
                 in_library(user_id),
             )
+            # The whole song before its cuts.
+            .order_by(Track.source_id.is_not(None), Track.id)
             .limit(1)
         )
         return track_entry(track) if track is not None else None
@@ -1238,9 +1242,6 @@ class RadioHub:
         with self._lock, self._session_factory() as db:
             self._delete_done_jobs(db)
             db.commit()
-            # SQLite gives the ids above the highest one again. An app that was closed for some days still has
-            # these songs in its queue, and would show the new ones with their names.
-            newest = db.scalar(select(func.max(Track.id)))
             old = [
                 track
                 for user_id in db.scalars(
@@ -1248,7 +1249,6 @@ class RadioHub:
                 ).all()
                 if user_id is not None
                 for track in self._unused(db, user_id, before=self.now())
-                if track.id != newest
             ]
             if not old:
                 return 0
@@ -1310,7 +1310,6 @@ class RadioHub:
     def _delete(self, db: Session, tracks: Sequence[Track]) -> None:
         ids = [track.id for track in tracks]
         self._delete_jobs(db, ids)
-        # SQLite gives the id to another song some day, and that must not show up in an old radio.
         for user_id in {track.private_to for track in tracks if track.private_to is not None}:
             for radio in self.radios.get(user_id, {}).values():
                 gone = [entry for entry in radio.state.entries if entry.track_id in ids]

@@ -1,7 +1,7 @@
 # Homejam
 
 Self-hosted Spotify-style music app: the server downloads audio (yt-dlp, ffmpeg) and streams it to browser, PWA, desktop and
-phone apps. Backend Python 3.12 + FastAPI + SQLite, frontend React + TypeScript + Vite.
+phone apps. Backend Python 3.12 + FastAPI + PostgreSQL, frontend React + TypeScript + Vite.
 
 The code is the specification. What it cannot tell you is in:
 
@@ -24,9 +24,11 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 - The app was called betterspotify until 2026-12-23. The old name only remains where data from then is taken over: `old_name.py` and
   `desktop/src/oldName.ts`, and in `AppSection.tsx`, which recognizes the old Android app. The short prefixes `bs_`, `bs-` and `ba_` of cookies, tokens and caches stay, a change would log everybody out.
 - Ask before you add a dependency. Dependencies of `bridge/`, `analyzer/`, `node/`, `desktop/` and `android/` stay in their own package.
-- Never edit a merged Alembic migration, add a new one. `data/` and `.env` are real user data.
+- Never edit a merged Alembic migration, add a new one in `migrations/`; `sqlite_migrations/` is closed. `data/` and `.env` are real user data.
 - Colors only through the roles of `index.css` (`bg-surface`, `text-accent`, …): the whole app changes its hue with the cover.
 - Dialogs, menus and buttons come from `frontend/src/ui/`; no `alert`, `confirm` or `prompt`.
+- Columns: `TEXT` of `models.py` for texts, `BigInteger` for numbers. Only one transaction writes at a time (`db.py`): keep them short, and use
+  `begin_write` before you read what a change depends on.
 - The AAC file of a track may be missing: get it through `Copies.path` (`copies.py`), never by its path.
 - Tracks can be private: every query for a user goes through `visibility.py`, every track event through `events.track_event`.
 - Every endpoint that changes something others can see calls `publish_changed` (or publishes `track`, `job`, …) after the commit.
@@ -64,6 +66,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | What a backup contains: `node_backup.sources` and `excludes` | `scripts/backup.sh`, `backup_now` in `setup.sh`, `restore.py` |
 | Problems, steps and errors of nodes and backups | `admin/nodes/messages.ts` |
 | Compose files of bridge, analyzer and node | `composeFile` in `settings/DevicesSection.tsx`, `analyzerComposeFile` in `admin/AnalyzersSection.tsx`, `nodeComposeFile` in `admin/nodes/NodesSection.tsx` |
+| `compose.postgres.yaml`: folder or version | `POSTGRES` in `relocate.py`, `excludes` in `node_backup.py`, `scripts/backup.sh`, `setup.sh`, [docs/server.md](docs/server.md) |
 | Tables or columns about songs, playlists or users: `models.py` | `transfer.py`, and `_TABLES` in `transfer_sender.py` for a new table |
 | Variables or Compose files | `setup.sh` (runs with bash 3.2), `.env.example`, the tables in `docs/` |
 | API of login, setup, bridges, analyzers, nodes, invites | `setup.sh` calls it |

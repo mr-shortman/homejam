@@ -12,9 +12,9 @@ from sqlalchemy import text
 
 from homejam import paths
 from homejam.config import Settings
-from homejam.db import make_engine
 from homejam.events import Event
-from homejam.migrate import alembic_config
+from homejam.library_file import open_file
+from homejam.migrate import sqlite_config
 from homejam.models import Track
 from homejam.ytmusic import YtmRelease, YtmTrack, YtMusicError
 from tests.fakes import FakeDownloader, fake_video
@@ -307,7 +307,7 @@ def test_a_new_source_replaces_only_its_own_cover(
 
 
 def test_migration_and_back(tmp_path: Path) -> None:
-    config = alembic_config(engine := make_engine(tmp_path / "app.db"))
+    config = sqlite_config(engine := open_file(tmp_path / "app.db"))
     command.upgrade(config, "0022")
     with engine.begin() as connection:
         connection.execute(text("INSERT INTO artists (id, name, name_normalized) VALUES (1, 'A', 'a')"))
@@ -326,3 +326,15 @@ def test_migration_and_back(tmp_path: Path) -> None:
     command.downgrade(config, "0022")
     with engine.connect() as connection:
         assert connection.execute(text("SELECT has_cover FROM tracks ORDER BY id")).scalars().all() == [1, 0]
+
+
+def test_a_track_without_a_cover_does_not_hide_the_one_of_another(
+    admin_client: TestClient, settings: Settings
+) -> None:
+    """The same song is there for everybody without a cover, and in private with one."""
+    with db_session(admin_client) as db:
+        shared = create_track(db, settings, "samesong001", "Song")
+        create_track(db, settings, "samesong001", "Song", private_to=1)
+        shared.cover_id = None
+        db.commit()
+    assert admin_client.get("/api/covers/samesong001").status_code == 200

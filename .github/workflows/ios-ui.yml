@@ -31,7 +31,10 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Tools
         run: |
-          brew install --quiet xcodegen
+          brew install --quiet xcodegen postgresql@18
+          # There is no Docker on a Mac here, so the demo server gets this database.
+          brew services start postgresql@18
+          echo "TEST_DATABASE_URL=postgresql://$USER@localhost:5432/postgres" >> "$GITHUB_ENV"
           # Homebrew has no finished ffmpeg for Intel Macs any more.
           if [ "$(uname -m)" = arm64 ]; then
             file=darwin_arm64 sha=b2da44a8169c4d09a97db996250690c3346f72e4795521d23d3dbb1e72421207

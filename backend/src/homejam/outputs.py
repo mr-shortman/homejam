@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from homejam.db import nocase
 from homejam.events import Event, EventBus, changed
 from homejam.models import Bridge, Output, PlayHistory, Track, User, UserOutput, utcnow
 from homejam.visibility import is_visible
@@ -192,7 +193,7 @@ class OutputHub:
             select(Output)
             .join(UserOutput, UserOutput.output_id == Output.id)
             .where(UserOutput.user_id == session.user_id)
-            .order_by(Output.name.collate("NOCASE"), Output.id)
+            .order_by(nocase(Output.name), Output.id)
         ).all()
         active = session.outputs
         result = []

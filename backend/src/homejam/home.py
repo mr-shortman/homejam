@@ -192,7 +192,7 @@ def _recent(
     playlists = [
         playlist
         for playlist in db.scalars(select(Playlist).where(Playlist.id.in_(ids("playlist"))))
-        # SQLite gives the id of a deleted playlist to a new one.
+        # Before PostgreSQL a new playlist could get the id of a deleted one.
         if can_see(playlist, user) and places["playlist", playlist.id] >= playlist.created_at
     ]
     listed = {radio.seed_track_id: radio for radio in radios}

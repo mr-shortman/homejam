@@ -1,4 +1,4 @@
-"""Artist/album identity and the FTS5 search index.
+"""Artist/album identity and the search index.
 
 Every write path that creates, edits, merges or deletes tracks, artists or albums uses these functions.
 None of them commits; the caller owns the transaction.
@@ -10,15 +10,23 @@ from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 
 import sqlalchemy
-from sqlalchemy import delete, insert, literal, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import Connection, String, bindparam, cast, delete, exists, func, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import TSQUERY, TSVECTOR, insert
+from sqlalchemy.orm import Session, aliased
 
 from homejam import paths
 from homejam.config import Settings
+from homejam.db import begin_write
 from homejam.fuzzy import FuzzyQuery, closest, levenshtein, normalize_name
 from homejam.metadata import split_guests
-from homejam.models import Album, AlbumFavorite, Artist, ArtistFavorite, Track, TrackGuest
+from homejam.models import Album, AlbumFavorite, Artist, ArtistFavorite, Track, TrackGuest, TrackSearch
 from homejam.visibility import ID_CHUNK, by_artist, in_library
+
+MAX_WORD = 200
+# The highest place that PostgreSQL remembers.
+MAX_PLACE = 16_383
+# `ts_rank` divides by the number of words.
+BY_LENGTH = 2
 
 
 def _identity(name: str) -> str:
@@ -73,49 +81,59 @@ def get_or_create_album(db: Session, artist: Artist, title: str, year: int | Non
     return album
 
 
-def _id_params(ids: Sequence[int]) -> dict[str, int]:
-    return {f"id_{index}": track_id for index, track_id in enumerate(ids)}
-
-
-def _id_placeholders(ids: Sequence[int]) -> str:
-    return ", ".join(f":id_{index}" for index in range(len(ids)))
-
-
-def _remove_fts_rows(db: Session, ids: Sequence[int]) -> None:
-    if not ids:
-        return
-    params = _id_params(ids)
-    db.execute(sqlalchemy.text(f"DELETE FROM tracks_fts WHERE rowid IN ({_id_placeholders(ids)})"), params)
-
-
 def reindex_tracks(db: Session, track_ids: Iterable[int]) -> None:
-    """Replace the FTS rows of these tracks with current values; deleted track ids just disappear."""
+    """Replace what the search knows about these tracks; deleted track ids just disappear."""
     all_ids = list(track_ids)
     db.flush()
     for start in range(0, len(all_ids), ID_CHUNK):
         _reindex(db, all_ids[start : start + ID_CHUNK])
 
 
+def reindex_all(connection: Connection) -> None:
+    with Session(connection) as db:
+        reindex_tracks(db, db.scalars(select(Track.id)).all())
+
+
 def _reindex(db: Session, ids: Sequence[int]) -> None:
-    _remove_fts_rows(db, ids)
-    params = _id_params(ids)
-    db.execute(
-        sqlalchemy.text(
-            "INSERT INTO tracks_fts (rowid, title, artist, album) "
-            "SELECT t.id, t.title, a.name || COALESCE((SELECT group_concat(' ' || g.name, '') "
-            "FROM track_guests tg JOIN artists g ON g.id = tg.artist_id WHERE tg.track_id = t.id), ''), "
-            "COALESCE(al.title, '') FROM tracks t "
-            "JOIN artists a ON a.id = t.artist_id "
-            "LEFT JOIN albums al ON al.id = t.album_id "
-            f"WHERE t.id IN ({_id_placeholders(ids)})"
-        ),
-        params,
+    remove_from_index(db, ids)
+    guests: dict[int, list[str]] = {}
+    for track_id, name in db.execute(
+        select(TrackGuest.track_id, Artist.name)
+        .join(Artist, Artist.id == TrackGuest.artist_id)
+        .where(TrackGuest.track_id.in_(ids))
+    ):
+        guests.setdefault(track_id, []).append(name)
+    tracks = db.execute(
+        select(Track.id, Track.title, Artist.name, Album.title)
+        .join(Artist, Artist.id == Track.artist_id)
+        .outerjoin(Album, Album.id == Track.album_id)
+        .where(Track.id.in_(ids))
     )
+    rows = [
+        {"track_id": track_id, "words": _words(title, artist, *guests.get(track_id, ()), album or "")}
+        for track_id, title, artist, album in tracks
+    ]
+    if rows:
+        words = cast(bindparam("words", type_=String), TSVECTOR)
+        db.connection().execute(insert(TrackSearch).values(words=words), rows)
 
 
-def remove_from_index(db: Session, track_ids: Iterable[int]) -> None:
-    ids = list(track_ids)
-    _remove_fts_rows(db, ids)
+def _split(text: str) -> list[str]:
+    # PostgreSQL has a limit of 2 KB for a word.
+    return [word[:MAX_WORD] for word in normalize_name(text).split()]
+
+
+def _words(*texts: str) -> str:
+    """As a `tsvector`, with the places of the words. PostgreSQL would split names like `AC/DC` or `will.i.am`
+    in its own way, and the search has to split them like everything else here."""
+    places: dict[str, list[int]] = {}
+    for place, word in enumerate((word for text in texts for word in _split(text)), 1):
+        places.setdefault(word, []).append(min(place, MAX_PLACE))
+    return " ".join(f"'{word}':{','.join(map(str, found))}" for word, found in places.items())
+
+
+def remove_from_index(db: Session, track_ids: Collection[int]) -> None:
+    db.execute(delete(TrackSearch).where(TrackSearch.track_id.in_(track_ids)))
 
 
 def delete_fingerprints(db: Session) -> None:
@@ -211,12 +229,15 @@ def unused_files(db: Session, settings: Settings, audio_ids: Collection[str]) ->
 
 def delete_tracks(db: Session, settings: Settings, tracks: Sequence[Track]) -> None:
     """Delete tracks with their files, and the albums and artists that only they had."""
-    for file in own_files(db, settings, tracks):
-        file.unlink(missing_ok=True)
+    begin_write(db)
+    files = own_files(db, settings, tracks)
     remove_from_index(db, [track.id for track in tracks])
     for track in tracks:
         db.delete(track)
     delete_orphans(db)
+    # Last: an error of the database must not leave songs without their files.
+    for file in files:
+        file.unlink(missing_ok=True)
 
 
 def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:
@@ -239,13 +260,13 @@ def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:
                 track.album = target_album
             db.execute(
                 insert(AlbumFavorite)
-                .prefix_with("OR IGNORE")
                 .from_select(
                     ["user_id", "album_id", "created_at"],
                     select(AlbumFavorite.user_id, literal(target_album.id), AlbumFavorite.created_at).where(
                         AlbumFavorite.album_id == album.id
                     ),
                 )
+                .on_conflict_do_nothing()
             )
             db.delete(album)
         else:
@@ -260,19 +281,20 @@ def merge_artists(db: Session, source: Artist, target: Artist) -> list[int]:
             track.artist = target
     db.execute(
         insert(ArtistFavorite)
-        .prefix_with("OR IGNORE")
         .from_select(
             ["user_id", "artist_id", "created_at", "imported"],
             select(
                 ArtistFavorite.user_id, literal(target.id), ArtistFavorite.created_at, ArtistFavorite.imported
             ).where(ArtistFavorite.artist_id == source.id),
         )
+        .on_conflict_do_nothing()
     )
     db.flush()
+    other = aliased(TrackGuest)
+    is_guest = exists().where(other.track_id == TrackGuest.track_id, other.artist_id == target.id)
     db.execute(
         update(TrackGuest)
-        .prefix_with("OR IGNORE")
-        .where(TrackGuest.artist_id == source.id)
+        .where(TrackGuest.artist_id == source.id, ~is_guest)
         .values(artist_id=target.id)
         .execution_options(synchronize_session=False)
     )
@@ -300,29 +322,27 @@ def fuzzy_distance(a: str, b: str) -> int:
     return levenshtein(normalize_name(a), normalize_name(b))
 
 
-def fts_query(text: str) -> str | None:
-    """Normalize into words, quote each and turn it into a prefix search; None when there are no words."""
-    words = normalize_name(text).split()
-    if not words:
-        return None
-    return " ".join(f'"{word}"*' for word in words)
+def words_query(text: str) -> str | None:
+    """A `tsquery` for tracks that have a word with each of these beginnings; None when there are no words."""
+    return " & ".join(f"'{word}':*" for word in _split(text)) or None
 
 
 def search_track_ids(db: Session, user_id: int, text: str, limit: int) -> list[int]:
-    """Ids of the tracks in the library of the user matching the text, best bm25 rank first."""
-    query = fts_query(text)
-    if query is None:
+    """Ids of the tracks in the library of the user matching the text, the best ones first: those where the
+    words are close together and that have few others."""
+    words = words_query(text)
+    if words is None:
         return []
-    rows = db.execute(
-        sqlalchemy.text(
-            "SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH :query AND rowid NOT IN "
-            "(SELECT id FROM tracks WHERE private_to IS NOT NULL AND private_to != :user_id "
-            "OR temporary_until IS NOT NULL) "
-            "ORDER BY bm25(tracks_fts) LIMIT :limit"
-        ),
-        {"query": query, "user_id": user_id, "limit": limit},
-    ).scalars()
-    return list(rows)
+    query = cast(words, TSQUERY)
+    return list(
+        db.scalars(
+            select(TrackSearch.track_id)
+            .join(Track, Track.id == TrackSearch.track_id)
+            .where(TrackSearch.words.op("@@")(query), in_library(user_id))
+            .order_by(func.ts_rank(TrackSearch.words, query, BY_LENGTH).desc(), TrackSearch.track_id)
+            .limit(limit)
+        )
+    )
 
 
 def search_track_ids_fuzzy(

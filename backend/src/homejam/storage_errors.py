@@ -3,6 +3,7 @@
 import errno
 import sqlite3
 
+import psycopg
 from sqlalchemy.exc import DBAPIError
 
 from homejam.errors import AppError
@@ -21,6 +22,10 @@ _SQLITE = frozenset(
     )
 )
 
+# Of PostgreSQL: too little of something, stopped by somebody, errors of its disk, another one writes for too
+# long. Without a code the connection is lost.
+_POSTGRES = ("53", "57", "58", "08", "55P03")
+
 
 def storage_error(exc: BaseException) -> AppError | None:
     """What to answer instead, or None when it is another error. 507: trying again later can help."""
@@ -29,6 +34,12 @@ def storage_error(exc: BaseException) -> AppError | None:
         # The lowest byte is the kind of error, the others are details.
         code = getattr(cause, "sqlite_errorcode", 0) & 0xFF
         is_full, is_storage = code == sqlite3.SQLITE_FULL, code in _SQLITE
+    elif isinstance(cause, psycopg.Error):
+        state = cause.sqlstate
+        is_full = isinstance(cause, psycopg.errors.DiskFull)
+        is_storage = (
+            isinstance(cause, psycopg.OperationalError) if state is None else state.startswith(_POSTGRES)
+        )
     elif isinstance(cause, OSError):
         is_full, is_storage = cause.errno in (errno.ENOSPC, errno.EDQUOT), True
     else:
@@ -36,5 +47,5 @@ def storage_error(exc: BaseException) -> AppError | None:
     if is_full:
         return AppError(507, "storage_full", "No space left on the server")
     if is_storage:
-        return AppError(507, "storage_failed", "The server cannot read or write its data folder")
+        return AppError(507, "storage_failed", "The server cannot read or write its data")
     return None

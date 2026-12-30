@@ -10,6 +10,7 @@ dependencies = [
     "fastapi>=0.165.2",
     "numpy>=2",
     "onnxruntime>=1.23",
+    "psycopg[binary]>=3.2",
     "pydantic-settings>=2.16.4",
     "python-multipart>=0.0.34",
     "sqlalchemy>=2",

@@ -27,12 +27,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from homejam import originals, paths
-from homejam.backup import snapshot
 from homejam.config import LOCAL_HOSTS, Settings
 from homejam.errors import AppError
+from homejam.library_file import write_file
 from homejam.middleware import origin_of
 from homejam.models import User, get_server_state, set_server_state
-from homejam.transfer import FILES_TABLE, SOURCE_ADMIN, SOURCE_URL, ResultOut
+from homejam.transfer import CREATE_FILES, FILES_TABLE, SOURCE_ADMIN, SOURCE_URL, ResultOut
 from homejam.transfer_receiver import TOKEN_PREFIX, ProgressOut
 
 logger = logging.getLogger(__name__)
@@ -269,18 +269,17 @@ def read_code(code: str) -> tuple[str, str]:
 def make_snapshot(engine: Engine, settings: Settings, admin_id: int, target: Path) -> None:
     """The library without everything the other server does not need, and the list of all files."""
     target.unlink(missing_ok=True)
-    snapshot(engine, target)
+    write_file(engine, target)
     with closing(sqlite3.connect(target)) as copy:
         names = copy.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
-        # The index keeps its content in tables of its own, which only it may write.
         for (name,) in names:
-            if name not in _TABLES and not name.startswith(("tracks_fts_", "sqlite_")):
+            if name not in _TABLES:
                 copy.execute(f'DELETE FROM "{name}"')
         copy.executemany(
             "INSERT INTO server_state (key, value) VALUES (?, ?)",
             [(SOURCE_URL, settings.public_url), (SOURCE_ADMIN, str(admin_id))],
         )
-        copy.execute(f"CREATE TABLE {FILES_TABLE} (path TEXT PRIMARY KEY, size INTEGER NOT NULL)")
+        copy.execute(CREATE_FILES)
         for folder in (settings.audio_dir, settings.covers_dir):
             files = (file for file in folder.rglob("*") if file.is_file() and not file.is_symlink())
             copy.executemany(

@@ -1,0 +1,51 @@
+# Add to COMPOSE_FILE for a PostgreSQL next to the server. Without it DATABASE_URL in .env names another one.
+# The password is only used between these two containers, nothing outside of them reaches the database.
+services:
+  homejam:
+    environment:
+      DATABASE_URL: postgresql://homejam:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env, for example from openssl rand -hex 32}@postgres:5432/homejam
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # The overlays for proxies leave only their network.
+    networks:
+      default:
+
+  postgres:
+    # A new main version cannot read the files of the old one: docs/server.md, "Database".
+    image: postgres:18-alpine
+    restart: unless-stopped
+    # The owner of the data folder, like the server.
+    user: "1000:1000"
+    environment:
+      POSTGRES_USER: homejam
+      POSTGRES_DB: homejam
+      POSTGRES_PASSWORD:
+      PGDATA: /var/lib/postgresql/postgres/18
+    command:
+      # Small enough for a Raspberry Pi. Every request can hold a connection.
+      - postgres
+      - -cmax_connections=300
+      - -cshared_buffers=64MB
+      - -cmax_parallel_workers_per_gather=0
+      - -cjit=off
+    volumes:
+      # The whole folder, so that PostgreSQL can make `postgres` in it with the right owner.
+      - ${HOMEJAM_DATA:-./data}:/var/lib/postgresql
+    shm_size: 128m
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777
+      - /var/run/postgresql:rw,noexec,nosuid,nodev,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # It writes everything down before it ends.
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=homejam", "--dbname=homejam"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    logging:
+      driver: local

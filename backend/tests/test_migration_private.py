@@ -7,8 +7,8 @@ from alembic import command
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
-from homejam.db import make_engine
-from homejam.migrate import alembic_config
+from homejam.library_file import open_file
+from homejam.migrate import sqlite_config
 
 NOW = "2026-12-22 10:00:00.000000"
 TABLES = ("tracks", "likes", "play_history", "playlist_tracks", "tracks_fts")
@@ -38,8 +38,8 @@ def _counts(engine: Engine) -> dict[str, int]:
 
 
 def test_likes_history_and_playlists_survive(tmp_path: Path) -> None:
-    engine = make_engine(tmp_path / "test.db")
-    config = alembic_config(engine)
+    engine = open_file(tmp_path / "test.db")
+    config = sqlite_config(engine)
     command.upgrade(config, "0014")
     user = "INSERT INTO users (id, username, password_hash, role, created_at) VALUES "
     _run(

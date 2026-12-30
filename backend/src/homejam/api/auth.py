@@ -9,7 +9,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from homejam.config import Settings
-from homejam.db import begin_write, get_db
+from homejam.db import begin_write, get_db, nocase
 from homejam.errors import AppError
 from homejam.events import CLIENT_ID_HEADER, EventBus
 from homejam.models import Invite, User, UserSession, utcnow
@@ -97,7 +97,7 @@ def setup(
     username = validate_username(credentials.username)
     validate_password(credentials.password)
     password_hash = hash_password(credentials.password)
-    # Serialize the final check and insert, without holding the SQLite write lock during Argon2.
+    # Serialize the final check and insert, without holding the write lock during Argon2.
     begin_write(db)
     if db.scalar(select(User.id).limit(1)) is not None:
         raise AppError(409, "setup_done", "Setup has already been completed")
@@ -119,7 +119,7 @@ def _check_credentials(request: Request, db: Session, credentials: Credentials) 
     limiter: RateLimiter = request.app.state.account_limiter
     # Also for names that do not exist, so that the answer does not tell which ones do.
     account = username.lower()[:MAX_USERNAME_LENGTH]
-    user = db.scalar(select(User).where(User.username == username))
+    user = db.scalar(select(User).where(nocase(User.username) == username.lower()))
     password_hash = user.password_hash if user is not None else _DUMMY_HASH
     valid = limiter.check(
         account, lambda: verify_password(password_hash, credentials.password) and user is not None
@@ -195,7 +195,7 @@ def register(
     validate_password(credentials.password)
     password_hash = hash_password(credentials.password)
     begin_write(db)
-    if db.scalar(select(User.id).where(User.username == username)) is not None:
+    if db.scalar(select(User.id).where(nocase(User.username) == username.lower())) is not None:
         raise AppError(409, "username_taken", "Username is already taken")
     settings = _settings(request)
     now = utcnow()

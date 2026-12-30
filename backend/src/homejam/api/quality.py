@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 from pydantic import BaseModel
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, nulls_last, select
 from sqlalchemy.orm import Session
 
 from homejam.api.imports import publish_import
@@ -62,7 +62,7 @@ def quality(
         query = query.where(kind == group)
     tracks = db.scalars(
         query.options(*_track_options())
-        .order_by(plays.c.time.desc(), Track.id.desc())
+        .order_by(nulls_last(plays.c.time.desc()), Track.id.desc())
         .offset(offset)
         .limit(limit)
     ).all()

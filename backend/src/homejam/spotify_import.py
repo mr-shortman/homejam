@@ -266,7 +266,12 @@ def _known_candidate(db: Session, user_id: int, row: SpotifyImportTrack) -> dict
     match = db.get(SpotifyTrackMatch, row.spotify_track_id)
     if match is None:
         return None
-    track = db.scalar(select(Track).where(Track.youtube_id == match.youtube_id, visible_to(user_id)).limit(1))
+    track = db.scalar(
+        select(Track)
+        .where(Track.youtube_id == match.youtube_id, visible_to(user_id))
+        .order_by(Track.id)
+        .limit(1)
+    )
     if track is None:
         return None
     raw: dict[str, Any] = {

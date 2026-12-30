@@ -105,7 +105,7 @@ def tmp_dir(settings: Settings) -> Path:
 
 
 def transfer_library_dir(settings: Settings) -> Path:
-    """For the databases of a transfer, next to the own one: SQLite does not work on every network
+    """For the databases of a transfer, in the data folder: SQLite does not work on every network
     drive, where the audio may lie."""
     return settings.data_dir / "transfer-library"
 

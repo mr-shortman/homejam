@@ -7,9 +7,9 @@ from alembic import command
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from homejam.db import make_engine
+from homejam.library_file import open_file
 from homejam.metadata import extract_metadata, split_guests, title_with_guests
-from homejam.migrate import alembic_config
+from homejam.migrate import sqlite_config
 from homejam.models import Artist
 from tests.helpers import create_track, db_session
 
@@ -77,8 +77,8 @@ def _run(engine: Engine, *statements: str) -> None:
 
 
 def test_migration_moves_tracks_and_albums(tmp_path: Path) -> None:
-    engine = make_engine(tmp_path / "test.db")
-    config = alembic_config(engine)
+    engine = open_file(tmp_path / "test.db")
+    config = sqlite_config(engine)
     command.upgrade(config, "0018")
     track = (
         "INSERT INTO tracks (id, youtube_id, title, artist_id, album_id, status, source_title, "

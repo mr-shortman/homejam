@@ -24,6 +24,9 @@ from pathlib import Path
 
 MEDIA = ("audio", "music", "uploads", "transfer")
 DATA = ("covers", "backups", "models", "apps", "transfer-library", "cookies.txt")
+# The files of compose.postgres.yaml. Only a stopped database can be copied, so `finish` does it.
+POSTGRES = "postgres"
+# The library of a server that was not started since it knows PostgreSQL.
 DATABASE = "homejam.db"
 DATABASE_FILES = (DATABASE, f"{DATABASE}-wal", f"{DATABASE}-shm")
 # Says that what lies in the new folder is an unfinished copy and may be replaced.
@@ -64,6 +67,10 @@ class Move:
     def database(self) -> Part | None:
         return next(iter(self._parts((DATABASE,), self.old_data, self.new_data)), None)
 
+    @property
+    def postgres(self) -> Part | None:
+        return next(iter(self._parts((POSTGRES,), self.old_data, self.new_data)), None)
+
     @staticmethod
     def _parts(names: tuple[str, ...], old: Path, new: Path) -> list[Part]:
         if _is_same(old, new):
@@ -77,6 +84,8 @@ class Move:
         data = sum(_missing_bytes(part) for part in self.data)
         if self.database is not None:
             data += sum(_size(self.old_data / name) for name in DATABASE_FILES)
+        if self.postgres is not None:
+            data += sum(_size(self.postgres.source / file) for file in _files(self.postgres.source))
         return data, sum(_missing_bytes(part) for part in self.media)
 
     def copy(self) -> None:
@@ -91,6 +100,8 @@ class Move:
             _delete_extra(part)
         if self.database is not None:
             _copy_database(self.database)
+        if self.postgres is not None:
+            _copy_postgres(self.postgres)
         os.sync()
 
     def accept(self) -> None:
@@ -99,6 +110,8 @@ class Move:
 
     def clean(self) -> None:
         if self.database is not None and not (self.new_data / DATABASE).is_file():
+            raise RelocateError(f"There is no database in {self.new_data}, nothing was deleted")
+        if self.postgres is not None and not self.postgres.target.is_dir():
             raise RelocateError(f"There is no database in {self.new_data}, nothing was deleted")
         for part in (*self.data, *self.media):
             if not part.target.exists():
@@ -114,11 +127,16 @@ class Move:
         if self.database is not None:
             for name in DATABASE_FILES:
                 (self.old_data / name).unlink(missing_ok=True)
+        if self.postgres is not None:
+            shutil.rmtree(self.postgres.source)
 
     def _claim(self) -> None:
         """Never mix with something that is there already."""
-        database = self.database
-        parts = [*self.data, *self.media, *([database] if database is not None else [])]
+        databases = [part for part in (self.database, self.postgres) if part is not None]
+        parts = [*self.data, *self.media, *databases]
+        if self.postgres is not None:
+            # Where it is copied to at first.
+            parts.append(Part(self.postgres.source, _unfinished(self.postgres)))
         # Both folders are checked before one is marked: a mark allows to replace what is in there.
         for part in parts:
             if not (part.target.parent / MARK).exists() and _is_used(part.target):
@@ -247,6 +265,22 @@ def _delete_extra(part: Part) -> None:
                 (folder / name).unlink(missing_ok=True)
         if not source.exists():
             folder.rmdir()
+
+
+def _unfinished(part: Part) -> Path:
+    return part.target.with_name(f"{part.target.name}.new")
+
+
+def _copy_postgres(part: Part) -> None:
+    """Always all of it: a file that changed can have the same size and nearly the same time."""
+    if next(part.source.rglob("postmaster.pid"), None) is not None:
+        raise RelocateError("The database is still running")
+    unfinished = _unfinished(part)
+    shutil.rmtree(unfinished, ignore_errors=True)
+    # It also has empty folders, which have to be there.
+    shutil.copytree(part.source, unfinished, symlinks=True)
+    shutil.rmtree(part.target, ignore_errors=True)
+    unfinished.rename(part.target)
 
 
 def _copy_database(part: Part) -> None:

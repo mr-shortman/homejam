@@ -126,7 +126,11 @@ class GuestLookup:
         if track.uploaded:
             original = originals.locate(db, self._settings, audio_id)
             return _Source(file=original.path) if original is not None else _Source()
-        rows = select(SpotifyImportTrack.artists).where(SpotifyImportTrack.selected_youtube_id == audio_id)
+        rows = (
+            select(SpotifyImportTrack.artists)
+            .where(SpotifyImportTrack.selected_youtube_id == audio_id)
+            .order_by(SpotifyImportTrack.id)
+        )
         for artists in db.scalars(rows):
             if artists and catalog.normalize_name(artists[0]) == track.artist.name_normalized:
                 return _Source(artists=tuple(artists))

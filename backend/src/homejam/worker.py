@@ -399,7 +399,7 @@ class Worker:
             return item_id
 
     def _forget_urgent(self, db: Session) -> None:
-        """Tracks that were deleted or cancelled: SQLite gives their ids to others some day."""
+        """Tracks that were deleted or cancelled."""
         known = tuple(self._urgent)
         coming = ImportJobItem.status.in_(("queued", "downloading", "processing"))
         rows = db.scalars(
@@ -442,6 +442,8 @@ class Worker:
                 self._fail(db, item, track, job, "processing_failed", "Could not process the media file")
             except Exception:
                 logger.exception("Worker failed to process item %s", item_id)
+                # After an error of the database nothing else works in the same transaction.
+                db.rollback()
                 self._fail(db, item, track, job, "unknown_error", "Unexpected worker error")
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
