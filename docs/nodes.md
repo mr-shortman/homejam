@@ -1,10 +1,8 @@
 # Nodes: backups in other places, and more lines for the music
 
-A node is a small program on another computer: at your parents', with friends, or in the cellar. Every night it gets an encrypted
-copy of everything, it [loads music](#loading-music) for the server, and it can [keep songs](#songs-that-can-be-played) and send them directly
-to the listeners. The admin area shows whether it is well.
-
-So friends can share what they have. The server stays the only one who knows accounts, playlists and who may hear what.
+A node runs on another computer. It can store encrypted backups, [load music](#loading-music) for the server,
+[keep playable copies](#songs-that-can-be-played) and [stream to listeners](#directly-to-the-listeners).
+The server manages accounts, playlists and access to songs. Check each node under **Settings → Admin → Nodes and backups**.
 
 | Who has | gives |
 |---|---|
@@ -13,11 +11,12 @@ So friends can share what they have. The server stays the only one who knows acc
 | any internet line | songs from YouTube: every line has a limit of its own |
 | a good graphics card | the [search by sound](sound-search.md), with the analyzer instead of a node |
 
-- **It cannot read the copy.** The server encrypts with [restic](https://restic.net) before anything leaves it.
-- **It needs no open port and no VPN.** The node calls the server, never the other way round.
-- **Every node has a complete copy.** Any single one is enough to bring everything back.
-- **Nobody can destroy the copies through the server.** The node keeps what the server deletes for 30 days, and never replaces a good file. These
-  are 30 days in which the node runs, so a wrong clock or a long time without power never deletes anything early.
+- **Backups are encrypted** with [restic](https://restic.net) on the server. A node operator can read playable copies and see searches
+  and downloads assigned to that node.
+- **The node connects to the server.** Only direct streaming requires an incoming connection to the node.
+- **Each node has its own backup repository.** A complete snapshot and the key are enough for the files it includes.
+  Keep track of [excluded music and files stored only on nodes](#in-the-admin-area).
+- **Deleted backup files stay recoverable** for 30 days of node uptime by default. A wrong clock or a power outage cannot shorten that time.
 
 ## Setting one up
 
@@ -28,29 +27,33 @@ curl -fsSLO https://raw.githubusercontent.com/mr-shortman/homejam/main/setup.sh
 bash setup.sh node
 ```
 
-The script asks for the address of the server, the login of an admin, [the place](#loading-music) and the folder for the backups. For somebody
-who should not get your login: in the app open Settings → Admin → "Nodes and backups", choose "Add node" and send them the finished file.
+Enter the server address, an admin login, [the place](#loading-music) and a dedicated backup folder. For a computer run by someone
+else, choose **Add node** in the admin area. Give the operator the `bd_` token privately for the script or send the generated Compose file.
+That file enables both loading and playable copies. For backups alone, set `LOAD_MUSIC` and `KEEP_MUSIC` to `"false"`.
+Set the bind mount's `source` to an existing folder owned by user 1000 and run `docker compose -f compose.node.yaml up -d`.
 
-**Then store the key** that the admin area shows, in a password manager or on paper. The backups begin after that. When the server is lost,
-nothing else opens them, and nobody can make a new one.
+**Save the backup key separately** in a password manager or on paper and confirm this in the admin area to start backups.
+Keep the key with the server owner. The node token only authorizes the connection. Recovery requires the original backup key.
 
 **With a Traefik of your own** raise its [read timeout](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/) to an hour,
 `--entryPoints.websecure.transport.respondingTimeouts.readTimeout=1h`. Its default of 60 seconds counts for the whole answer of a node, so it cuts off
 songs over a slow line and the weekly check of a backup. The Caddy and the Traefik that come with Homejam need nothing.
 
-The first backup sends the whole library: 30 GB need about two hours at 40 Mbit/s. After that only what is new.
+The first backup sends all selected files. Allow about two hours for 30 GB at 40 Mbit/s. Later backups send only changes.
+The defaults below apply to the Compose files supplied with `setup.sh`.
 
 | Variable of the node | Default | |
 |---|---|---|
 | `SERVER_URL`, `NODE_TOKEN` | | from the admin area |
+| `NODE_SERVER_URL` | unset | `setup.sh` sets the internal Docker address when the server on this computer is accessible only via localhost |
 | `NODE_FOLDER` | | folder on the host, has to belong to the user 1000. In a compose file of your own it is `BACKUP_FOLDER`, the folder in the container |
 | `BACKUP_MAX_GB` | what is free | never more than this |
 | `KEEP_DELETED_DAYS` | 30 | how many days deleted files stay |
-| `LOAD_MUSIC` | `true` from `setup.sh` and the admin area, otherwise off | whether the server may load music over the line of this computer |
-| `KEEP_MUSIC` | `false` | `all`, or `own` for only the files that users brought themselves: whether [songs](#songs-that-can-be-played) are kept |
+| `LOAD_MUSIC` | `true` | Allow the server to use this connection for searches and downloads |
+| `KEEP_MUSIC` | `false` in the bundled file, `all` in the admin area's generated file | Keep [playable copies](#songs-that-can-be-played) of all eligible songs (`all`) or only user-supplied files (`own`) |
 | `MUSIC_MAX_GB` | what is free | never more songs than this |
 | `NODE_PUBLIC_URL` | | where listeners reach the node, with HTTPS |
-| `NODE_PORT` | `8090` | with `compose.node-port.yaml`: the port on this computer for a proxy of your own |
+| `NODE_PORT` | `8090` | Local port for your own proxy with `compose.node-port.yaml` (`NODE_PROXY=own` in `setup.sh`) |
 | `EXISTING_MUSIC` | | with `compose.node-library.yaml`: the data folder of another Homejam server. In a compose file of your own it is `LIBRARY_FOLDER` |
 
 ## Loading music
@@ -92,10 +95,10 @@ Homejam server can use the same folder.
 - **Space:** untick "Songs also in the encrypted backup" at a node, and its backups leave out what some node keeps anyway. After a restore the
   server gets those songs from the nodes.
 
-**A small disk in the server:** switch on "Move rarely played songs to nodes" in the admin area and say how much music stays. It is off at first. Songs that nobody
-has played for long are then deleted on the server and only lie on nodes: files of users when they are in two other places, everything else in one.
-Playing one takes a moment longer, because it comes back first. [Music folders](server.md#music-folders) are never changed by this: what lies in them is
-neither counted nor deleted.
+**To save server space**, enable **Move rarely played songs to nodes** and choose how much music to keep. This is off by default.
+For uploads the server requires copies in two other places, for other eligible songs in one. It can then delete local files,
+**including the originals**. Keep separate backups of originals if the format or tags matter. Playable copies preserve the stream.
+Playback may take longer while the file comes back. Files in [music folders](server.md#music-folders) stay in place.
 
 **Another Homejam server as a node,** for example the one you had before: run a node next to it and give it the data folder of that server
 (`EXISTING_MUSIC`). It is only read. The main server then finds songs there that it does not have, also when somebody imports them: that is faster
@@ -153,8 +156,10 @@ seven days no longer counts, and its songs are copied to others.
 - **Limit:** "Highest upload speed" leaves room for the music on a slow line. A change counts at once, also for a backup that runs.
 - **Warnings** are only for admins: a red dot at the settings and a notice on the home page of the web app.
 
-A backup contains the database, all songs, covers and settings. Files in [music folders](server.md#music-folders) only when you tick that at the
-folder, because a collection can be larger than all the rest; without them their songs come back as AAC.
+A node backup includes a database snapshot, covers, the session secret and music stored on the server, including an external
+`LIBRARY_FOLDER`. Keep a separate copy of `.env`. Select **Also back up its files to the nodes** for each
+[music folder](server.md#music-folders) to include. Without the source files, playback depends on existing copies.
+Songs stored only on nodes, or excluded with **Songs also in the encrypted backup**, need their playable copies after a restore.
 
 Kept are the last 7 days, 5 weeks and 12 months. Once a week the server reads 200 MB back, chosen at random, and compares them.
 
@@ -181,8 +186,14 @@ On the new computer set up an empty server first (`./setup.sh server`). Then one
 ./setup.sh restore node
 ```
 
-Both ask for the key. What was on the new server goes to a folder `before-…` and is not deleted, the database as `library.db`. After an error the same command goes on where
-it stopped. Afterwards everything is as in the last backup, also the accounts, so the nodes need a new token once: the button with the key.
+Enter the original backup key. If fetching stops, repeat the same command. With external PostgreSQL run without `--yes`,
+check the host and confirm that the script may replace the database. After confirmation, the script moves the current data to
+`before-…`, saves the previous library there as `library.db` and applies the restore. Only use `./setup.sh restore-apply` if the script
+asks for it after a failure in that last step.
+
+The script restores the session secret. Review the rest of `.env`, give each node a new token with the key button and reconnect it.
+Move recovered music folders from `restore/folders` under the media directory back to their intended paths and check the mounts.
+Verify that songs play before removing the old data.
 
 **Without Homejam** it is an ordinary repository of restic, with the key as its password: `restic -r /mnt/disk/homejam-backup snapshots`.
 

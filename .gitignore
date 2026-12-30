@@ -23,6 +23,9 @@ backend/data/
 .idea/
 .vscode/
 
+# Website
+website/dist/
+
 # Desktop app
 desktop/dist/
 desktop/release/

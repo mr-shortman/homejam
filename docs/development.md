@@ -6,17 +6,27 @@ Requirements: [uv](https://docs.astral.sh/uv/), Node 24 + pnpm 11, ffmpeg/ffprob
 real YouTube downloads).
 
 ```sh
-cd backend && uv sync                 # Python 3.12 venv with all dependencies
-cd frontend && pnpm install
+(cd backend && uv sync)                 # Python 3.12 venv with all dependencies
+(cd frontend && pnpm install)
 ```
 
-Run locally (two terminals, and a database that stays until you remove its container and volume):
+For local development, create a database once. The container and volume persist until you remove them.
 
 ```sh
 docker run -d --name homejam-db -e POSTGRES_PASSWORD=homejam -v homejam-db:/var/lib/postgresql -p 127.0.0.1:5432:5432 postgres:18-alpine
+```
+
+Once PostgreSQL is ready, run the API in one terminal from the repository root.
+
+```sh
 export DATABASE_URL=postgresql://postgres:homejam@localhost:5432/postgres
-cd backend && PUBLIC_URL=http://localhost:5173 DATA_DIR=./data uv run python -m homejam   # API on :8000
-cd frontend && pnpm dev                                                                          # UI on :5173
+cd backend && PUBLIC_URL=http://localhost:5173 DATA_DIR=./data uv run python -m homejam
+```
+
+Start the web app from the repository root in another terminal.
+
+```sh
+cd frontend && pnpm dev
 ```
 
 The code for the first account is in the output of the server. `PUBLIC_URL` must be the URL the browser uses (here the Vite dev server, which proxies `/api` to :8000), otherwise the
@@ -25,8 +35,8 @@ Origin check refuses requests.
 Checks (must be green before a change is done):
 
 ```sh
-scripts/check.sh            # backend, bridge, analyzer and node: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build · desktop: tsc, vitest · android: unit tests, lint, build (only with an Android SDK)
-scripts/check.sh backend    # or only one part: backend, frontend, bridge, analyzer, node, desktop, android, setup
+scripts/check.sh            # backend, bridge, analyzer and node: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build · desktop: tsc, vitest · website: tsc, tests, build · android: unit tests, lint, build (only with an Android SDK)
+scripts/check.sh backend    # or only one part: backend, frontend, bridge, analyzer, node, desktop, android, setup, website
 ```
 
 The backend tests start a PostgreSQL of their own in Docker and remove it at the end. `TEST_DATABASE_URL` names another one instead; its user has to
@@ -45,9 +55,10 @@ be allowed to create databases.
 | `ios/` | Native iOS app (SwiftUI), built on GitHub, installed by cable ([docs/ios-app.md](ios-app.md)) |
 | `bridge/` | Program for the home network that plays on speakers (own Python package and image) |
 | `analyzer/` | Program for a stronger computer that listens to the songs, for the search by sound (own Python package and image) |
-| `node/` | Program for another place that keeps encrypted backups and loads music (own Python package and image). The backend tests start it, with `restic` when it is installed |
+| `node/` | Program for encrypted backups, distributed downloads and direct streaming (own Python package and image). The backend tests start it, with `restic` when it is installed |
 | `android/` | Native Android app (Compose, Media3) ([android/README.md](../android/README.md)) |
 | `setup.sh` | Sets up and manages the server, bridge, analyzer, nodes and apps; tests: `scripts/test-setup.sh` |
+| `website/` | Documentation for users, static pages in several languages ([website/README.md](../website/README.md)) |
 | `docs/` | Guides, architecture with its decisions, design system |
 | `tasks/` | Workflow for small local models: task files and scripts ([tasks/README.md](../tasks/README.md)) |
 | `scripts/check.sh` | All checks |
@@ -78,6 +89,13 @@ docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile -t <
 
 To put a newer yt-dlp into the lockfile, adjust `exclude-newer` in `backend/pyproject.toml` if needed, run
 `uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs` in `backend/`, review the changes and run `scripts/check.sh backend`. The same in `node/`.
+
+## Website
+
+Run `scripts/check.sh website` from the repository root. See [website/README.md](../website/README.md) for local development and translations.
+Choose **GitHub Actions** under **Settings → Pages → Build and deployment → Source** once. The
+[Website workflow](../.github/workflows/website.yml) publishes [the guide](https://mr-shortman.github.io/homejam/docs/)
+when its inputs change on `main`. The project root and `/docs/` both open the localized overview.
 
 ## Releases of the apps
 

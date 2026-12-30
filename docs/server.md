@@ -149,9 +149,10 @@ For your own proxy, check the following settings.
 
 - Preserve the public `Host`, set `X-Forwarded-Proto: https` and replace incoming `X-Forwarded-For` with the visitor's address.
   Leave Traefik's `forwardedHeaders.insecure` off. If there is a trusted load balancer in front, configure its exact IPs.
-- Pass through range requests and stream `/api/events` and `/api/bridge/events` without buffering. Allow up to 1 GiB per
+- Pass through range requests and stream `/api/events`, `/api/bridge/events` and `/api/node/events` without buffering. Allow up to 1 GiB per
   audio file and 2 GiB for analyzer models. Traefik's [read timeout](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/)
-  covers the entire request. The bundled configuration allows one hour for HTTPS uploads.
+  covers the entire request. The bundled configuration allows one hour for HTTPS uploads. For [nodes](nodes.md) behind your own
+  Traefik, use `--entryPoints.websecure.transport.respondingTimeouts.readTimeout=1h` on the server's HTTPS entry point.
 - Keep shared caching off and exclude credentials, query strings, invitation URLs and party links from access logs.
   Keep the Docker socket and the Traefik dashboard off the public network.
 
@@ -173,11 +174,11 @@ seek in it and check live updates in another tab. The health check only tests th
 
 ## Updates
 
-**Before the first update from SQLite**, make a [full backup](#backups) with the old version. Include any separate
-`LIBRARY_FOLDER` in your copy. The new server moves some audio to [files with readable names](#music-folders).
-Older versions need the previous layout as well as the previous database.
+Before the first update from SQLite (every version up to 2026-12-29), make a [full backup](#backups). Keep a separate copy of any external
+`LIBRARY_FOLDER` that your old backup script left out. The update changes both the database and [how audio files are stored](#files-with-readable-names).
 
-`./setup.sh update` loads the new Compose files and images and restarts what has changed. By hand:
+`./setup.sh update` loads the new Compose files and images and restarts what has changed. For the first manual upgrade from SQLite,
+run `git pull` and configure PostgreSQL as described below before starting the new image. For later manual updates, run
 
 ```sh
 git pull && docker compose pull && docker compose up -d
@@ -191,9 +192,10 @@ stays in place. If both databases contain a library, the server stops. Check whi
 The server also stops when the database is empty although the data folder belongs to a library: then `DATABASE_URL` or the folder of
 PostgreSQL is wrong. To begin a new library on purpose, delete `.homejam-library` in the data folder.
 
-To go back, run `docker compose down` and restore the old configuration and audio folders from the backup. Set
-the previous `HOMEJAM_VERSION`, remove `:compose.postgres.yaml` and put the original `before-DATE.db` back as
-`homejam.db` if it was converted. Run `docker compose up -d`. Changes since the conversion will be missing.
+To return to SQLite, run `docker compose down` and keep the current data and settings safe. Restore the earlier Compose files,
+settings and `HOMEJAM_VERSION`. Use the original `before-DATE.db` as `homejam.db` if it was converted. If the upgrade also
+reorganized the music, restore the matching audio files from the pre-upgrade backup. Otherwise the older version cannot find
+them. Run `docker compose up -d`. Changes since the conversion will be missing.
 
 The images are renewed when there is a new version of Homejam, and also when yt-dlp has one, because YouTube changes often. If downloads
 suddenly fail, an update is the first thing to try. To go back, set `HOMEJAM_VERSION` to an older tag from
@@ -236,18 +238,22 @@ By hand: stop the server, move `audio`, `music` and `uploads`, append `:compose.
 
 ## Backups
 
-**Once, into one file:** `./setup.sh backup now` writes the settings, a fresh snapshot of the database and all music into a `.tar`, while the
-music plays on. `./setup.sh restore FILE` brings it back, also on a new computer: put `setup.sh` there and run it. The data that is there
-before goes to a folder ending in `.before-DATE`. On a new computer the backup goes into local PostgreSQL, even if the old
-server used an external database. On an existing server the current database settings stay. For an external database,
-run without `--yes` and confirm the replacement. Its previous library goes to `data/before-DATE-external.db`.
+**One archive.** Run `./setup.sh backup now` to write the settings, a fresh database snapshot and locally stored music into a `.tar`
+while playback continues. To restore on another computer, put `setup.sh` there and run `./setup.sh restore FILE`. Existing data moves to
+a folder ending in `.before-DATE`. A fresh installation uses local PostgreSQL even if the old server used an external database.
+An existing installation keeps its database settings. To replace an external library, run the command interactively without `--yes`
+and confirm the replacement. The previous library goes to `data/before-DATE-external.db`.
 
-All backups use a complete SQLite snapshot of the library, including for an external database. They leave out the live
-`postgres/` folder and the `before-YYYY-MM-DD-HHMMSS` folders that a restore sets aside in a separate
-`LIBRARY_FOLDER`. A backup from before PostgreSQL works too.
+All three methods include a portable SQLite snapshot of the library, even with an external PostgreSQL server. The live
+`postgres/` folder is excluded, and so are the `before-YYYY-MM-DD-HHMMSS` folders that a restore sets aside in a separate
+`LIBRARY_FOLDER`. Backups made before the switch to PostgreSQL can still be restored.
 
-**To other places, with everything in the app:** [nodes](nodes.md). A small program on another computer keeps an encrypted copy, and the admin area shows and
-controls it. This is what most people want.
+**Encrypted backups managed in the app.** Set up a [node](nodes.md) on another computer, store the backup key separately and
+confirm it in **Settings → Admin → Nodes and backups**. See [recovery from a node](nodes.md#bringing-it-back) for both restore methods.
+
+All three methods include the music stored in `HOMEJAM_DATA`, `HOMEJAM_MEDIA` and an external `LIBRARY_FOLDER`. The archive and
+the systemd timer also cover `.env`. Back up read-only [music folders](#music-folders) separately or select them for node backups.
+Node backups include the session secret. Keep your own copy of `.env`. If songs are stored only on nodes, keep those nodes available.
 
 **Every night with a timer of your own, encrypted:**
 
@@ -310,7 +316,7 @@ connection breaks, and continues in the middle of large files. After other error
 **Try again** on the sending server; the code stays valid. A proxy in front of the receiving server has to allow requests of 5 MB. Songs whose
 file cannot be read stay behind and are named in the log of the sending server.
 
-Not taken over: logins, API tokens, speakers, bridges, analyzers, `cookies.txt`, the list of imports, queues and radios. New accounts keep
+The merge leaves out logins, API tokens, speakers, bridges, analyzers, nodes, `cookies.txt`, the list of imports, queues and radios. New accounts keep
 their password and are never admins.
 
 ## Moving to another server
@@ -318,13 +324,13 @@ their password and are never admins.
 The short way for a small library is `backup now` and `restore`. With much music:
 
 1. Prepare the new server up to `docker compose pull`, with the same version, and copy `.env`: `SESSION_SECRET` keeps the tokens of
-   bridges and analyzers valid. Adjust the address, proxy, paths and database settings. Use a fresh database on the new server.
+   bridges, analyzers and nodes valid. Adjust the address, proxy, paths and database settings. Use a fresh database on the new server.
 2. Copy the data with `rsync -a --exclude=/postgres` while the old server runs. Copy `HOMEJAM_MEDIA` separately if there is one.
 3. Stop the old server with `docker compose stop homejam`. Make a final snapshot with
    `docker compose run --rm --no-deps --entrypoint python homejam -m homejam.backup`. Repeat the copies with `--delete`,
    still excluding `/postgres` from the data. On the new server copy `data/backups/latest.db` to `data/homejam.db`
    as user 1000 and run `./setup.sh start`.
-4. Set `SERVER_URL` of the bridge and the analyzer to the new address. In the apps it is changed under Settings → Account. A new
+4. Update `SERVER_URL` on bridges, analyzers and nodes if the address changes. In the apps it is changed under Settings → Account. A new
    address means that everybody logs in again.
 5. Keep the old data until the new server has a backup that you have restored once.
 
@@ -356,7 +362,7 @@ Environment variables of the server, in `.env`:
 | `MUSIC_FOLDERS` | unset | The same without Docker: absolute paths with `;` between them |
 | `MUSIC_SCAN_MINUTES` | `15` | Time between two searches for changes in the music folders |
 | `MUSIC_COPIES_GB` | `5` | AAC copies of lossless songs that stay for the next time. About 130 songs per GB |
-| `LIBRARY_FOLDER` | `music` next to `audio` | Where originals get readable names. With Compose, the host path for `compose.library.yaml` |
+| `LIBRARY_FOLDER` | `music` next to `audio` | Songs with readable names. With Compose, the host path for `compose.library.yaml` |
 | `IMPORT_USER` | unset | Name of the account that owns the automatic imports. Required with `IMPORT_FOLDER` |
 | `IMPORT_FOLDER` | unset | Absolute music directory outside the data directory. With Compose, the host path for `compose.music.yaml` |
 | `IMPORT_PRIVATE` | `true` | Add automatic imports privately. Set to `false` for shared imports |
@@ -371,7 +377,7 @@ Environment variables of the server, in `.env`:
 | `FRONTEND_DIST` | unset (image: `/app/frontend`) | Built web app to serve |
 | `LOG_LEVEL` | `INFO` | |
 
-The variables of the bridge are in [speakers.md](speakers.md), those of the analyzer in [sound-search.md](sound-search.md).
+See the separate settings for the [bridge](speakers.md), [analyzer](sound-search.md) and [node](nodes.md#setting-one-up).
 
 ## Original audio and quality upgrades
 
@@ -393,10 +399,11 @@ there is no ISRC or MusicBrainz does not know it.
 Check the results and link the appropriate recording. You can remove a link later. The server reads embedded recording IDs
 without a network request. Audio stays on the server during identification.
 
-A song has one file where that is possible: FLAC and AAC files are played as they are, without the tags in them. Other lossless formats such as
-WAV and ALAC also get a FLAC file, and MP3, Opus and the like an AAC file. Of lossless songs Homejam makes an AAC copy when a device needs
-one, and keeps the copies that were used last (`MUSIC_COPIES_GB`). Second files from older versions are deleted by the server, as soon as it has checked that both
-have the same audio.
+Homejam streams FLAC and compatible AAC in M4A or MP4 directly from the original, omitting tags and artwork. Other lossless formats
+such as WAV and ALAC get a FLAC copy. MP3, Opus and similar formats get an AAC copy. Homejam normally makes AAC copies of lossless
+songs on demand and keeps the most recently used ones (`MUSIC_COPIES_GB`). It checks that both files have the same audio before
+deleting redundant copies from older versions.
+
 Web, desktop, Android and iOS prefer FLAC for regular online playback when supported. Downloaded copies take priority.
 Offline downloads, party playback and speakers continue to use the compatibility stream. The daily snapshots of the database do not
 contain the audio, see [Backups](#backups).
@@ -430,11 +437,11 @@ appear as they are read. Homejam looks for changes every 15 minutes and when you
 - Tags count first. What they do not say comes from the place of the file, `Artist/Album/01 - Title.flac`, also with `CD 1` in between or a year
   as in `Album (1999)`. `cover.jpg`, `folder.jpg` and the like are used when a file has no picture of its own.
 - `data/` gets the cover of every song. MP3, Opus and the like also get an AAC copy, lossless formats other than FLAC a FLAC copy.
-- FLAC and AAC files are played as they are. Offline downloads, parties, speakers and devices without FLAC need AAC: Homejam converts a lossless song when
+- FLAC and compatible AAC files play directly. Offline downloads, parties, speakers and devices without FLAC need AAC. Homejam converts a lossless song when
   somebody needs it for the first time, which takes about 2 seconds on a PC and 10 on a Raspberry Pi 4. The copies that were used last stay, about
   5 GB (`MUSIC_COPIES_GB`).
-- **Admin → Music folders → Convert all songs in advance** makes the copies of all songs at once instead, so nobody ever waits. That needs about 2 MB
-  per minute of music. When you switch it off, the copies above the limit are deleted.
+- **Admin → Music folders → Convert all songs in advance** prepares AAC for all lossless songs, including uploads and CDs.
+  Allow about 2 MB per minute of lossless music. Turning it off deletes copies above the limit.
 - Move, rename or retag files as you like. A song whose file is gone only plays while there is an AAC copy; the admin area shows how many there are.
 - A song that the library already has from elsewhere waits under **Downloads → Audio quality**.
 - "Stop using" removes the songs from the library, and from playlists and likes. The files stay.

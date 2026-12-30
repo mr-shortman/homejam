@@ -11,10 +11,11 @@ The code is the specification. What it cannot tell you is in:
 - [README.md](README.md): for users, with `setup.sh`. [docs/server.md](docs/server.md): configuration, deployment, backups.
   [docs/development.md](docs/development.md): layout, images, releases. [android/README.md](android/README.md): Android builds.
   [docs/ios-app.md](docs/ios-app.md): the iOS app. [docs/nodes.md](docs/nodes.md): nodes, their backups and what they load.
+- `website/`: the documentation for users, in several languages. [website/README.md](website/README.md): how to change and translate it.
 
 ## Checks
 
-`scripts/check.sh [backend|frontend|bridge|analyzer|node|desktop|android|setup]` runs format check, lint, types, tests and build; without an
+`scripts/check.sh [backend|frontend|bridge|analyzer|node|desktop|android|setup|website]` runs format check, lint, types, tests and build; without an
 argument all parts. The parts you touched must be green before you are done. Never run `pytest -m network`: it hits YouTube.
 After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.py`; the app itself is built only on GitHub.
 
@@ -72,6 +73,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Variables or Compose files | `setup.sh` (runs with bash 3.2), `.env.example`, the tables in `docs/` |
 | API of login, setup, bridges, analyzers, nodes, invites | `setup.sh` calls it |
 | `android.json` of the Android app: `api/apps.py` | `scripts/release-android.sh`, `publish_android` in `setup.sh` |
+| What users see or do: buttons, limits, settings, steps, error messages | the page in `website/content/en/` and `de/`, then `pnpm stamp de <page>`; the other languages may wait |
 | Topics: `events.TOPICS` | `frontend/src/events/topics.ts` |
 
 ## Docs and branches

@@ -34,20 +34,27 @@ installed without a paid Apple developer account.
 - **Background:** iOS lets the app run only while it plays. 8 s after a pause in the background it closes the stream and calls
   `leave` with `sleeping`, so paused music has no active device any more, but the iPhone stays in the list of devices for 10 minutes.
   Closing the app in the app switcher removes it at once, unless iOS had already stopped it. Play on the lock screen connects again.
-- **Without gaps:** the next track waits in the `AVQueuePlayer` from the middle of the current one. For a crossfade it waits in a second player
-  instead, and shortly before the end the two change places.
+- **Preparing the next song.** Local files can queue immediately. Once the current song has enough buffered audio, the second
+  player can preload about ten seconds of the next stream for a quick skip. In the second half of the song, the next item joins
+  the `AVQueuePlayer` for gapless playback or stays in the second player for a crossfade.
 - **Volume:** belongs to the buttons of the phone (`volume` is `null`); loud tracks are turned down in the app.
 - **Downloads** go on while the app is closed (background `URLSession`). They are stored outside of the iCloud backup. They wait for
   Wi-Fi unless the user allows mobile data.
 - **Lossless playback** uses native AVPlayer FLAC streams for supported sources. A failed stream retries at the same position in AAC.
   Downloads and party playback use AAC. FLAC bypasses the AAC file cache.
-- **Heard AAC songs** stay in `Library/Caches/songs` ([architecture.md](architecture.md), section "Offline").
+- **The AAC cache** in `Library/Caches/songs` holds up to 1 GB. The app can fetch the next AAC file halfway through the current
+  song. AVPlayer cannot hand back the bytes already streamed, so the first seconds may travel twice.
+- **Direct streaming.** The app asks the server for a signed [node](nodes.md#directly-to-the-listeners) address and opens it
+  without the account token. **Settings → Playback → Songs come first from** sets a preference for this device from the next
+  song on. A tap can start playback on the main server immediately unless you chose a node by name. If the node fails, the app
+  retries through the server. Private songs and background downloads always use the server.
 - **Pages** show the last answer at once. Without a connection they show the downloads (`OfflineLibrary`, a port of
   `frontend/src/offline/answers.ts`, without the search for typos).
 - **Folder for the downloads:** `SongFolders` in the core moves and finds the songs, `FolderChoice` keeps the bookmark and the access.
 - **Offline mode:** closes `NetworkGate`, which every request asks, and cancels the background downloads.
 - **Likes and changes of playlists without a connection** wait in `ChangeOutbox`; `Account.shown` puts them into every answer.
-- **Search:** by name in the library and on YouTube Music or regular YouTube, or by the sound. The device remembers the choice between the two.
+- **Search** covers the library, YouTube Music, YouTube, SoundCloud and search by sound. Tap an online result to play it or
+  use the plus to keep it. Explore lists continue with the following songs. In a party a tap adds one song to the shared queue.
 - **The token** is stored in the keychain and sent only to the own server, never to the picture servers of YouTube.
 
 - **Sort orders** are remembered per device (`Sorting.swift` is a port of `frontend/src/tracks/sortTracks.ts`). Tracks can be moved only in the
@@ -111,13 +118,14 @@ The simulator cannot show these:
 - [ ] Change between Wi-Fi and mobile network while playing
 - [ ] Skip a few seconds after a song began: the next one is heard at once, also in the mobile network, also with a crossfade
 - [ ] Without Wi-Fi a download waits, says so, and starts by itself in the Wi-Fi
-- [ ] A playlist heard for the second time sends no requests for its songs from the second one on, and there is still no gap between them
+- [ ] Replay an AAC playlist while it still fits in the cache. Prepared files play without a second download or a gap
+- [ ] A direct stream falls back to the server if the node goes offline, and a background download still completes
 - [ ] Flight mode: a downloaded playlist plays, afterwards the server knows the position
 - [ ] Flight mode: like a song, change a playlist, make a new one and add songs; everything is on the server afterwards
 - [ ] "Add to playlist…" of a song: tick several playlists and take it out of others, also of the one whose page is open, in the player while the
       next song begins, and in flight mode
 - [ ] Crossfade: with a locked screen, over Bluetooth, with a call in the middle of it; paused and skipped while both songs sound
-- [ ] Search by sound and on YouTube, with the keyboard open and closed
+- [ ] Search by sound, on YouTube and on SoundCloud with the keyboard open and closed. Play a result, keep it, then start a mix in Explore
 - [ ] Offline mode: switch it on while a song that is not downloaded plays; the next downloaded one follows, and the plays appear on the
       server after switching it off
 - [ ] Party: two devices are in time, also with a locked iPhone; Bluetooth with the delay slider
