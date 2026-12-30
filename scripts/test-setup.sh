@@ -175,6 +175,13 @@ fi
 cp .env before
 setup server --yes </dev/null || fail "second run"
 cmp -s .env before || fail "a second run changes .env"
+echo id >"$work/running"
+setup backup now --yes || fail "backup with a separate library"
+grep -q -- '--exclude=data/postgres .* -cf - .env data library$' "$work/calls" || fail "wrong folders in archive"
+grep -Fq -- '--exclude=library/before-[0-9]' "$work/calls" || fail "old songs in archive"
+setup restore "$work/legacy.tar" --yes || fail "restore into a separate library"
+grep -q -- '--exclude=data/postgres --transform=.*library' "$work/calls" || fail "wrong folders on restore"
+: >"$work/running"
 MUSIC_FOLDER= MUSIC_FOLDER_2= LIBRARY_FOLDER= setup server --yes </dev/null || fail "exit code"
 has COMPOSE_FILE=compose.yaml:compose.postgres.yaml
 lacks MUSIC_FOLDER

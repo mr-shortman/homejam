@@ -34,7 +34,14 @@ library=""
 if grep -q '^COMPOSE_FILE=.*compose\.library\.yaml' .env 2>/dev/null; then
   library=$(sed -n 's/^LIBRARY_FOLDER=//p' .env | tail -n 1 | tr -d "\"'")
 fi
-if [[ -n $library ]]; then folders+=("$(realpath "$library")"); fi
+if [[ -n $library ]]; then
+  library=$(realpath "$library")
+  folders+=("$library")
+  # A restore keeps the previous songs in this folder, see setup.sh and node_backup.py.
+  old_library='before-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'
+  pattern=$(printf '%s' "$library" | sed 's/[][\\*?]/\\&/g')
+  skip+=(--exclude "$pattern/$old_library")
+fi
 restic backup --tag homejam --exclude-caches \
   --exclude "$data/postgres" --exclude "$data/tmp" --exclude "$data/transfer" --exclude "$data/transfer-library" --exclude "$data/restore" --exclude "$data/before-*" --exclude "$data/restic-cache" --exclude "$data/homejam.db*" --exclude "$data/backups/homejam-*.db" "${skip[@]}" \
   "${folders[@]}" "${config[@]}"

@@ -58,15 +58,21 @@ def _pairs(settings: Settings, sessions: sessionmaker[Session]) -> list[tuple[Pa
     whole = func.coalesce(Track.source_id, Track.youtube_id)
     pairs = []
     with sessions() as db:
+        # PostgreSQL can compare the two values for DISTINCT, but not the whole JSON document.
         rows = db.execute(
-            select(whole, Track.uploaded, Track.source_audio)
+            select(
+                whole,
+                Track.uploaded,
+                Track.source_audio["flac"].as_boolean(),
+                Track.source_audio["codec"].as_string(),
+            )
             .where(Track.source_audio.is_not(None), Track.status == "ready")
             .distinct()
         ).all()
-        for audio_id, uploaded, audio in rows:
-            if audio["flac"]:
+        for audio_id, uploaded, is_flac, codec in rows:
+            if is_flac:
                 rel_path, view = paths.flac_rel_path(audio_id), flac.view
-            elif audio["codec"] == "aac":
+            elif codec == "aac":
                 rel_path, view = paths.audio_rel_path(audio_id), m4a.view
             else:
                 continue
@@ -78,7 +84,7 @@ def _pairs(settings: Settings, sessions: sessionmaker[Session]) -> list[tuple[Pa
                 original = found.path if found is not None else None
                 if original is not None and _has(view, original):
                     pairs.append((made, original))
-            elif not audio["flac"]:
+            elif not is_flac:
                 # Of a download the file without tags is the original, whatever YouTube packed it in.
                 original = paths.absolute(settings, paths.original_rel_path(audio_id))
                 if original.is_file() and _has(view, made):

@@ -173,6 +173,10 @@ seek in it and check live updates in another tab. The health check only tests th
 
 ## Updates
 
+**Before the first update from SQLite**, make a [full backup](#backups) with the old version. Include any separate
+`LIBRARY_FOLDER` in your copy. The new server moves some audio to [files with readable names](#music-folders).
+Older versions need the previous layout as well as the previous database.
+
 `./setup.sh update` loads the new Compose files and images and restarts what has changed. By hand:
 
 ```sh
@@ -187,9 +191,9 @@ stays in place. If both databases contain a library, the server stops. Check whi
 The server also stops when the database is empty although the data folder belongs to a library: then `DATABASE_URL` or the folder of
 PostgreSQL is wrong. To begin a new library on purpose, delete `.homejam-library` in the data folder.
 
-To go back, run `docker compose down`, set the previous `HOMEJAM_VERSION`, remove `:compose.postgres.yaml` and rename
-the original `before-DATE.db` back to `homejam.db` if it was converted. Run `docker compose up -d`. Changes since the
-conversion will be missing.
+To go back, run `docker compose down` and restore the old configuration and audio folders from the backup. Set
+the previous `HOMEJAM_VERSION`, remove `:compose.postgres.yaml` and put the original `before-DATE.db` back as
+`homejam.db` if it was converted. Run `docker compose up -d`. Changes since the conversion will be missing.
 
 The images are renewed when there is a new version of Homejam, and also when yt-dlp has one, because YouTube changes often. If downloads
 suddenly fail, an update is the first thing to try. To go back, set `HOMEJAM_VERSION` to an older tag from
@@ -239,7 +243,8 @@ server used an external database. On an existing server the current database set
 run without `--yes` and confirm the replacement. Its previous library goes to `data/before-DATE-external.db`.
 
 All backups use a complete SQLite snapshot of the library, including for an external database. They leave out the live
-`postgres/` folder. A backup from before PostgreSQL works too.
+`postgres/` folder and the `before-YYYY-MM-DD-HHMMSS` folders that a restore sets aside in a separate
+`LIBRARY_FOLDER`. A backup from before PostgreSQL works too.
 
 **To other places, with everything in the app:** [nodes](nodes.md). A small program on another computer keeps an encrypted copy, and the admin area shows and
 controls it. This is what most people want.

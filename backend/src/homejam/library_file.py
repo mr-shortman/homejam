@@ -217,9 +217,12 @@ def load_file(connection: Connection, file: Path) -> None:
 
 def _check_version(config: Config, version: str) -> None:
     try:
-        ScriptDirectory.from_config(config).get_revision(version)
+        revision = ScriptDirectory.from_config(config).get_revision(version)
     except CommandError as exc:
         raise UnknownVersionError(version) from exc
+    # Alembic also accepts command-line shortcuts like "head" and partial ids.
+    if revision is None or revision.revision != version:
+        raise UnknownVersionError(version)
 
 
 def _fill(connection: Connection, table: sa.Table, source: Connection, last_id: int) -> None:

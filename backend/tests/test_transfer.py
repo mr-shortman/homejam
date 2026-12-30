@@ -461,6 +461,30 @@ def test_songs_without_an_aac_copy_come_too(old: Server, new: Server) -> None:
         assert new.client.get(f"/api/tracks/{track.id}/{stream}").status_code == 200
 
 
+def test_private_aac_upload_with_only_its_original(old: Server, new: Server, tmp_path: Path) -> None:
+    audio_id = "private0001"
+    add(
+        old,
+        audio_id,
+        "Private upload",
+        private_to=1,
+        uploaded=True,
+        source_audio={**OPUS, "codec": "aac"},
+        with_file=False,
+    )
+    original = old.file(paths.original_rel_path(audio_id))
+    original.parent.mkdir(parents=True, exist_ok=True)
+    make_file(tmp_path / "song.m4a", comment="private tag").rename(original)
+    connect(old, new)
+    assert finish(old, new)["without_audio"] == 0
+    with new.db() as db:
+        track = db.scalars(select(Track)).one()
+        assert track.private_to == 1
+        response = new.client.get(f"/api/tracks/{track.id}/stream")
+    assert response.status_code == 200 and b"private tag" not in response.content
+    assert new.file(paths.original_rel_path(audio_id)).read_bytes() == original.read_bytes()
+
+
 def test_cut_songs_come_with_the_whole_audio(old: Server, new: Server) -> None:
     whole = old.file(paths.audio_rel_path("whole000000"))
     add(old, "cut00000000", "Cut", source_id="whole000000", cut_start_ms=1000, cut_end_ms=3000)

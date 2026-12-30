@@ -1,6 +1,6 @@
 # For an existing Traefik that reads the labels of containers (providers.docker). `./setup.sh server` finds it and fills in .env.
 # By hand, with the names from the configuration of that Traefik:
-#   COMPOSE_FILE=compose.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
+#   COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.proxy.yaml:compose.traefik-labels.yaml
 #   TRAEFIK_HOST=music.example.com       the host of PUBLIC_URL
 #   TRAEFIK_ENTRYPOINT=websecure
 #   TRAEFIK_CERTRESOLVER=letsencrypt     empty for a certificate that Traefik has already
