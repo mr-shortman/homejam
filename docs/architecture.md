@@ -199,7 +199,9 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
   10 on a Raspberry Pi 4, so parties and bridges have the next song made early. MP3, Opus and the like keep an AAC file, because every device needs it.
 - **Only the files used last stay** (`MUSIC_COPIES_GB`), by the access time that `Copies` sets itself. None goes while its original cannot
   be read. The files of cuts stay as well.
-- **Analyzers get an AAC file that is deleted afterwards.** They hear the whole library once, and FLAC files would fill the upload of a home for days.
+- **Analyzers get a small AAC file that is deleted afterwards:** one channel, 24 kHz, 96 kbit/s. They hear the whole library once, and the upload of a home
+  is what they wait for. The models hear nothing above that, but they notice coding noise: compared with the FLAC file, the fingerprints of MuQ-MuLan have a
+  cosine of 0.99 with this file, 0.84 with 64 kbit/s and 0.82 with 160 kbit/s in stereo at 44.1 kHz (2026-12-30). In the network of the server they get an AAC file that is there as it is.
 - **Tags count first, the place fills the gaps** (`uploads.read_path`): artist, album, year, disc and number, and `cover.jpg` when no picture is embedded.
 - **A file is recognized by its content,** the audio alone when its tags changed, so a renamed folder keeps likes and playlists. When tags
   change, only the fields that differ from the last scan change the song: what somebody corrected in the app stays.
@@ -767,6 +769,8 @@ one: it cannot check it first (the page may talk only to its own server), and an
   song in private and shared is analyzed once.
 - **The analyzer always calls.** It reserves some songs for ten minutes. Reservations are only in memory, and it gets its own ones
   back: killing either side costs at most the song it was at. A result that comes twice or late replaces the first.
+- **The next songs load while the model listens** (`ahead.py`), also from one request for work to the next: the analyzer asks again while two songs
+  are left, and gets them back together with new ones.
 - **New songs first, and the quick model before the slow one,** so that a new song is found within a minute while the cards of an old library
   take a night. A full graphics card only delays; it is not a failure of the song.
 - **The server compares by standard scores among the songs the user sees.** The cosines of the two models have different ranges, so they cannot be

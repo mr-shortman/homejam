@@ -1,5 +1,6 @@
 """AAC copies of songs in music folders: made when somebody needs them, or all in advance."""
 
+import json
 import os
 import subprocess
 import threading
@@ -17,7 +18,7 @@ from homejam.config import ConfigError, Settings, check_media_dir
 from homejam.copies import COPY_KBPS, KEEP_S, Copies
 from homejam.models import Track
 from homejam.party import measured_ms
-from tests.helpers import db_session
+from tests.helpers import create_track, db_session
 from tests.test_music_folders import Scan, music, scan, songs, state, use
 from tests.test_uploads import make_file
 
@@ -251,6 +252,7 @@ def test_analyzers_get_a_copy_that_nobody_keeps(
     assert answer.status_code == 200 and b"my-private-tag" not in answer.content
     packed = tmp_path / "song"
     packed.write_bytes(answer.content)
+    assert channels_and_rate(packed) == (1, 24000)
     # The way `analyzer/` opens it.
     command = ["ffmpeg", "-v", "error", "-f", "mov", "-i", str(packed), "-ar", "8000", "-f", "f32le", "-"]
     done = subprocess.run(command, capture_output=True, check=True, timeout=60)
@@ -260,6 +262,56 @@ def test_analyzers_get_a_copy_that_nobody_keeps(
     assert not list(paths.tmp_dir(settings).glob("analyzer-*"))
     (music / "One.flac").unlink()
     assert c.get(url, headers={"Authorization": f"Bearer {token}"}).status_code == 404
+
+
+def channels_and_rate(file: Path) -> tuple[int, int]:
+    shown = "stream=channels,sample_rate"
+    command = ["ffprobe", "-v", "error", "-show_entries", shown, "-of", "json", str(file)]
+    done = subprocess.run(command, capture_output=True, check=True, timeout=60)
+    stream = json.loads(done.stdout)["streams"][0]
+    return stream["channels"], int(stream["sample_rate"])
+
+
+def test_analyzers_far_away_get_small_files(
+    app: FastAPI,
+    admin_client: TestClient,
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c = admin_client
+    with db_session(c) as db:
+        audio_id = create_track(db, settings, "song0000001").youtube_id
+    own = paths.absolute(settings, paths.audio_rel_path(audio_id))
+    make_file(own, "-b:a", "192k", "-ac", "2", "-ar", "44100", seconds=4)
+    token = c.post("/api/analyzers", json={"name": "PC"}).json()["token"]
+    url = f"/api/analyzer/audio/{audio_id}"
+    headers = {"Authorization": f"Bearer {token}"}
+    received = tmp_path / "received"
+
+    def get(address: str) -> tuple[int, int]:
+        answer = TestClient(app, client=(address, 1)).get(url, headers=headers)
+        assert (answer.status_code, answer.headers["content-type"]) == (200, "audio/mp4")
+        assert len(answer.content) == int(answer.headers["content-length"])
+        received.write_bytes(answer.content)
+        assert abs(media.probe_audio(received).duration_s - 4) < 0.2
+        return channels_and_rate(received)
+
+    assert get("88.1.2.3") == (1, 24000)
+    # In the network of the server the line does not matter, and the file is ready.
+    assert get("192.168.1.5") == (2, 44100)
+    # Rather the large file than none: without space for another one, and when ffmpeg cannot make it.
+    with monkeypatch.context() as patch:
+        patch.setattr(paths, "has_space", lambda *_args, **_kw: False)
+        assert get("88.1.2.3") == (2, 44100)
+
+    def broken(_src: Path, dest: Path) -> None:
+        dest.write_bytes(b"half")
+        raise media.MediaError("broken")
+
+    monkeypatch.setattr(media, "to_small_mono", broken)
+    assert get("88.1.2.3") == (2, 44100)
+    assert not list(paths.tmp_dir(settings).glob("analyzer-*"))
 
 
 def test_media_folder_without_any_audio(

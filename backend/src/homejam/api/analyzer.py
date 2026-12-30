@@ -123,32 +123,44 @@ def get_audio(
     db: Session = Depends(get_db),
 ) -> Response:
     track = _track(db, analyzer, audio_id)
-    uplink: Uplink = request.app.state.uplink
     settings: Settings = request.app.state.settings
+    at_home = is_at_home(request)
     audio = originals.playable(db, settings, track.youtube_id)
-    answer: Response
-    if audio is not None:
-        answer = send_audio(db, request, audio, "audio/mp4")
-        return answer if is_at_home(request) else Paced(answer, uplink)
-    # Of a lossless song there may be only the FLAC file. An AAC copy of the whole library is what
-    # `copies.py` avoids, so this one goes at once. The FLAC file itself is too much for the line of a home:
-    # an analyzer hears every song.
+    if audio is not None and at_home:
+        return send_audio(db, request, audio, "audio/mp4")
     original = originals.locate(db, settings, audio_id)
     db.close()
-    if original is None:
-        # Only a node has it.
-        answer = send_audio(db, request, request.app.state.copies.audio(audio_id), "audio/mp4")
-        return answer if is_at_home(request) else Paced(answer, uplink)
+    if original is not None:
+        source = original.path
+    else:
+        if audio is None:
+            # Only a node has it.
+            audio = request.app.state.copies.audio(audio_id)
+            if at_home:
+                return send_audio(db, request, audio, "audio/mp4")
+        source = audio if isinstance(audio, FilePath) else audio.path
+    # An analyzer hears every song, and the line of a home is small. An AAC copy of the whole library is what
+    # `copies.py` avoids, so this file goes at once.
     packed = paths.tmp_dir(settings) / f"analyzer-{secrets.token_hex(8)}.mp4"
     try:
-        size = original.path.stat().st_size
-        if not paths.has_space(settings, size):
+        if not paths.has_space(settings, source.stat().st_size):
             raise AppError(507, "storage_full", "No space for the audio file")
-        media.to_m4a(original.path, packed, fast=True)
-    except (media.MediaError, OSError) as exc:
+        media.to_small_mono(source, packed)
+    except (AppError, media.MediaError, OSError) as exc:
         packed.unlink(missing_ok=True)
+        if audio is not None:
+            return _paced(request, send_audio(db, request, audio, "audio/mp4"))
+        if isinstance(exc, AppError):
+            raise
         raise AppError(404, "track_not_found", "The audio file is missing") from exc
-    answer = FileResponse(packed, media_type="audio/mp4", background=BackgroundTask(packed.unlink, True))
+    return _paced(
+        request,
+        FileResponse(packed, media_type="audio/mp4", background=BackgroundTask(packed.unlink, True)),
+    )
+
+
+def _paced(request: Request, answer: Response) -> Response:
+    uplink: Uplink = request.app.state.uplink
     return answer if is_at_home(request) else Paced(answer, uplink)
 
 

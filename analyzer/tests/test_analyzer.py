@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from homejam_analyzer import analyzer as module
+from homejam_analyzer.ahead import delete_leftovers
 from homejam_analyzer.analyzer import BATCH, Analyzer, duration
 from homejam_analyzer.audio import AudioError
 from homejam_analyzer.models import SOUND, WORDS, NotEnoughMemory, Result
@@ -32,6 +33,14 @@ class FakeServer:
         self.token = "bn_right"
         self.offline = 0
         self.refuse_results = False
+        self.loads: list[str] = []
+        # A song that waits for this before it is sent.
+        self.slow: dict[str, threading.Event] = {}
+        self.asked = threading.Condition()
+
+    def wait_for_load(self, song: str) -> None:
+        with self.asked:
+            assert self.asked.wait_for(lambda: song in self.loads, 10), f"{song} was not asked for"
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.offline:
@@ -49,6 +58,11 @@ class FakeServer:
             return httpx.Response(200, json={"audio_ids": left[: body["limit"]], "remaining": len(left)})
         if path.startswith("/audio/"):
             song = path.removeprefix("/audio/")
+            with self.asked:
+                self.loads.append(song)
+                self.asked.notify_all()
+            if song in self.slow:
+                assert self.slow[song].wait(10)
             return httpx.Response(404) if song in self.gone else httpx.Response(200, content=song.encode())
         if path == "/results":
             body = json.loads(request.content)
@@ -154,6 +168,80 @@ def test_everything_is_analyzed_and_nothing_stays_behind() -> None:
     assert len(setup.server.files) == 4
     assert setup.models.loaded == [SOUND, WORDS]
     assert setup.models.folders and not any(folder.exists() for folder in setup.models.folders)
+
+
+def test_the_next_song_loads_while_the_model_listens() -> None:
+    setup = Setup(BATCH + 3, SOUND)
+    listened: list[str] = []
+
+    def next_one_is_asked_for() -> None:
+        listened.append("")
+        if len(listened) < len(setup.server.songs):
+            # Also from one request to the next: with nothing loading ahead this would wait for ever.
+            setup.server.wait_for_load(f"song{len(listened)}")
+
+    setup.models.after_song = next_one_is_asked_for
+    setup.run()
+    assert setup.server.done(SOUND) == setup.server.songs
+    # What was left over is not loaded a second time.
+    assert sorted(setup.server.loads) == setup.server.songs
+
+
+def test_songs_that_never_come_do_not_stop_the_others() -> None:
+    setup = Setup(BATCH * 2, SOUND)
+    missing = setup.server.songs[: BATCH - 1]
+    work = Server.work
+
+    def still_offered(self: Server, model: str, limit: int) -> Any:
+        """Unlike `gone` alone: the server has the song, but not its file."""
+        setup.server.gone.clear()
+        found = work(self, model, limit)
+        setup.server.gone.update(missing)
+        return found
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Server, "work", still_offered)
+        for _ in range(BATCH + 1):
+            setup.analyzer.step()
+    assert setup.server.done(SOUND) == setup.server.songs[BATCH - 1 :]
+
+
+def test_a_song_that_nobody_wants_any_more_is_dropped() -> None:
+    before = set(Path(tempfile.gettempdir()).glob("homejam-*"))
+    setup = Setup(BATCH, SOUND)
+    setup.server.slow["song1"] = threading.Event()
+
+    def then_stop() -> None:
+        setup.server.wait_for_load("song1")
+        setup.stop.set()
+        # It arrives after the analyzer has given up on it.
+        threading.Timer(0.2, setup.server.slow["song1"].set).start()
+
+    setup.models.after_song = then_stop
+    setup.analyzer.run()
+    assert setup.server.done(SOUND) == ["song0"]
+    assert set(Path(tempfile.gettempdir()).glob("homejam-*")) <= before
+
+
+def test_a_lost_connection_does_not_leave_old_errors() -> None:
+    setup = Setup(BATCH, SOUND)
+    setup.run()
+    setup.server.songs += [f"new{number}" for number in range(BATCH)]
+    work = Server.work
+
+    def then_offline(self: Server, model: str, limit: int) -> Any:
+        found = work(self, model, limit)
+        setup.server.offline = BATCH
+        return found
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Server, "work", then_offline)
+        with pytest.raises(httpx.ConnectError):
+            setup.analyzer.step()
+    setup.server.offline = 0
+    setup.run()
+    assert setup.server.done(SOUND) == setup.server.songs
+    assert setup.server.failures == []
 
 
 def test_new_songs_come_before_descriptions() -> None:
@@ -293,7 +381,7 @@ def test_leftovers_of_a_killed_analyzer_are_deleted(tmp_path: Path, monkeypatch:
     for name in ("999999999-a", f"{os.getpid()}-b", "1-c"):
         (tmp_path / f"homejam-analyzer-{name}").mkdir()
     (tmp_path / "other").mkdir()
-    module.delete_leftovers()
+    delete_leftovers()
     # The first process of the computer still runs.
     assert {path.name for path in tmp_path.iterdir()} == {"homejam-analyzer-1-c", "other"}
 
