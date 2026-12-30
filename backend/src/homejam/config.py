@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     # container: people know the folder by the name.
     music_folders: str = ""
     music_scan_minutes: float = Field(default=15, ge=1)
-    # The AAC copies of songs in these folders that stay for the next time, see `copies.py`.
+    # The AAC copies of lossless songs that stay for the next time, see `copies.py`.
     music_copies_gb: float = Field(default=5, ge=0)
     # Where originals get readable names, `music` next to the audio unless it is set.
     library_folder: Path | None = None

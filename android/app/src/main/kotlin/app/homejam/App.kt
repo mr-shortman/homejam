@@ -99,6 +99,9 @@ class App : Application(), SingletonImageLoader.Factory {
         val me = settings.me
         if (account != null || settings.token == null || me == null) return
         account = Account(this, me)
+        // What was heard first and downloaded later is here twice. Not while the app runs: it may be playing.
+        val downloaded = downloads.stored.keys
+        scope.launch(Dispatchers.IO) { downloaded.forEach(streams::remove) }
     }
 
     // --- login ---------------------------------------------------------------------------------------------

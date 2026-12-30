@@ -65,7 +65,10 @@ final class Account {
         let downloads = Downloads(api: api, userId: login.user.id, paused: offlineMode)
         self.downloads = downloads
         images = ImageStore(api: api, downloads: downloads)
-        recent = RecentSongs(folder: .cachesDirectory.appending(path: "songs")) { try await api.song($0) }
+        let recent = RecentSongs(folder: .cachesDirectory.appending(path: "songs")) { try await api.song($0) }
+        self.recent = recent
+        // What was heard first and downloaded later is here twice. Not while the app runs: it may be playing.
+        for id in downloads.stored.keys { _ = recent.remove(id) }
         let store = SessionFile(userId: login.user.id)
         sync = PlayerSync(
             model: player, transport: api, clientId: api.clientId, deviceId: Self.deviceId, connectivity: connectivity,

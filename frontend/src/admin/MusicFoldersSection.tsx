@@ -146,7 +146,7 @@ export function MusicFoldersSection() {
           />
         ))}
       </ul>
-      {inUse && <MusicCopiesSetting />}
+      <MusicCopiesSetting />
       <ConfirmDialog
         open={question !== null}
         title={t(question?.about === "missing" ? "missingTitle" : "removeTitle")}

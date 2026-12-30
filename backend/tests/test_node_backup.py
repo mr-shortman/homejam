@@ -431,7 +431,7 @@ def test_a_backup_and_the_way_back(installation: Installation, tmp_path: Path) -
     # The node knows nothing: no name and no sound of the music.
     sound = (installation.settings.audio_dir / "aa" / "aa0.m4a").read_bytes()[:64]
     for name, content in contents(installation.disk).items():
-        assert "aa0" not in name and sound not in content and b"aa0.m4a" not in content
+        assert ".m4a" not in name and sound not in content and b"aa0.m4a" not in content
 
     # Only what is new goes over the line.
     (installation.settings.audio_dir / "aa" / "aa9.m4a").write_bytes(os.urandom(1_000_000))

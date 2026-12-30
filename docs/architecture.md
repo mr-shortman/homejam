@@ -94,14 +94,25 @@ why. Names, fields and limits are in the code; when this document and the code d
   this id.
 - **Covers of YouTube Music are loaded by the server,** but only from the hosts of Google that keep them: the address comes from a client.
 - **Originals stay on the server** (`originals.py`). The worker preserves the input under the whole source id with the
-  `.original` extension. No client gets it because its tags, attachments or additional streams may be private. `originals.locate`
+  `.original` extension. No client gets its tags, attachments or additional streams, because they may be private. `originals.locate`
   knows the three places where one can be: there, in the library folder, or in a music folder.
+- **A song has one file where that is possible** (decided 2026-12-29; before, a download was there twice and an uploaded FLAC file three times).
+  AAC in a simple MP4 file and FLAC are sent from the original. Everything before the audio is made anew while it is sent (`FileView`,
+  `m4a.py`, `flac.py`), without tags and pictures. A second file is only made for other formats, for lossless songs that somebody needs as
+  AAC, and for cuts.
+- **New tags do not change what listeners get.** `m4a.view` takes exactly the bytes away that `m4a.write_tagged` added, which is checked with every
+  file before the old one goes. So caches, half-loaded songs and nodes never notice that a song was renamed. The `ETag` comes from
+  the audio, not from the file.
+- **A download that is AAC has no `.original`:** `media.to_m4a` only copies its packets, so the file for listeners is all there is to keep. It lies under
+  its id until `filing.py` writes tags into it. Those from before originals were kept are named as well. An upload from that time is not: its file is a copy that was made of the
+  lost original, and must not be taken for it.
+- **Going back to a version from before 2026-12-29 needs a backup:** it looks for the AAC file under the id.
   The server measures codec, sample rate, precision, channels and stream bitrate before conversion. If the bitrate is
   missing, FFmpeg counts the bytes of audio packets without artwork and tags. An old AAC
   copy is insufficient to infer any of those values. Database backups exclude all audio files.
 - **Two playback formats.** `/stream` returns fast-start AAC/m4a for compatibility, offline files, parties and bridges.
-  `/stream.flac` enforces the same visibility and range rules and checks the requested version. A separate file contains
-  only the audio stream. FFmpeg copies native FLAC packets or losslessly encodes compatible integer samples. Cuts come
+  `/stream.flac` enforces the same visibility and range rules and checks the requested version. FLAC files are sent from the original,
+  of other compatible integer samples FFmpeg makes a FLAC file. Cuts come
   from the whole FLAC. Local playback prefers downloads, then a supported FLAC stream with an AAC retry. A lost connection
   must not leave a song in AAC: web and iOS forget failed FLAC streams once it is back, Android only retries in AAC while the
   server can be reached. Stream caches distinguish formats, including when both come from the same source id.
@@ -164,12 +175,12 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 - **Music folders are only read** (`folders.py`). The songs are played from there, nothing in them is ever written, moved or deleted, and
   they can be mounted read-only. The configuration names them, an admin puts them into use and decides for each whether everybody or
   one account sees the songs. A path never comes from a client. The older `IMPORT_FOLDER` is something else: an inbox that is copied.
-- **The FLAC stream comes from the file itself without a copy:** `flac.py` replaces the blocks with tags and pictures while it is sent.
 - **A lossless song gets its AAC file when somebody needs it** (`copies.py`, decided 2026-12-29): the files for all songs took a quarter of
   the space of the collection, and most of them were never played. An admin can have them made in advance. Such a track is `ready` without
-  the file, so whatever needs AAC goes through `Copies.path`, never to the path of the file. The import only measures and makes the cover.
+  the file, so whatever needs AAC goes through `Copies`, never to the path of the file. The import only measures and makes the cover.
+  This is true for uploads and CDs as well.
 - **An AAC file is finished before its first byte is sent.** Players ask for ranges and need the size. Waiting costs 2 seconds on a PC and
-  10 on a Raspberry Pi 4, so parties and bridges have the next song made early. Lossy songs keep a file, because every device needs it.
+  10 on a Raspberry Pi 4, so parties and bridges have the next song made early. MP3, Opus and the like keep an AAC file, because every device needs it.
 - **Only the files used last stay** (`MUSIC_COPIES_GB`), by the access time that `Copies` sets itself. None goes while its original cannot
   be read. The files of cuts stay as well.
 - **Analyzers get an AAC file that is deleted afterwards.** They hear the whole library once, and FLAC files would fill the upload of a home for days.
@@ -185,6 +196,8 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
   a merged artist moves the file. Names are safe for Windows and network drives, and equal ones get a number.
 - **Downloads get the tags and the cover of the library, files of users keep every byte.** The packets are copied and compared before the old
   file goes. Opus files get no picture, because ffmpeg cannot embed one there.
+- **What is in the library folder is the song, not a copy.** When somebody deletes a download there, it is loaded again with the next play. When the whole
+  folder is empty, its drive is taken for not mounted and nothing is loaded.
 - **Private songs and the whole audio of cut songs stay under their id:** everybody with access to the folder could see the first, and
   the second is not the song. A song that becomes private or cut moves back.
 
@@ -835,7 +848,7 @@ listeners. Moving the server to a faster line was no option.
   (`node_music.plan`), so files do not wander with every play. A list of songs that is empty deletes nothing: that is a server set up anew.
 - **Moving songs away from the server is a choice of the admin,** off at first (`Copies.make_room`). It only deletes what the server keeps itself: a music
   folder belongs to the operator and stays as it is, also when nobody plays anything in it.
-- **`Copies.path` is the only way to an AAC file,** and it knows all ways to one: here, made of the original, from a node, from YouTube again.
+- **`Copies` is the only way to the AAC audio,** and it knows all ways to one: here, made of the original, from a node, from YouTube again.
 - **The way to a node is a redirect with a signed address** (`direct=1`), and the players come back to the server when it breaks. The address is the
   same for six hours, so that a browser may keep what it has. The key for it is made by the server and lives in both databases and nowhere else.
 - **The login never reaches a node.** Browsers and OkHttp leave it out at another host. Nobody could tell for the player of iOS, so that app

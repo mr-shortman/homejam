@@ -24,8 +24,7 @@ from homejam.descriptions import analysis_of, encode_descriptions, set_descripti
 from homejam.downloader import Downloader, DownloadError
 from homejam.errors import AppError
 from homejam.events import EventBus, track_deleted_event, track_event
-from homejam.files import send_file, send_flac
-from homejam.flac import FlacView
+from homejam.files import send_audio
 from homejam.importer import (
     PreviewCache,
     detach_items,
@@ -445,15 +444,12 @@ def stream_response(
         if source is None and not nodes.has(db, audio_id, "flac"):
             # In a music folder that is away. The players go on with the other stream.
             raise AppError(404, "track_not_found", "Track file not found")
-        if isinstance(source, FlacView):
-            answer = send_flac(db, request, source, cache)
-        else:
-            db.close()
-            answer = send_file(db, source or copies.flac(audio_id), "audio/flac", cache)
+        db.close()
+        answer = send_audio(db, request, source or copies.flac(audio_id), "audio/flac", cache)
     else:
         # The file may have to be made first, and nobody needs the connection meanwhile.
         db.close()
-        answer = send_file(db, copies.path(audio_id), "audio/mp4", cache)
+        answer = send_audio(db, request, copies.audio(audio_id), "audio/mp4", cache)
     return Paced(answer, uplink) if away and offline else answer
 
 

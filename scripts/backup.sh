@@ -29,6 +29,12 @@ if [[ $media != "$data" ]]; then
     skip+=(--exclude "$data/$part")
   done
 fi
+# The songs with readable names have no second file, so their folder belongs to it wherever it is.
+library=""
+if grep -q '^COMPOSE_FILE=.*compose\.library\.yaml' .env 2>/dev/null; then
+  library=$(sed -n 's/^LIBRARY_FOLDER=//p' .env | tail -n 1 | tr -d "\"'")
+fi
+if [[ -n $library ]]; then folders+=("$(realpath "$library")"); fi
 restic backup --tag homejam --exclude-caches \
   --exclude "$data/tmp" --exclude "$data/transfer" --exclude "$data/transfer-library" --exclude "$data/restore" --exclude "$data/before-*" --exclude "$data/restic-cache" --exclude "$data/homejam.db*" --exclude "$data/backups/homejam-*.db" "${skip[@]}" \
   "${folders[@]}" "${config[@]}"

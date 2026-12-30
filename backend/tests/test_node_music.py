@@ -356,7 +356,8 @@ def test_music_moves_to_the_nodes_when_the_server_is_full(
     copies.tidy()
     # The own file has only one other place, and the last song is playing.
     assert not aac(settings, "song0000001").exists() and aac(settings, "song0000002").exists()
-    assert aac(settings, own["youtube_id"]).exists()
+    original = paths.absolute(settings, paths.original_rel_path(own["youtube_id"]))
+    assert original.exists()
     second = add_node(c, "Anna")
     nodes.add(second)
     music.step()

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
 import type { MusicFolder } from "../lib/types";
@@ -96,6 +96,21 @@ describe("MusicFoldersSection", () => {
     expect(await screen.findByText(/about 40\.0 GB for all of them/)).toBeTruthy();
     await waitFor(() => expect(choice.checked).toBe(true));
     expect(body).toEqual({ ahead: true });
+  });
+
+  it("offers the conversion for uploads as well, and only when there is something lossless", async () => {
+    let all_bytes = 0;
+    mockFetch({
+      "GET /api/users": users,
+      "GET /api/admin/music-folders/copies": () => ({ ...copies(), all_bytes }),
+      "GET /api/admin/music-folders": () => [],
+    });
+    const { queryClient } = renderWithProviders(<MusicFoldersSection />);
+    await waitFor(() => expect(queryClient.getQueryData(["music-folders", "copies"])).toBeTruthy());
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    all_bytes = 1024 ** 3;
+    await act(() => queryClient.invalidateQueries({ queryKey: ["music-folders", "copies"] }));
+    expect(await screen.findByRole("checkbox", { name: "Convert all songs in advance" })).toBeTruthy();
   });
 
   it("says what is wrong with a folder", async () => {
