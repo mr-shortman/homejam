@@ -343,7 +343,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.transfer_receiver = TransferReceiver(
         settings, app.state.engine, app.state.sessionmaker, app.state.events, app.state.sound
     )
-    app.state.transfer_sender = TransferSender(settings, app.state.engine, app.state.sessionmaker)
+    app.state.transfer_sender = TransferSender(
+        settings, app.state.engine, app.state.sessionmaker, nodes=app.state.node_music
+    )
 
     install_error_handlers(app)
     app.add_middleware(BodyTimeoutMiddleware)

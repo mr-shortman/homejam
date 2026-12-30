@@ -54,14 +54,17 @@ def is_ahead(db: Session) -> bool:
     return get_server_state(db, _AHEAD) == "1"
 
 
-def _lossless_songs(db: Session) -> dict[str, int]:
-    """By the id of their whole audio, with their length in seconds."""
+def _lossless_songs(db: Session, only: str | None = None) -> dict[str, int]:
+    """By the id of their whole audio, with their length in seconds. `only`: this one."""
     whole = func.coalesce(Track.source_id, Track.youtube_id)
-    rows = db.execute(
+    statement = (
         select(whole, Track.source_audio, Track.duration_s)
         .where(Track.source_audio.is_not(None), Track.status == "ready")
         .order_by(Track.id)
     )
+    if only is not None:
+        statement = statement.where(or_(Track.youtube_id == only, Track.source_id == only))
+    rows = db.execute(statement)
     return {audio_id: duration_s or 0 for audio_id, audio, duration_s in rows if audio and audio["flac"]}
 
 
@@ -168,7 +171,7 @@ class Copies:
                 original = originals.locate(db, self.settings, audio_id)
             if original is None or target.suffix == ".flac":
                 self._bring_back(audio_id, target)
-            else:
+            elif not self._fetch_lossy(audio_id, target):
                 self._require_space(original.path.stat().st_size)
                 media.to_m4a(original.path, target, COPY_KBPS, fast=True)
             with self._sessions() as db:
@@ -185,6 +188,18 @@ class Copies:
         finally:
             with self._lock:
                 self._making.pop(target.name, None)
+
+    def _fetch_lossy(self, audio_id: str, target: Path) -> bool:
+        """Of an MP3 file or the like the nodes may have the AAC file, which `make_room` has deleted here.
+        Another one made of the original would not have the same bytes, and a player may get a part of a song
+        from here and the next one from a node."""
+        with self._sessions() as db:
+            if self.nodes is None or audio_id in _lossless_songs(db, audio_id):
+                return False
+            if not self.nodes.has(db, audio_id, "aac"):
+                return False
+        self._require_space(MAX_SONG_BYTES // 2)
+        return self.nodes.fetch(audio_id, "aac", target)
 
     def _require_space(self, size: int) -> None:
         if not paths.has_space(self.settings, size):
@@ -303,6 +318,9 @@ class Copies:
             with self._sessions() as db:
                 if self._stop.is_set() or not is_ahead(db):
                     return
+                if not self._has_lossless(db, audio_id):
+                    # `make_room` has moved it to the nodes, and it would have to go again.
+                    continue
             if not paths.has_space(self.settings):
                 logger.warning("Not enough free space to go on with the AAC copies")
                 return
@@ -310,6 +328,10 @@ class Copies:
                 self._start(audio_id, self._target(audio_id)).result()
             except (AppError, media.MediaError):
                 logger.warning("No AAC copy of %s in advance", audio_id)
+
+    def _has_lossless(self, db: Session, audio_id: str) -> bool:
+        made = paths.absolute(self.settings, paths.flac_rel_path(audio_id))
+        return made.is_file() or originals.locate(db, self.settings, audio_id) is not None
 
     def trim(self, limit: float) -> None:
         """Delete the copies that nobody used for the longest time until the others fit in `limit` bytes."""
@@ -336,8 +358,9 @@ class Copies:
     def make_room(self, limit: float) -> int:
         """Delete songs that nodes keep, those that nobody played for the longest time first, until all music
         fits in `limit` bytes. A file of a user has to be in two other places, anything else in one: it can
-        be loaded again. Music folders are not a part of this: nothing in them is counted or deleted, however
-        seldom it is played. Returns how many bytes were freed."""
+        be loaded again. Nodes have only an AAC copy of an MP3 file and the like, so of those that belong to a
+        user the original stays. Music folders are not a part of this: nothing in them is counted or deleted,
+        however seldom it is played. Returns how many bytes were freed."""
         settings = self.settings
         folders = [root.resolve() for root in settings.folders.values()]
         size = start = folder_bytes(settings.audio_dir) + folder_bytes(settings.library_dir)
@@ -363,10 +386,12 @@ class Copies:
                 continue
             files = [
                 paths.absolute(settings, make(audio_id))
-                for make in (paths.audio_rel_path, paths.flac_rel_path, paths.original_rel_path)
+                for make in (paths.audio_rel_path, paths.flac_rel_path)
             ]
-            if audio_id in filed:
-                files.append(settings.library_dir / filed[audio_id])
+            if not uploaded or kind == "flac" or (audio and audio["codec"] == "aac"):
+                files.append(paths.absolute(settings, paths.original_rel_path(audio_id)))
+                if audio_id in filed:
+                    files.append(settings.library_dir / filed[audio_id])
             infos = []
             for file in files:
                 if any(file.resolve().is_relative_to(folder) for folder in folders):

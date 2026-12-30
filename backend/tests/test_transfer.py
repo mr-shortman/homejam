@@ -30,6 +30,8 @@ from homejam.models import (
     Base,
     Fingerprint,
     Like,
+    Node,
+    NodeSong,
     PlayHistory,
     Playlist,
     PlaylistTrack,
@@ -42,9 +44,17 @@ from homejam.models import (
 )
 from homejam.sound import MODELS
 from homejam.transfer_receiver import CODE_LIFETIME
-from homejam.transfer_sender import RefusedError, TransferSender, answer_of, make_snapshot, read_code
+from homejam.transfer_sender import (
+    _MAX_REFUSALS,
+    RefusedError,
+    TransferSender,
+    answer_of,
+    make_snapshot,
+    read_code,
+)
 from tests.databases import new_database
 from tests.helpers import create_track, create_user
+from tests.test_node_music import FakeNodes
 from tests.test_uploads import make_file
 
 LONG_AGO = datetime(2025, 3, 4, 5, 6, 7, 890)
@@ -459,6 +469,87 @@ def test_songs_without_an_aac_copy_come_too(old: Server, new: Server) -> None:
     assert track_of(new, "folder00002") is None
     for stream in ("stream.flac", "stream"):
         assert new.client.get(f"/api/tracks/{track.id}/{stream}").status_code == 200
+
+
+def test_songs_that_only_nodes_have_come_too(old: Server, new: Server, tmp_path: Path) -> None:
+    nodes = FakeNodes()
+    old.app.state.node_music._hub = nodes
+    lossless, aac = make_file(tmp_path / "a.flac").read_bytes(), make_file(tmp_path / "a.m4a").read_bytes()
+    songs = {
+        "moved000001": (FLAC, {"flac": lossless, "aac": aac}),
+        "moved000002": ({**OPUS, "codec": "aac"}, {"aac": aac}),
+        # Its original is still here (`Copies.make_room`).
+        "moved000003": (OPUS, {"aac": aac}),
+        "there000001": (FLAC, {"flac": lossless}),
+        "gone0000001": (OPUS, {"aac": aac}),
+    }
+    with old.db() as db:
+        db.add(Node(name="Mum", place="Mum", token_hash="x", created_at=utcnow(), last_seen_at=utcnow()))
+        db.commit()
+    nodes.add(1)
+    for audio_id, (audio, files) in songs.items():
+        add(old, audio_id, audio_id, uploaded=True, source_audio=audio)
+        old.file(paths.audio_rel_path(audio_id)).unlink()
+        for kind, data in files.items():
+            nodes.songs[1][audio_id, kind] = data
+            insert(old, NodeSong(node_id=1, audio_id=audio_id, kind=kind, size=len(data)))
+    for audio_id in ("moved000003", "there000001"):
+        old.file(paths.original_rel_path(audio_id)).write_bytes(lossless)
+    nodes.songs[1].pop(("gone0000001", "aac"))
+    assert connect(old, new)["songs"]["without_audio"] == 0
+
+    connection = nodes.connections.pop(1)
+    assert new.client.post("/api/admin/transfer/incoming/start").status_code == 200
+    for _ in range(_MAX_REFUSALS + 1):
+        with pytest.raises(RefusedError, match="transfer_nodes_away") as error:
+            step(old)
+        assert error.value.is_temporary
+    # Everything else is there already.
+    assert [file.path for file in new.app.state.transfer_receiver.wanted()] == [
+        paths.original_rel_path("moved000001"),
+        *(paths.audio_rel_path(name) for name in ("moved000002", "moved000003", "gone0000001")),
+    ]
+    nodes.connections[1] = connection
+    for _ in range(_MAX_REFUSALS - 1):
+        with pytest.raises(RefusedError, match="transfer_nodes_away"):
+            step(old)
+    result = finish_copying(old, new)
+    # One that a node cannot bring stays behind in the end.
+    assert (result["songs"], result["without_audio"]) == (4, 1)
+    for audio_id in ("moved000001", "there000001"):
+        track = track_of(new, audio_id)
+        assert track is not None and track.source_audio is not None and track.source_audio["flac"]
+        assert new.client.get(f"/api/tracks/{track.id}/stream.flac").status_code == 200
+    for audio_id in ("moved000001", "moved000002", "moved000003"):
+        track = track_of(new, audio_id)
+        assert track is not None and new.client.get(f"/api/tracks/{track.id}/stream").status_code == 200
+    # The old server keeps nothing of it.
+    assert {file.name for file in old.settings.audio_dir.glob("*/*.*")} == {
+        "moved000003.original",
+        "there000001.original",
+    }
+    assert list(paths.tmp_dir(old.settings).iterdir()) == []
+
+
+def test_a_song_that_moves_to_the_nodes_during_the_transfer(old: Server, new: Server, tmp_path: Path) -> None:
+    nodes = FakeNodes()
+    old.app.state.node_music._hub = nodes
+    data = make_file(tmp_path / "a.m4a").read_bytes()
+    add(old, "own00000001", "Own", uploaded=True, source_audio={**OPUS, "codec": "aac"}, with_file=False)
+    original = old.file(paths.original_rel_path("own00000001"))
+    original.parent.mkdir(parents=True, exist_ok=True)
+    original.write_bytes(data)
+    connect(old, new)
+    with old.db() as db:
+        db.add(Node(name="Mum", place="Mum", token_hash="x", created_at=utcnow(), last_seen_at=utcnow()))
+        db.commit()
+    nodes.add(1)
+    nodes.songs[1]["own00000001", "aac"] = data
+    insert(old, NodeSong(node_id=1, audio_id="own00000001", kind="aac", size=len(data)))
+    original.unlink()
+    assert finish(old, new)["without_audio"] == 0
+    track = track_of(new, "own00000001")
+    assert track is not None and new.client.get(f"/api/tracks/{track.id}/stream").status_code == 200
 
 
 def test_private_aac_upload_with_only_its_original(old: Server, new: Server, tmp_path: Path) -> None:

@@ -1132,7 +1132,7 @@ move_data() {
     ok "Deleted" "Gelöscht"
   else
     say "The old copies are still there. When everything works, delete them:" "Die alten Kopien sind noch da. Wenn alles läuft, lösche sie:"
-    if [[ $data != "$new_data" ]]; then show_command "sudo rm -rf $(printf %q "$data")/{homejam.db*,postgres,covers,backups,models,apps,cookies.txt}"; fi
+    if [[ $data != "$new_data" ]]; then show_command "sudo rm -rf $(printf %q "$data")/{homejam.db*,postgres,covers,backups,models,apps,cookies.txt,backup.key,.homejam-library}"; fi
     if [[ $media != "$new_media" ]]; then show_command "sudo rm -rf $(printf %q "$media")/{${MEDIA_PARTS// /,},tmp}"; fi
   fi
 }

@@ -2,7 +2,7 @@
 title: Configurare un nodo
 description: Conserva un backup cifrato altrove, distribuisci i download o trasmetti musica da un’altra connessione.
 also: nodi e backup, secondo computer, fuori casa, homejam-node, disco aggiuntivo
-source: 7064bfbecd31
+source: 20d37415b998
 ---
 Un nodo è un programma su un altro computer. Si collega al tuo server, che continua a gestire account, permessi e playlist. Per i backup scegli un computer in un altro edificio che possa restare acceso. Servono spazio su disco e accesso al server. Occorre aprire porte in ingresso solo per lo [streaming diretto](#delivery).
 
@@ -53,12 +53,12 @@ Il server può recuperare da un nodo i file audio mancanti. Disattivando [[Songs
 ::also spostare brani ascoltati di rado, limite spazio, rimuovere nodo, svuotare nodo
 
 :::warning Salva gli originali prima di spostare i brani
-Lo spostamento può eliminare dal server anche i file originali caricati. Una copia riproducibile può avere un formato diverso e perdere i tag originali.
+Lo spostamento può eliminare dal server anche i file originali caricati. Le copie sui nodi suonano allo stesso modo, ma non hanno i tag originali. Dei file caricati in formati con perdita diversi da AAC, come MP3, l’originale resta sul server.
 :::
 
 In [[Line and space of the server]] attiva [[Move rarely played songs to nodes]] e scegli quanti GB tenere. All’inizio l’opzione è disattivata. Il server elimina prima i file locali dei brani che nessuno ascolta da più tempo. Per i file caricati servono copie in altri due luoghi, per gli altri brani basta un altro luogo. Le [cartelle musicali](folders) restano intatte. Quando ascolti il brano, torna sul server. I file usati nell’ultima ora restano sul server, che quindi può superare temporaneamente il limite.
 
-Se il nodo che vuoi rimuovere ha l’unica copia di un brano, scegli [[Empty it first]]. Aspetta che i brani tornino sul server e poi rimuovi il nodo. I backup rimangono sul nodo.
+Se il nodo che vuoi rimuovere ha l’unica copia di un brano, scegli [[Empty it first]]. Aspetta che i brani tornino sul server e poi rimuovi il nodo. Se cambi idea, premi [[Keep this node]]. I backup rimangono sul nodo.
 
 ## Trasmettere direttamente a chi ascolta {#delivery}
 ::also streaming diretto, upload lento, ipv4 pubblico, dominio, caddy, porta nodo, linea occupata

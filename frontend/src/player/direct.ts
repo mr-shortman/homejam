@@ -60,12 +60,23 @@ export function isDirect(url: string): boolean {
   return url.includes("/api/tracks/") && url.includes("&direct=1");
 }
 
+/** Where the server says to which node it sends a player that asks for the stream `url`, if to any. */
+export function wayToNode(trackId: number, url: string): string {
+  const prefer = /&prefer=(\w+)/.exec(url)?.[1];
+  return `/api/tracks/${trackId}/direct?lossless=${url.includes("/stream.flac?")}${prefer ? `&prefer=${prefer}` : ""}`;
+}
+
 export function directWorked(): void {
   inARow = 0;
 }
 
-export function directFailed(songId: string): void {
+/** From now on this song comes from the server. That says nothing about the nodes yet. */
+export function withoutNode(songId: string): void {
   failed.add(songId);
+}
+
+export function directFailed(songId: string): void {
+  withoutNode(songId);
   inARow += 1;
   if (inARow < FAILURES) return;
   restsUntil = Date.now() + REST_MS;

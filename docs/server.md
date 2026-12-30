@@ -216,7 +216,7 @@ The database is small and wants a fast disk, the music is large. `./setup.sh ser
 
 | Folder | Contents |
 |---|---|
-| `HOMEJAM_DATA`, for example on an SSD | local PostgreSQL, covers, database backups, models, `cookies.txt` |
+| `HOMEJAM_DATA`, for example on an SSD | local PostgreSQL, covers, database backups, models, `cookies.txt`, `backup.key` |
 | `HOMEJAM_MEDIA`, for example on an HDD | `music/` the songs as `Artist/Album/01 - Title.flac`, `audio/` what has no readable name and copies for playback, `uploads/`, unfinished files |
 
 **With a library that is there already** run `./setup.sh move`, or without questions:
@@ -313,7 +313,8 @@ changed. Repeat it later to bring over what was added there since: nothing appea
 
 When it stops, both sides show the reason, and the log has the details. The sending server tries again by itself when a disk is full or a
 connection breaks, and continues in the middle of large files. After other errors, such as different versions, fix the reason and press
-**Try again** on the sending server; the code stays valid. A proxy in front of the receiving server has to allow requests of 5 MB. Songs whose
+**Try again** on the sending server; the code stays valid. Songs that only lie on [nodes](nodes.md) are fetched from there, and the transfer waits while such a
+node is away; remove the node on the sending server to go on without its songs. A proxy in front of the receiving server has to allow requests of 5 MB. Songs whose
 file cannot be read stay behind and are named in the log of the sending server.
 
 The merge leaves out logins, API tokens, speakers, bridges, analyzers, nodes, `cookies.txt`, the list of imports, queues and radios. New accounts keep

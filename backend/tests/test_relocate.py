@@ -14,6 +14,8 @@ from homejam.relocate import MARK, Move, RelocateError, main
 SONG = "audio/ab/abc.m4a"
 NAMED = "music/Artist/Album/01 - Song.flac"
 COVER = "covers/abc_600.jpg"
+# Small files that nobody would miss at once.
+HIDDEN = ("backup.key", ".homejam-library")
 
 
 def write(file: Path, content: str) -> Path:
@@ -34,8 +36,18 @@ def titles(folder: Path) -> list[str]:
 @pytest.fixture
 def old(tmp_path: Path) -> Path:
     folder = tmp_path / "old"
-    for path in (SONG, NAMED, COVER, "backups/latest.db", "cookies.txt", "tmp/unfinished", "uploads/own"):
+    for path in (
+        SONG,
+        NAMED,
+        COVER,
+        "backups/latest.db",
+        "cookies.txt",
+        *HIDDEN,
+        "tmp/unfinished",
+        "uploads/own",
+    ):
         write(folder / path, path)
+    (folder / "backup.key").chmod(0o600)
     (folder / "music").chmod(0o755)
     with closing(sqlite3.connect(folder / "homejam.db")) as db:
         db.execute("PRAGMA journal_mode=WAL")
@@ -82,7 +94,8 @@ def test_to_two_disks(old: Path, ssd: Path, hdd: Path) -> None:
     move.accept()
 
     assert titles(ssd) == ["One", "Two"]
-    assert files(ssd) == {"homejam.db", "covers/new_600.jpg", "backups/latest.db", "cookies.txt"}
+    assert files(ssd) == {"homejam.db", "covers/new_600.jpg", "backups/latest.db", "cookies.txt", *HIDDEN}
+    assert (ssd / "backup.key").stat().st_mode & 0o777 == 0o600
     assert files(hdd) == {SONG, "music/Artist/Album/01 - Other.flac", "uploads/own", "photos/1.jpg"}
     assert (hdd / "music").stat().st_mode & 0o777 == 0o755
     assert (hdd / SONG).stat().st_mtime_ns == (old / SONG).stat().st_mtime_ns
@@ -110,6 +123,7 @@ def test_only_the_database_moves(old: Path, ssd: Path) -> None:
         COVER,
         "backups/latest.db",
         "cookies.txt",
+        *HIDDEN,
     }
     assert files(old) == {SONG, NAMED, "uploads/own", "tmp/unfinished"}
     assert (old / SONG).stat().st_ino == before.st_ino

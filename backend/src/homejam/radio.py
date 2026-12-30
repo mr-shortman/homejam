@@ -1271,7 +1271,8 @@ class RadioHub:
     ) -> list[Track]:
         """The temporary tracks that may go, the oldest first: not what is in the queue, what the radio that
         plays and the one that is `loading` play next, what a radio began with, what is loading, liked or in a
-        playlist."""
+        playlist. The caller deletes them, so nobody may keep one from here on."""
+        begin_write(db)
         session = self._player.session(db, user_id)
         needed = {*session.queue, *(session.original_queue or []), *self.radios.get(user_id, {})}
         for radio in (self._playing(user_id), loading):
@@ -1330,6 +1331,10 @@ class RadioHub:
         """What the worker has not begun yet waits again: another radio goes first, or other songs are
         wanted."""
         ids = [entry.track_id for entry in radio.state.entries if entry.state == "loading"]
+        if not ids:
+            return
+        # Whoever likes one now keeps it.
+        begin_write(db)
         tracks = db.scalars(
             select(Track).where(
                 Track.id.in_(ids), Track.status == "pending", Track.temporary_until.is_not(None)

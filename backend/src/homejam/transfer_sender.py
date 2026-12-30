@@ -1,7 +1,7 @@
 """The sending side of a transfer between two servers: a thread that brings the other server what it asks for.
 
 It has no plan of its own. It asks the other server how far it is and does the next step, so both can restart
-at any time. Nothing changes on this server."""
+at any time. Nothing changes on this server: what only nodes have is fetched for the way and deleted again."""
 
 from __future__ import annotations
 
@@ -11,10 +11,12 @@ import json
 import logging
 import re
 import secrets
+import shutil
 import sqlite3
 import ssl
 import threading
-from collections.abc import Callable, Iterator
+from collections import Counter, defaultdict
+from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from functools import partial
@@ -23,7 +25,7 @@ from typing import Any, Literal, Protocol
 from urllib.parse import urlencode, urlsplit
 
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -32,7 +34,8 @@ from homejam.config import LOCAL_HOSTS, Settings
 from homejam.errors import AppError
 from homejam.library_file import write_file
 from homejam.middleware import origin_of
-from homejam.models import User, get_server_state, set_server_state
+from homejam.models import NodeSong, Track, User, get_server_state, set_server_state
+from homejam.node_music import NodeMusic
 from homejam.transfer import CREATE_FILES, FILES_TABLE, SOURCE_ADMIN, SOURCE_URL, ResultOut
 from homejam.transfer_receiver import TOKEN_PREFIX, ProgressOut
 
@@ -51,6 +54,10 @@ _MISSING_CHUNK = 2000
 _BUSY_RETRIES = 30
 # How often the other server may want a piece again before the whole step is repeated.
 _MAX_STEPS_BACK = 3
+# After this many tries a song counts as lost that a node has, but cannot bring.
+_MAX_REFUSALS = 5
+# What nodes have of a song (`NodeSong.kind`) that is missing here.
+_KINDS = {".m4a": "aac", ".flac": "flac", ".original": "flac"}
 # Whatever the other server says: smaller pieces only cost time, larger ones memory.
 _MIN_PART, _MAX_PART = 64 * 1024, 32 * 1024**2
 _MAX_ANSWER = 64 * 1024**2
@@ -288,12 +295,49 @@ def make_snapshot(engine: Engine, settings: Settings, admin_id: int, target: Pat
                 ((file.relative_to(folder.parent).as_posix(), file.stat().st_size) for file in files),
             )
         with Session(engine) as db:
+            add = f"INSERT OR IGNORE INTO {FILES_TABLE} VALUES (?, ?)"
             # What a private song shares with others lies in the data folder as well.
-            copy.executemany(
-                f"INSERT OR IGNORE INTO {FILES_TABLE} VALUES (?, ?)", originals.elsewhere(db, settings)
-            )
+            copy.executemany(add, originals.elsewhere(db, settings))
+            here = {path for (path,) in copy.execute(f"SELECT path FROM {FILES_TABLE}")}
+            copy.executemany(add, _on_nodes(db, here))
         copy.commit()
         copy.execute("VACUUM")
+
+
+def _on_nodes(db: Session, here: Collection[str]) -> Iterator[tuple[str, int]]:
+    """What only nodes have of the songs (`Copies.make_room`), by the paths the files would have `here`.
+    Also of nodes that are away at the moment: the transfer waits for them."""
+    kinds: defaultdict[str, dict[str, int]] = defaultdict(dict)
+    for audio_id, kind, size in db.execute(select(NodeSong.audio_id, NodeSong.kind, NodeSong.size)):
+        kinds[audio_id][kind] = size
+    songs = select(Track.youtube_id, Track.source_audio).where(
+        Track.private_to.is_(None),
+        Track.temporary_until.is_(None),
+        Track.source_id.is_(None),
+        Track.status == "ready",
+    )
+    for audio_id, audio in db.execute(songs):
+        sizes = kinds.get(audio_id)
+        if sizes is None or audio_id is None:
+            continue
+        original = paths.original_rel_path(audio_id)
+        is_lossless = bool(audio and audio["flac"])
+        if is_lossless and (original in here or paths.flac_rel_path(audio_id) in here):
+            continue
+        if is_lossless and "flac" in sizes:
+            # The other server plays a lossless song from its original alone, but not from the FLAC file.
+            yield original, sizes["flac"]
+        elif "aac" in sizes and not (audio and audio["codec"] == "aac" and original in here):
+            yield paths.audio_rel_path(audio_id), sizes["aac"]
+
+
+def _is_aac(db: Session, audio_id: str) -> bool:
+    track = db.scalar(select(Track).where(Track.youtube_id == audio_id, Track.private_to.is_(None)))
+    return track is not None and track.source_audio is not None and track.source_audio["codec"] == "aac"
+
+
+class _NodesAwayError(Exception):
+    """A file is only on nodes, and none of them can bring it now."""
 
 
 def _sha256(path: Path) -> str:
@@ -308,8 +352,13 @@ class TransferSender:
         engine: Engine,
         sessions: sessionmaker[Session],
         connect: Callable[[str, str], Connection] = HttpConnection,
+        *,
+        nodes: NodeMusic | None = None,
     ) -> None:
         self._settings = settings
+        self._nodes = nodes
+        # How often a node that was there could not bring a file.
+        self._refusals: Counter[str] = Counter()
         self._engine = engine
         self._sessions = sessions
         # Tests replace it.
@@ -393,6 +442,7 @@ class TransferSender:
     def resume(self) -> None:
         """After a start of the server, or of a transfer."""
         self._forget_snapshot()
+        self._refusals.clear()
         state = self.state
         if state is None or state.status in _ENDED or not self._settings.run_background_tasks:
             return
@@ -507,6 +557,7 @@ class TransferSender:
         queue = iter(files)
         lock = threading.Lock()
         missing: list[str] = []
+        waiting: list[str] = []
         failed = threading.Event()
 
         def work() -> None:
@@ -518,6 +569,10 @@ class TransferSender:
                         return
                     try:
                         size = self._send_file(connection, path, stop, part_bytes)
+                    except _NodesAwayError:
+                        # The others do not wait for it.
+                        waiting.append(path)
+                        continue
                     except BaseException:
                         failed.set()
                         raise
@@ -540,6 +595,9 @@ class TransferSender:
                 connection.request("POST", "/api/transfer/missing", data={"paths": chunk})
         for worker in workers:
             worker.result()
+        if waiting:
+            logger.info("%d files are only on nodes that cannot bring them now", len(waiting))
+            raise RefusedError(503, "transfer_nodes_away")
 
     def _send_file(
         self, connection: Connection, path: str, stop: threading.Event, part_bytes: int = 0
@@ -551,17 +609,52 @@ class TransferSender:
                 found = originals.file_of(db, self._settings, path)
         except ValueError as exc:
             raise RefusedError(400, "transfer_invalid") from exc
-        if isinstance(found, Path):
+        if isinstance(found, Path) and (found.is_file() or found.suffix not in _KINDS):
             return self._send_whole(connection, path, found, stop, part_bytes)
         # The hash and every part come from the same bytes, also when the file gets another name meanwhile.
         copy = paths.tmp_dir(self._settings) / f"send-{secrets.token_hex(8)}"
         try:
             with _local_errors():
                 copy.parent.mkdir(parents=True, exist_ok=True)
-                found.write_to(copy)
+                if not isinstance(found, Path):
+                    found.write_to(copy)
+                elif not self._fetch(found, copy):
+                    copy = found
             return self._send_whole(connection, path, copy, stop, part_bytes)
         finally:
-            copy.unlink(missing_ok=True)
+            if copy != found:
+                copy.unlink(missing_ok=True)
+
+    def _fetch(self, file: Path, target: Path) -> bool:
+        """What is only on nodes, without a place in the library: that may be too small for all of it. False
+        when no node has the file."""
+        audio_id = file.stem
+        with self._sessions() as db:
+            held = set(db.scalars(select(NodeSong.kind).where(NodeSong.audio_id == audio_id)))
+            kind = _KINDS[file.suffix]
+            if file.suffix == ".original" and kind not in held and _is_aac(db, audio_id):
+                # An upload that was moved since the snapshot. Without its tags the AAC file is the same.
+                kind = "aac"
+            look = originals.lossless if kind == "flac" else originals.playable
+            made = look(db, self._settings, audio_id)
+            if made is not None:
+                # Somebody has played it meanwhile, so it is here again.
+                if isinstance(made, Path):
+                    shutil.copyfile(made, target)
+                else:
+                    made.write_to(target)
+                return True
+            if self._nodes is None or kind not in held:
+                return False
+            is_there = self._nodes.has(db, audio_id, kind)
+        if is_there and self._nodes.fetch(audio_id, kind, target):
+            return True
+        if is_there:
+            self._refusals[file.name] += 1
+            if self._refusals[file.name] >= _MAX_REFUSALS:
+                logger.warning("No node can bring %s, it stays behind", file.name)
+                return False
+        raise _NodesAwayError
 
     def _send_whole(
         self, connection: Connection, path: str, file: Path, stop: threading.Event, part_bytes: int

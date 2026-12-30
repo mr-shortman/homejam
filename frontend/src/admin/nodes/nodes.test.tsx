@@ -416,6 +416,23 @@ describe("NodesSection", () => {
     expect(bodies).toEqual([{ leaving: true }]);
   });
 
+  it("keeps a node after all that is being emptied", async () => {
+    const bodies: unknown[] = [];
+    mockFetch({
+      ...admin,
+      "GET /api/nodes": () => state([node({ music: songs({ waiting: 7 }), leaving: bodies.length === 0 })]),
+      "PATCH /api/nodes/1": (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return state([node({ music: songs() })]);
+      },
+    });
+    renderWithProviders(<NodesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Keep this node" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Keep this node" })).toBeNull());
+    expect(screen.queryByText(/still come back/)).toBeNull();
+    expect(bodies).toEqual([{ leaving: false }]);
+  });
+
   it("asks for the speed of the line", async () => {
     const bodies: unknown[] = [];
     const network = { uplink_mbit: null, listeners: 2, reserved_mbit: 1.8, music_limit_gb: null };

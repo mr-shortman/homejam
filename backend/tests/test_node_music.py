@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import threading
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine
 from datetime import timedelta
@@ -51,6 +52,7 @@ class FakeNodes:
         self.asked: list[str] = []
         self.damages = False
         self.loop = asyncio.new_event_loop()
+        self.lock = threading.Lock()
 
     def add(self, node_id: int, *, url: str | None = None, free: int = GB, **music: Any) -> None:
         self.songs.setdefault(node_id, {})
@@ -79,7 +81,9 @@ class FakeNodes:
         answer.close()
 
     def run(self, work: Coroutine[Any, Any, Any], timeout: float) -> Any:
-        return self.loop.run_until_complete(work)
+        # A transfer asks from several threads.
+        with self.lock:
+            return self.loop.run_until_complete(work)
 
     async def request(
         self, node_id: int, op: str, *, body: Any = None, backup: bool, **values: Any
@@ -346,7 +350,7 @@ def test_music_moves_to_the_nodes_when_the_server_is_full(
     first = add_node(c, "Mum")
     nodes.add(first)
     music.step()
-    for file in settings.audio_dir.rglob("*.*"):
+    for file in settings.audio_dir.glob("*/*.*"):
         os.utime(file, (1000, 1000))
     os.utime(aac(settings, "song0000002"))
     copies = app.state.copies
@@ -380,6 +384,68 @@ def test_music_moves_to_the_nodes_when_the_server_is_full(
     assert lossless.status_code == 200 and lossless.content.startswith(b"fLaC")
     aac(settings, own["youtube_id"]).unlink(missing_ok=True)
     assert c.get(f"/api/tracks/{own['id']}/stream").status_code == 200
+
+
+def own_song(client: TestClient, settings: Settings, name: str) -> tuple[dict[str, Any], str]:
+    upload(client, make_file(settings.data_dir.parent / name, seconds=3, title="Own"))
+    client.post("/api/uploads/import", json={"private": False})
+    run_worker(client)
+    song = client.get("/api/tracks").json()["items"][0]
+    return song, song["youtube_id"]
+
+
+def move_all(app: FastAPI, settings: Settings) -> None:
+    for file in settings.media_root.rglob("*.*"):
+        if file.is_file():
+            os.utime(file, (1000, 1000))
+    with app.state.sessionmaker() as db:
+        set_music_limit(db, 0.000001)
+        db.commit()
+    app.state.copies.tidy()
+
+
+def test_copies_in_advance_do_not_bring_back_what_was_moved(
+    app: FastAPI, admin_client: TestClient, settings: Settings, nodes: FakeNodes, music: NodeMusic
+) -> None:
+    c = admin_client
+    song, audio_id = own_song(c, settings, "Own.flac")
+    for place in ("Mum", "Anna"):
+        nodes.add(add_node(c, place))
+    music.step()
+    move_all(app, settings)
+    assert list(settings.audio_dir.glob("*/*.*")) == []
+    with app.state.sessionmaker() as db:
+        app.state.copies.set_ahead(db, True)
+    nodes.asked.clear()
+    app.state.copies.tidy()
+    assert "music_get" not in nodes.asked and list(settings.audio_dir.glob("*/*.*")) == []
+    # What somebody plays is here again, and then it gets its copy as well.
+    assert c.get(f"/api/tracks/{song['id']}/stream.flac").status_code == 200
+    app.state.copies.tidy()
+    assert aac(settings, audio_id).is_file()
+
+
+def test_the_original_of_an_mp3_stays(
+    app: FastAPI, admin_client: TestClient, settings: Settings, nodes: FakeNodes, music: NodeMusic
+) -> None:
+    c = admin_client
+    song, audio_id = own_song(c, settings, "Own.mp3")
+    original = paths.absolute(settings, paths.original_rel_path(audio_id))
+    before = original.read_bytes()
+    first = add_node(c, "Mum")
+    for node_id in (first, add_node(c, "Anna")):
+        nodes.add(node_id)
+    music.step()
+    sent = nodes.songs[first][audio_id, "aac"]
+    move_all(app, settings)
+    assert original.read_bytes() == before and not aac(settings, audio_id).exists()
+    # The same bytes as from a node, and not another copy made of the original.
+    assert c.get(f"/api/tracks/{song['id']}/stream").content == sent
+    # Without a node there is still the original.
+    aac(settings, audio_id).unlink()
+    nodes.connections.clear()
+    assert c.get(f"/api/tracks/{song['id']}/stream").status_code == 200
+    assert media.probe_audio(aac(settings, audio_id)).codec == "aac"
 
 
 def test_music_folders_stay_as_they_are(

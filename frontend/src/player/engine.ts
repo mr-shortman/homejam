@@ -1,11 +1,12 @@
 import { useEffect } from "react";
+import { api } from "../lib/api";
 import { checkConnection, useConnection } from "../lib/connection";
 import { hasDataPlan, isIos } from "../lib/platform";
 import type { Track } from "../lib/types";
 import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import { crossfadeMs, fadeGains, useCrossfade } from "./crossfade";
-import { DIRECT_WAIT_MS, directFailed, directWorked, isDirect, resetDirect } from "./direct";
+import { DIRECT_WAIT_MS, directFailed, directWorked, isDirect, resetDirect, wayToNode, withoutNode } from "./direct";
 import { JOIN_AHEAD_MS, StartDelay } from "./gapless";
 import { effectiveVolume, useNormalization } from "./normalization";
 import type { PlayerStoreState } from "./store";
@@ -429,8 +430,14 @@ export class AudioEngine {
       const track = currentTrack(usePlayer.getState());
       if (!track || element !== this.current || !element.src.endsWith(url) || element.readyState > 0) return;
       if (!useConnection.getState().online) return;
-      directFailed(track.youtube_id);
+      // The server may be slow as well: it converts the song or fetches it from a node. It goes on with that for
+      // the second request. Only when it would send the player to a node, that one does not answer.
+      withoutNode(track.youtube_id);
       this.reload();
+      void api
+        .getFresh<{ url: string | null }>(wayToNode(track.id, url))
+        .then((way) => way.url !== null && directFailed(track.youtube_id))
+        .catch(() => undefined);
     }, DIRECT_WAIT_MS);
   }
 

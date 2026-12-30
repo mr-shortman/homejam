@@ -97,7 +97,8 @@ Homejam server can use the same folder.
 
 **To save server space**, enable **Move rarely played songs to nodes** and choose how much music to keep. This is off by default.
 For uploads the server requires copies in two other places, for other eligible songs in one. It can then delete local files,
-**including the originals**. Keep separate backups of originals if the format or tags matter. Playable copies preserve the stream.
+**including the originals**. Keep separate backups of originals if the tags matter. Playable copies preserve the stream. Of uploaded MP3 or Opus files nodes
+only have an AAC copy, so these originals stay on the server.
 Playback may take longer while the file comes back. Files in [music folders](server.md#music-folders) stay in place.
 
 **Another Homejam server as a node,** for example the one you had before: run a node next to it and give it the data folder of that server

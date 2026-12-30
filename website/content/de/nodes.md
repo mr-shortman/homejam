@@ -2,7 +2,7 @@
 title: Eine Node einrichten
 description: Sichere deine Musik an einem anderen Ort, verteile Downloads oder streame über eine zweite Leitung.
 also: nodes und backups, zweiter rechner, außer haus, homejam-node, zusätzliche festplatte
-source: 7064bfbecd31
+source: 20d37415b998
 ---
 Eine Node ist ein Programm auf einem weiteren Rechner. Sie verbindet sich mit deinem Server. Konten, Zugriffsrechte und Playlists verwaltet weiter der Server. Für Backups eignet sich ein Rechner in einem anderen Gebäude, der immer an sein kann. Er braucht Platz auf der Platte und Zugang zu deinem Server. Einen offenen Port braucht er nur für [direktes Streaming](#delivery).
 
@@ -53,12 +53,12 @@ Der Server kann fehlende Audiodateien von einer Node zurückholen. Schaltest du 
 ::also selten gehörte songs auslagern, speicher begrenzen, node entfernen, node leeren
 
 :::warning Originale vor dem Auslagern sichern
-Beim Auslagern können auch die hochgeladenen Originale auf dem Server gelöscht werden. Abspielbare Kopien können ein anderes Format haben und ursprüngliche Tags verlieren.
+Beim Auslagern können auch die hochgeladenen Originale auf dem Server gelöscht werden. Die Kopien auf den Nodes klingen gleich, haben aber die ursprünglichen Tags nicht. Von Uploads in anderen verlustbehafteten Formaten als AAC, etwa MP3, bleibt das Original auf dem Server.
 :::
 
 Aktiviere unter [[Leitung und Platz des Servers]] die Option [[Selten gehörte Songs auf Nodes auslagern]] und lege fest, wie viele GB bleiben sollen. Anfangs ist sie aus. Zuerst löscht der Server die lokalen Dateien der Songs, die am längsten niemand gehört hat. Für Uploads müssen Kopien an zwei anderen Orten liegen, sonst reicht ein weiterer Ort. [Musikordner](folders) bleiben unverändert. Beim Abspielen kommt der Song zurück. Dateien, die in der letzten Stunde genutzt wurden, bleiben auf dem Server. Deshalb kann er die Grenze vorübergehend überschreiten.
 
-Liegt die einzige Kopie eines Songs auf einer Node, wähle beim Entfernen [[Zuerst leeren]]. Warte, bis die Songs zurück sind, und entferne dann die Node. Ihre Backups bleiben dort.
+Liegt die einzige Kopie eines Songs auf einer Node, wähle beim Entfernen [[Zuerst leeren]]. Warte, bis die Songs zurück sind, und entferne dann die Node. Überlegst du es dir anders, drücke [[Node behalten]]. Ihre Backups bleiben dort.
 
 ## Direkt an die Hörer streamen {#delivery}
 ::also direkt streamen, langsamer upload, öffentliche ipv4, domain, caddy, node port, leitung ausgelastet

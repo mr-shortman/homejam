@@ -2,7 +2,7 @@
 title: Passare a un altro disco o computer
 description: Database sull’SSD, musica sul disco più capiente o tutto su un nuovo server.
 also: migrare, nuovo server, cambiare computer, spostare, trasferire server
-source: d0ef1bf33e5c
+source: d25d2f9915d4
 ---
 ## Due dischi {#two-disks}
 ::also ssd e hdd, spostare musica su un altro disco, disco pieno, homejam_media, separare database e musica, disco esterno
@@ -17,7 +17,7 @@ Lo script chiede una cartella per ciascuno.
 
 | Cartella | Contenuto |
 |---|---|
-| **Database and covers** (database e copertine, `HOMEJAM_DATA`), meglio su SSD | PostgreSQL locale, copertine, istantanee del database, modelli, `cookies.txt` |
+| **Database and covers** (database e copertine, `HOMEJAM_DATA`), meglio su SSD | PostgreSQL locale, copertine, istantanee del database, modelli, `cookies.txt`, `backup.key` |
 | **Music** (musica, `HOMEJAM_MEDIA`), sul disco più capiente | `music/` brani con nomi leggibili, `audio/` brani privati, tagli e copie per l’ascolto, `uploads/` |
 
 - Homejam copia la musica mentre ascolti. Per le ultime modifiche ferma il server e PostgreSQL locale. Il database esterno resta dov’è.

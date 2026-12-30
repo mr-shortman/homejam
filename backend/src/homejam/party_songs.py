@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from homejam import catalog
 from homejam.config import Settings
+from homejam.db import begin_write
 from homejam.errors import AppError
 from homejam.events import changed
 from homejam.models import (
@@ -171,6 +172,7 @@ class PartySongs:
 
     def finished(self, db: Session, track_ids: Collection[int]) -> None:
         """They were loaded or failed. Of one that failed nothing stays."""
+        begin_write(db)
         self._delete_jobs(db, track_ids)
         failed = db.scalars(
             select(Track).where(
@@ -184,6 +186,7 @@ class PartySongs:
 
     def forget(self, db: Session, track_ids: Collection[int]) -> None:
         """Nobody wants them any more: those the worker has not begun yet are not loaded."""
+        begin_write(db)
         waiting = db.scalars(
             select(Track).where(
                 Track.id.in_(track_ids),
@@ -219,7 +222,9 @@ class PartySongs:
 
     def _unused(self, db: Session, before: datetime | None = None) -> list[Track]:
         """The oldest first: not what is in a party, in the queue of somebody, liked, in a playlist or the
-        beginning of a radio, nor what is loading."""
+        beginning of a radio, nor what is loading. The caller deletes them, so nobody may keep one from here
+        on."""
+        begin_write(db)
         statement = (
             select(Track)
             .where(

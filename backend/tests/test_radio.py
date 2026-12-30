@@ -28,7 +28,7 @@ from homejam.radio import KEEP_FOR, PAUSE_S, RECENT, RadioHub, RunningRadio
 from homejam.radio_rules import AHEAD
 from homejam.ytmusic import YtmRadioPage, YtmRadioSong, YtmTrack, YtMusicError
 from tests.fakes import FakeDownloader, fake_video
-from tests.helpers import create_track, db_session
+from tests.helpers import create_track, db_session, like_while
 from tests.player_helpers import Browser, Player, drain
 from tests.test_ytmusic_api import vid
 
@@ -777,6 +777,22 @@ def test_a_kept_song_stays_private_next_to_a_shared_one(bob: Listener) -> None:
     bob.song(vid(1), "Tune 1", "Band 1")
     track = bob.http.post(f"/api/tracks/{track_id}/keep").json()
     assert (track["temporary"], track["private"]) == (False, True)
+
+
+def test_a_like_just_before_the_clean_up_keeps_the_song(
+    bob: Listener, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bob.start()
+    bob.hub.tick()
+    bob.loaded()
+    bob.page.play([bob.seed])
+    liked = bob.temporary()[0].id
+    bob.hub.now = lambda: utcnow() + 2 * KEEP_FOR
+    # It waits for its turn as well, but reads nothing before.
+    monkeypatch.setattr(bob.hub, "_delete_done_jobs", lambda _db: None)
+    assert like_while(bob.client, bob.id, liked, bob.hub.clean_up) == 24
+    with db_session(bob.client) as db:
+        assert db.get(Track, liked) is not None
 
 
 def test_a_shared_song_is_played_instead_of_a_second_copy(bob: Listener) -> None:

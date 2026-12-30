@@ -23,7 +23,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MEDIA = ("audio", "music", "uploads", "transfer")
-DATA = ("covers", "backups", "models", "apps", "transfer-library", "cookies.txt")
+DATA = (
+    "covers",
+    "backups",
+    "models",
+    "apps",
+    "transfer-library",
+    "cookies.txt",
+    # Without its key the server makes no more backups to the nodes (`node_backup.py`).
+    "backup.key",
+    # Stops a start with an empty database (`library_file.py`).
+    ".homejam-library",
+)
 # The files of compose.postgres.yaml. Only a stopped database can be copied, so `finish` does it.
 POSTGRES = "postgres"
 # The library of a server that was not started since it knows PostgreSQL.

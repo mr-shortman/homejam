@@ -228,6 +228,34 @@ describe("AudioEngine", () => {
       vi.useRealTimers();
     });
 
+    it("blames a node only for songs that the server would get from one", async () => {
+      vi.useFakeTimers();
+      let way: string | null = null;
+      const asked: string[] = [];
+      vi.stubGlobal("fetch", (address: string) => {
+        asked.push(String(address).replace(/^https?:\/\/[^/]+/, ""));
+        return Promise.resolve(new Response(JSON.stringify({ url: way }), { headers: { "Content-Type": "application/json" } }));
+      });
+      const { audios, engine } = setupEngine();
+      const audio = audios[0]!;
+      audio.readyState = 0;
+      async function waitInVain(id: number) {
+        usePlayer.getState().playContext([track(id)], 0, ctx);
+        const { src } = audio;
+        await vi.advanceTimersByTimeAsync(DIRECT_WAIT_MS + 1);
+        expect(audio.src).not.toContain("direct");
+        return src;
+      }
+      // The server converts these.
+      for (const id of [1, 2, 3, 4]) expect(await waitInVain(id)).toContain("&direct=1");
+      expect(asked[0]).toBe("/api/tracks/1/direct?lossless=false");
+      way = "https://node.example/m/1/vid.m4a";
+      for (const id of [5, 6, 7]) expect(await waitInVain(id)).toContain("&direct=1");
+      expect(await waitInVain(8)).not.toContain("direct");
+      engine.stop();
+      vi.useRealTimers();
+    });
+
     it("does not wait for it either when the song was loaded ahead for a skip", () => {
       vi.useFakeTimers();
       const { audios, engine } = setupEngine();

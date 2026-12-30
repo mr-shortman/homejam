@@ -16,7 +16,7 @@ The script asks for a folder for each:
 
 | Folder | What is in it |
 |---|---|
-| **Database and covers** (`HOMEJAM_DATA`), best on an SSD | local PostgreSQL, covers, database snapshots, models, `cookies.txt` |
+| **Database and covers** (`HOMEJAM_DATA`), best on an SSD | local PostgreSQL, covers, database snapshots, models, `cookies.txt`, `backup.key` |
 | **Music** (`HOMEJAM_MEDIA`), on the large disk | `music/` songs with readable names, `audio/` private songs, cuts and playback copies, `uploads/` |
 
 - Homejam copies music while you listen. It stops the server and local PostgreSQL for the last changes. An external database stays in place.

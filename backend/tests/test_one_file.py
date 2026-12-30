@@ -327,6 +327,38 @@ def test_an_upload_is_one_file(
     assert audio_files(settings) == []
 
 
+def test_the_cut_of_an_upload_is_taken_back(
+    app: FastAPI, admin_client: TestClient, settings: Settings, filer: Filer, tmp_path: Path
+) -> None:
+    c = admin_client
+    upload(c, make_file(tmp_path / "a.m4a", seconds=5, title="Own", comment="secret note"))
+    c.post("/api/uploads/import", json={"private": False})
+    run_worker(c)
+    before = track_by_title(c, "Own")
+    url = f"/api/tracks/{before.id}/cut"
+    for is_filed in (False, True):
+        if is_filed:
+            filer.file_all()
+        assert c.put(url, json={"start_ms": 1000, "end_ms": 3000}).json()["duration_s"] == 2
+        assert len([name for name in audio_files(settings) if name.endswith(".m4a")]) == 1
+        answer = c.put(url, json={"start_ms": 0})
+        assert (answer.status_code, answer.json().get("duration_s")) == (200, 5), answer.text
+        track = track_by_title(c, "Own")
+        for name in (
+            "youtube_id",
+            "source_id",
+            "file_size",
+            "codec",
+            "bitrate",
+            "duration_s",
+            "loudness_lufs",
+        ):
+            assert getattr(track, name) == getattr(before, name), name
+        # Still one file.
+        assert audio_files(settings) == ([] if is_filed else [f"{track.youtube_id}.original"])
+        assert len(c.get(f"/api/tracks/{track.id}/stream").content) == track.file_size
+
+
 def test_second_files_from_before_go(
     app: FastAPI, admin_client: TestClient, settings: Settings, filer: Filer, music: Path, scan: Scan
 ) -> None:

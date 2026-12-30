@@ -62,7 +62,7 @@ const messages = defineMessages({
     deleteMessage: "It gets no more backups and can no longer connect. The backups on it stay until you delete them there.",
     deleteConfirm: "Remove",
     emptyTitle: "{count} songs are only on {name}",
-    emptyMessage: "They would be lost. The node can be emptied first: then these songs come back to the server, and you can remove it afterwards.",
+    emptyMessage: "They would be lost. The node can be emptied first: then these songs come back to the server, and you can remove it afterwards. Until then you can still decide to keep it.",
     emptyConfirm: "Empty it first",
     renewTitle: "New token for {name}?",
     renewMessage: "The node can only connect again when it has the new token. Its backups stay.",
@@ -112,7 +112,7 @@ const messages = defineMessages({
     deleteMessage: "Sie bekommt keine Backups mehr und kann sich nicht mehr verbinden. Die Backups auf ihr bleiben, bis du sie dort löschst.",
     deleteConfirm: "Entfernen",
     emptyTitle: "{count} Songs liegen nur auf {name}",
-    emptyMessage: "Sie wären verloren. Die Node lässt sich vorher leeren: Dann kommen diese Songs zum Server zurück, und du kannst sie danach entfernen.",
+    emptyMessage: "Sie wären verloren. Die Node lässt sich vorher leeren: Dann kommen diese Songs zum Server zurück, und du kannst sie danach entfernen. Bis dahin kannst du dich noch umentscheiden.",
     emptyConfirm: "Zuerst leeren",
     renewTitle: "Neuer Token für {name}?",
     renewMessage: "Die Node kann sich erst wieder verbinden, wenn sie den neuen Token hat. Ihre Backups bleiben.",
@@ -264,12 +264,13 @@ export function NodesSection() {
             key={node.id}
             node={node}
             canBackUp={data?.key === "saved" && data.available}
-            busy={control.isPending || !connected}
+            busy={control.isPending || change.isPending || !connected}
             error={control.isError && control.variables.id === node.id ? control.error : null}
             onControl={(action) => control.mutate({ id: node.id, action })}
             onEdit={() => setEditing(node)}
             onRenew={() => setQuestion({ node, about: "renew" })}
             onDelete={() => setQuestion({ node, about: "delete" })}
+            onKeep={() => change.mutate(() => api.patch<BackupNodes>(`/api/nodes/${node.id}`, { leaving: false }))}
           >
             {created?.id === node.id && <NodeSetup key={created.token} title={t("tokenFor", { name: node.name })} token={created.token} />}
           </NodeCard>

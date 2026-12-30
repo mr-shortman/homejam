@@ -246,6 +246,8 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
   files a large one could begin again forever. The receiver announces it with `part_bytes`; older servers get and send whole files.
 - **Only a code that is worth nothing is forgotten after a failure.** Everything else can be repeated with the same one.
 - **A file that cannot be read stays behind, a missing audio folder stops the transfer:** without the disk every song would look deleted.
+- **Songs that only nodes have come along** (`_on_nodes` in `transfer_sender.py`). They are fetched one by one for the way and not put into the library, which may
+  have no room for them. While their nodes are away the transfer waits: without them the songs would be lost with the old server, and nobody would notice.
 - **The library is compared again under the write lock.** Songs may come and go during hours of copying. When a file is missing then,
   copying goes on.
 - **What is here wins:** titles, covers, playlists and settings stay. Only the audio of a shared song may be replaced, by a lossless one.
@@ -863,8 +865,9 @@ listeners. Moving the server to a faster line was no option.
 - **Copies count by place,** and only of nodes that were there in the last seven days. A copy only makes room for a more important one
   (`node_music.plan`), so files do not wander with every play. A list of songs that is empty deletes nothing: that is a server set up anew.
 - **Moving songs away from the server is opt-in** (`Copies.make_room`). Uploads need copies in two other places, other songs in one.
-  This can delete server-managed originals as well as streams. A playable copy preserves the streaming format and may lack the
-  original tags. Private tracks, cuts and files in read-only music folders stay in place.
+  This can delete server-managed originals as well as streams, but only where a node has the same audio, without the tags. Of an uploaded MP3 or Opus file it
+  has only an AAC copy, so that original stays and only the AAC file goes. Private tracks, cuts and files in read-only music folders stay in place.
+  "Convert all songs in advance" leaves out what was moved, otherwise every round would fetch it again.
 - **Use `Copies.audio` for listeners and `Copies.path` for ffmpeg.** The server can read an existing AAC track, make it on demand,
   recover it from a node or download it again. The view sent to listeners omits private tags and pictures.
 - **The way to a node is a redirect with a signed address** (`direct=1`), and the players come back to the server when it breaks. The address is the
