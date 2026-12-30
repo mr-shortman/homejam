@@ -52,6 +52,7 @@ export const errorMessages = defineMessages({
     track_not_ready: "This track is not ready yet.",
     line_busy: "Too many are listening at the moment for a lossless song.",
     node_has_only_copies: "Some songs are only on this node. Empty it first.",
+    track_on_nodes: "This song is only on a node that cannot be reached at the moment. Try again later.",
     track_busy: "The track is being downloaded. Try again in a moment.",
     track_used_by_others:
       "Others already have this track in their liked songs or playlists, so it can no longer become private.",
@@ -203,6 +204,7 @@ export const errorMessages = defineMessages({
     track_not_ready: "Dieser Titel ist noch nicht bereit.",
     line_busy: "Gerade hören zu viele für einen verlustfreien Song.",
     node_has_only_copies: "Manche Songs liegen nur auf dieser Node. Leere sie zuerst.",
+    track_on_nodes: "Dieser Song liegt nur auf einer Node, die gerade nicht erreichbar ist. Versuch es später noch einmal.",
     track_busy: "Der Titel wird gerade heruntergeladen. Versuch es gleich noch einmal.",
     track_used_by_others:
       "Andere haben diesen Titel schon in ihren Lieblingssongs oder Playlists, deshalb kann er nicht mehr privat werden.",

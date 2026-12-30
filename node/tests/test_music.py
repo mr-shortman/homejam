@@ -114,6 +114,37 @@ def test_deleted_songs_wait(tmp_path: Path) -> None:
     assert music.expire() == 1 and not list(folder.rglob("*.m4a"))
 
 
+def test_songs_stay_known_while_the_disk_is_away(store: Store, library: Path) -> None:
+    now = [0.0]
+    music = MusicStore(store, library=library, clock=lambda: now[0])
+    put(music, "a", b"song")
+    away = store.root.with_name("away")
+    store.root.rename(away)
+    store.root.mkdir()
+    # Long enough that it would look at the folder again.
+    now[0] += 7 * 3600
+    with pytest.raises(StoreError) as error:
+        music.listing()
+    assert error.value.status == 503
+    with pytest.raises(StoreError, match="cannot be used"):
+        music.delete("a", "aac", forget=True)
+    with pytest.raises(StoreError, match="Not found"):
+        music.read("a", "aac")
+    # The folder of the other server is somewhere else.
+    assert content_of(music, "yt000000001") == b"theirs"
+    store.root.rmdir()
+    away.rename(store.root)
+    assert music.listing() == [("a", "aac", 4)] and content_of(music, "a") == b"song"
+    # A program that began without the disk does not remember an empty folder either.
+    again = MusicStore(store, clock=lambda: now[0])
+    store.root.rename(away)
+    assert again.problem() is not None
+    with pytest.raises(StoreError):
+        again.listing()
+    away.rename(store.root)
+    assert again.listing() == [("a", "aac", 4)]
+
+
 def test_folder_of_another_server(library: Path, store: Store) -> None:
     music = MusicStore(None, library=library)
     # It may have private songs, so only what the server knows is told.

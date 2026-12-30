@@ -45,6 +45,9 @@ def cut_track(db: Session, copies: Copies, track: Track, cut: Cut) -> None:
     # The same cut of somebody else has the same files; they may be playing right now.
     is_shared = catalog.is_source_shared(db, new_id, {track.id})
     is_new = wanted is not None and not (is_shared and audio.is_file())
+    if wanted and track.source_audio and track.source_audio["flac"]:
+        # The AAC file is enough for the cut above, but not for the lossless one.
+        copies.bring_home(source_id)
     try:
         if wanted is not None and is_new:
             media.cut_audio(source, audio, wanted.start_ms, wanted.end_ms)

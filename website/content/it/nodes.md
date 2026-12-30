@@ -2,7 +2,7 @@
 title: Configurare un nodo
 description: Conserva un backup cifrato altrove, distribuisci i download o trasmetti musica da un’altra connessione.
 also: nodi e backup, secondo computer, fuori casa, homejam-node, disco aggiuntivo
-source: 20d37415b998
+source: 66fe66a1d0b1
 ---
 Un nodo è un programma su un altro computer. Si collega al tuo server, che continua a gestire account, permessi e playlist. Per i backup scegli un computer in un altro edificio che possa restare acceso. Servono spazio su disco e accesso al server. Occorre aprire porte in ingresso solo per lo [streaming diretto](#delivery).
 
@@ -45,9 +45,9 @@ Il nodo vede cosa cerca, senza il nome del tuo account né i cookie del server. 
 ## Conservare copie riproducibili {#copies}
 ::also conservare musica, file in chiaro, file caricati, existing_music, seconda libreria
 
-Con [[Keeps songs that can be played]] e `KEEP_MUSIC=all` il nodo salva normali file audio in `music/` accanto al backup cifrato. **Chiunque abbia accesso ai file può ascoltarli.** I brani privati sono esclusi. Con `own` conservi solo i file forniti dagli utenti.
+Con [[Keeps songs that can be played]] e `KEEP_MUSIC=all` il nodo salva normali file audio in `music/` accanto al backup cifrato. **Chiunque abbia accesso ai file può ascoltarli.** I brani privati sono esclusi: quando rendi privato un brano, il server, se serve, lo riprende dal nodo e poi elimina le copie. Con `own` conservi solo i file forniti dagli utenti.
 
-Il server può recuperare da un nodo i file audio mancanti. Disattivando [[Songs also in the encrypted backup]] puoi risparmiare spazio, ma per ripristinare quei brani serviranno le copie riproducibili.
+Il server può recuperare da un nodo i file audio mancanti. Disattivando [[Songs also in the encrypted backup]] puoi risparmiare spazio, ma per ripristinare quei brani serviranno le copie riproducibili. I file caricati che un nodo ha solo in un altro formato, per esempio gli MP3, restano sempre nel backup.
 
 ## Liberare spazio sul server {#space}
 ::also spostare brani ascoltati di rado, limite spazio, rimuovere nodo, svuotare nodo

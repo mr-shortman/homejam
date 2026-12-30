@@ -100,6 +100,23 @@ describe("pwaCaching", () => {
     }
   });
 
+  it("takes pages from the server and only without it from the cache", async () => {
+    type Rule = {
+      urlPattern: (options: { request: { mode: string }; url: URL; sameOrigin: boolean }) => boolean;
+      options: { plugins: Record<string, (options: object) => Promise<unknown>>[] };
+    };
+    const { urlPattern, options } = pwaCaching[3] as unknown as Rule;
+    const matches = (path: string, mode = "navigate") =>
+      urlPattern({ request: { mode }, url: new URL(`https://app.example${path}`), sameOrigin: true });
+    expect([matches("/"), matches("/playlists/3")]).toEqual([true, true]);
+    expect([matches("/api/tracks/1/stream"), matches("/icon.svg", "no-cors")]).toEqual([false, false]);
+    const plugin = options.plugins[1]!;
+    const page = new Response("page");
+    expect(await plugin["fetchDidSucceed"]!({ response: page })).toBe(page);
+    await expect(plugin["fetchDidSucceed"]!({ response: new Response(null, { status: 502 }) })).rejects.toThrow();
+    expect(await plugin["cacheWillUpdate"]!({ response: page })).toBeNull();
+  });
+
   it("fetchDidSucceed throws for 502 and returns 200, 401 and 404 responses", async () => {
     type Options = {
       plugins?: {
