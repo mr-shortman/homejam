@@ -549,6 +549,8 @@ def test_music_moves_to_the_nodes_when_the_server_is_full(
     second = add_node(c, "Anna")
     nodes.add(second)
     music.step()
+    # Sending it to a node read it, which counts as a use on most file systems.
+    os.utime(original, (1000, 1000))
     copies.tidy()
     left = [
         file.suffix for file in settings.media_root.rglob(f"*{own['youtube_id']}*") if file.suffix != ".jpg"
