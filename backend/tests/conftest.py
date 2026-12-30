@@ -7,16 +7,24 @@ from fastapi.testclient import TestClient
 
 from homejam.config import Settings
 from homejam.main import create_app
+from tests.databases import drop_databases, new_database
 from tests.fakes import FakeDownloader
 from tests.helpers import create_user, db_session
 
 ORIGIN = {"Origin": "http://testserver"}
 
 
+@pytest.fixture(autouse=True)
+def databases() -> Iterator[None]:
+    yield
+    drop_databases()
+
+
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     return Settings(
         data_dir=tmp_path / "data",
+        database_url=new_database(),
         public_url="http://testserver",
         session_secret="test-secret",
         run_background_tasks=False,

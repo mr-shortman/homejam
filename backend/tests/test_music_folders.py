@@ -490,7 +490,8 @@ def test_other_server_gets_originals_from_everywhere(
         sources = set(db.scalars(select(Track.youtube_id)))
         assert set(found) == {paths.original_rel_path(source) for source in sources}
         for rel_path, size in found.items():
-            assert originals.file_of(db, settings, rel_path).stat().st_size == size
+            file = originals.file_of(db, settings, rel_path)
+            assert isinstance(file, Path) and file.stat().st_size == size
         assert db.scalars(select(FolderFile)).one().path == "Folder.flac"
 
 

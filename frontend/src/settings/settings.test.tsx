@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
 import type { Me, SessionInfo } from "../lib/types";
+import { chooseSongSource } from "../player/direct";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { SettingsPage } from "./SettingsPage";
 
@@ -250,6 +251,37 @@ describe("SettingsPage", () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(screen.queryByRole("slider", { name: "Length of the crossfade" })).toBeNull());
     expect(patches).toEqual([{ crossfade_s: 5 }, { crossfade_s: 9 }, { crossfade_s: 0 }]);
+  });
+
+  it("this device chooses from where its songs come first", async () => {
+    mockFetch({
+      "GET /api/auth/me": () => me(),
+      "GET /api/nodes/listening": () => [
+        { id: 3, name: "Ben", ready: true },
+        { id: 5, name: "Mum", ready: false },
+      ],
+    });
+    renderSection("playback");
+    const choice = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Songs come first from" });
+    expect([...choice.options].map((option) => option.text)).toEqual([
+      "Automatic", "Main server", "Ben", "Mum (not reachable now)",
+    ]);
+    expect(choice.value).toBe("auto");
+    fireEvent.change(choice, { target: { value: "3" } });
+    expect(choice.value).toBe("3");
+    expect(localStorage.getItem("bs.songSource")).toBe("3");
+    // A node that was removed counts as no choice.
+    act(() => chooseSongSource("9"));
+    expect(choice.value).toBe("auto");
+    act(() => chooseSongSource("auto"));
+    expect(localStorage.getItem("bs.songSource")).toBeNull();
+  });
+
+  it("without a node there is nothing to choose", async () => {
+    mockFetch({ "GET /api/auth/me": () => me(), "GET /api/nodes/listening": () => [] });
+    renderSection("playback");
+    await screen.findByRole("checkbox", { name: /Crossfade songs/ });
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("the slider of the smart shuffle says after how many songs a suggestion comes", async () => {

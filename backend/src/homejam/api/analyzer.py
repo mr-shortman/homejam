@@ -19,7 +19,7 @@ from homejam.api.uploads import receive_body, upload_slot
 from homejam.config import Settings
 from homejam.db import get_db
 from homejam.errors import AppError
-from homejam.files import send_file
+from homejam.files import send_audio
 from homejam.models import Analyzer, Track
 from homejam.security import token_analyzer
 from homejam.sound import (
@@ -125,19 +125,19 @@ def get_audio(
     track = _track(db, analyzer, audio_id)
     uplink: Uplink = request.app.state.uplink
     settings: Settings = request.app.state.settings
-    path = paths.absolute(settings, track.file_path or "")
+    audio = originals.playable(db, settings, track.youtube_id)
     answer: Response
-    if path.is_file():
-        answer = send_file(db, path, "audio/mp4")
+    if audio is not None:
+        answer = send_audio(db, request, audio, "audio/mp4")
         return answer if is_at_home(request) else Paced(answer, uplink)
-    # Of a song in a music folder there may be only the FLAC file. An AAC copy of the whole library is what
+    # Of a lossless song there may be only the FLAC file. An AAC copy of the whole library is what
     # `copies.py` avoids, so this one goes at once. The FLAC file itself is too much for the line of a home:
     # an analyzer hears every song.
     original = originals.locate(db, settings, audio_id)
     db.close()
     if original is None:
         # Only a node has it.
-        answer = send_file(db, request.app.state.copies.path(audio_id), "audio/mp4")
+        answer = send_audio(db, request, request.app.state.copies.audio(audio_id), "audio/mp4")
         return answer if is_at_home(request) else Paced(answer, uplink)
     packed = paths.tmp_dir(settings) / f"analyzer-{secrets.token_hex(8)}.mp4"
     try:

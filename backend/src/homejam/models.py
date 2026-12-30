@@ -3,22 +3,26 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
     Index,
-    Integer,
     LargeBinary,
     String,
     UniqueConstraint,
+    false,
+    func,
     text,
+    true,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
 
 
@@ -50,13 +54,20 @@ def _in_check(column: str, values: tuple[str, ...], name: str) -> CheckConstrain
     return CheckConstraint(f"{column} IN ({allowed})", name=name)
 
 
+# The order and `lower` then do not depend on how the database was created. There are no maximum lengths: the
+# API checks them, and what comes from files and other sites must not fail because of them.
+TEXT = String(collation="C")
+
+
 class Base(DeclarativeBase):
-    pass
+    type_annotation_map: ClassVar[dict[Any, Any]] = {int: BigInteger, str: TEXT}
 
 
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
+        # Nobody can have a name that differs only in upper and lower case.
+        Index("uq_users_username", func.lower(text("username")), unique=True),
         _in_check("role", ROLES, "ck_users_role"),
         _in_check("locale", LOCALES, "ck_users_locale"),
         _in_check("theme", THEMES, "ck_users_theme"),
@@ -65,31 +76,31 @@ class User(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    username: Mapped[str] = mapped_column(String(32, collation="NOCASE"), unique=True)
-    password_hash: Mapped[str] = mapped_column(String)
-    role: Mapped[str] = mapped_column(String)
-    locale: Mapped[str | None] = mapped_column(String)
+    username: Mapped[str] = mapped_column(TEXT)
+    password_hash: Mapped[str] = mapped_column(TEXT)
+    role: Mapped[str] = mapped_column(TEXT)
+    locale: Mapped[str | None] = mapped_column(TEXT)
     # Unused since migration 0011, which explains why the column is still there.
-    theme: Mapped[str] = mapped_column(String, default="dark", server_default=text("'dark'"))
-    brightness: Mapped[str] = mapped_column(String, default="system", server_default=text("'system'"))
-    color: Mapped[str] = mapped_column(String, default="cover", server_default=text("'cover'"))
-    normalize_volume: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    theme: Mapped[str] = mapped_column(TEXT, default="dark", server_default=text("'dark'"))
+    brightness: Mapped[str] = mapped_column(TEXT, default="system", server_default=text("'system'"))
+    color: Mapped[str] = mapped_column(TEXT, default="cover", server_default=text("'cover'"))
+    normalize_volume: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     crossfade_s: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     # What imports do when nobody says whether they are private.
-    import_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    import_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # The radios of the user stand among the playlists.
-    show_radios: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    show_radios: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # The smart shuffle adds one song after this many of the list.
     smart_shuffle_every: Mapped[int] = mapped_column(default=3, server_default=text("3"))
     # Whether analyzers of others get the private songs as well (sound.py).
-    analyze_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    analyze_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class Invite(Base):
     __tablename__ = "invites"
 
-    token: Mapped[str] = mapped_column(String, primary_key=True)
+    token: Mapped[str] = mapped_column(TEXT, primary_key=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
@@ -100,12 +111,12 @@ class Invite(Base):
 class UserSession(Base):
     __tablename__ = "sessions"
 
-    id: Mapped[str] = mapped_column(String, primary_key=True)
+    id: Mapped[str] = mapped_column(TEXT, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
-    user_agent: Mapped[str | None] = mapped_column(String(300))
+    user_agent: Mapped[str | None] = mapped_column(TEXT)
 
 
 class ApiToken(Base):
@@ -114,8 +125,8 @@ class ApiToken(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    name: Mapped[str] = mapped_column(String(50))
-    token_hash: Mapped[str] = mapped_column(String, unique=True)
+    name: Mapped[str] = mapped_column(TEXT)
+    token_hash: Mapped[str] = mapped_column(TEXT, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
 
@@ -126,9 +137,9 @@ class Device(Base):
     __tablename__ = "devices"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    device_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    name: Mapped[str] = mapped_column(String(50))
-    type: Mapped[str] = mapped_column(String)
+    device_id: Mapped[str] = mapped_column(TEXT, primary_key=True)
+    name: Mapped[str] = mapped_column(TEXT)
+    type: Mapped[str] = mapped_column(TEXT)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -137,8 +148,8 @@ class Artist(Base):
     __tablename__ = "artists"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String)
-    name_normalized: Mapped[str] = mapped_column(String, unique=True)
+    name: Mapped[str] = mapped_column(TEXT)
+    name_normalized: Mapped[str] = mapped_column(TEXT, unique=True)
 
 
 class DistinctArtists(Base):
@@ -156,10 +167,10 @@ class Album(Base):
     __table_args__ = (UniqueConstraint("artist_id", "title_normalized", name="uq_albums_artist_title"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    title: Mapped[str] = mapped_column(String)
-    title_normalized: Mapped[str] = mapped_column(String)
+    title: Mapped[str] = mapped_column(TEXT)
+    title_normalized: Mapped[str] = mapped_column(TEXT)
     artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id", ondelete="CASCADE"))
-    year: Mapped[int | None] = mapped_column(Integer)
+    year: Mapped[int | None] = mapped_column(BigInteger)
 
     artist: Mapped[Artist] = relationship()
 
@@ -176,45 +187,47 @@ class Track(Base):
         Index("ix_tracks_cover_id", "cover_id"),
         Index("ix_tracks_temporary_until", "temporary_until"),
         # Once in the shared library and once per user: nobody notices what others have in private.
-        Index("uq_tracks_shared_source", "youtube_id", unique=True, sqlite_where=text("private_to IS NULL")),
+        Index(
+            "uq_tracks_shared_source", "youtube_id", unique=True, postgresql_where=text("private_to IS NULL")
+        ),
         Index("uq_tracks_private_source", "youtube_id", "private_to", unique=True),
         _in_check("status", TRACK_STATUSES, "ck_tracks_status"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    youtube_id: Mapped[str] = mapped_column(String)
-    soundcloud_url: Mapped[str | None] = mapped_column(String)
+    youtube_id: Mapped[str] = mapped_column(TEXT)
+    soundcloud_url: Mapped[str | None] = mapped_column(TEXT)
     # Only for cut tracks (`cuts.py`): the id of the whole audio and the part of it that is played.
-    source_id: Mapped[str | None] = mapped_column(String)
-    cut_start_ms: Mapped[int | None] = mapped_column(Integer)
-    cut_end_ms: Mapped[int | None] = mapped_column(Integer)
-    title: Mapped[str] = mapped_column(String)
+    source_id: Mapped[str | None] = mapped_column(TEXT)
+    cut_start_ms: Mapped[int | None] = mapped_column(BigInteger)
+    cut_end_ms: Mapped[int | None] = mapped_column(BigInteger)
+    title: Mapped[str] = mapped_column(TEXT)
     artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id"))
     album_id: Mapped[int | None] = mapped_column(ForeignKey("albums.id", ondelete="SET NULL"))
-    track_number: Mapped[int | None] = mapped_column(Integer)
-    year: Mapped[int | None] = mapped_column(Integer)
-    duration_s: Mapped[int | None] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String)
-    error_code: Mapped[str | None] = mapped_column(String)
-    error: Mapped[str | None] = mapped_column(String)
-    file_path: Mapped[str | None] = mapped_column(String)
-    file_size: Mapped[int | None] = mapped_column(Integer)
+    track_number: Mapped[int | None] = mapped_column(BigInteger)
+    year: Mapped[int | None] = mapped_column(BigInteger)
+    duration_s: Mapped[int | None] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(TEXT)
+    error_code: Mapped[str | None] = mapped_column(TEXT)
+    error: Mapped[str | None] = mapped_column(TEXT)
+    file_path: Mapped[str | None] = mapped_column(TEXT)
+    file_size: Mapped[int | None] = mapped_column(BigInteger)
     source_audio: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
-    recording_id: Mapped[str | None] = mapped_column(String)
-    isrc: Mapped[str | None] = mapped_column(String)
-    codec: Mapped[str | None] = mapped_column(String)
-    bitrate: Mapped[int | None] = mapped_column(Integer)
+    recording_id: Mapped[str | None] = mapped_column(TEXT)
+    isrc: Mapped[str | None] = mapped_column(TEXT)
+    codec: Mapped[str | None] = mapped_column(TEXT)
+    bitrate: Mapped[int | None] = mapped_column(BigInteger)
     loudness_lufs: Mapped[float | None] = mapped_column(Float)
     gain_db: Mapped[float | None] = mapped_column(Float)
     # The picture it shows (`track_covers.py`), null = none. Normally the one of its audio: `youtube_id`.
-    cover_id: Mapped[str | None] = mapped_column(String)
-    cover_hue: Mapped[int | None] = mapped_column(Integer)
+    cover_id: Mapped[str | None] = mapped_column(TEXT)
+    cover_hue: Mapped[int | None] = mapped_column(BigInteger)
     cover_saturation: Mapped[float | None] = mapped_column(Float)
-    needs_metadata: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    needs_metadata: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Made from a file of a user; `youtube_id` is then the id of the file.
-    uploaded: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
-    source_title: Mapped[str] = mapped_column(String)
-    source_channel: Mapped[str] = mapped_column(String)
+    uploaded: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    source_title: Mapped[str] = mapped_column(TEXT)
+    source_channel: Mapped[str] = mapped_column(TEXT)
     added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     added_at: Mapped[datetime] = mapped_column(DateTime)
     # The only user who sees the track (visibility.py); null = everybody.
@@ -224,7 +237,7 @@ class Track(Base):
     temporary_until: Mapped[datetime | None] = mapped_column(DateTime)
 
     # Nobody asked the source yet whether the song has more artists (`guests.py`).
-    needs_guests: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    needs_guests: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     artist: Mapped[Artist] = relationship()
     # The other artists of the song, in the order of the source; `catalog.set_guests` changes them.
@@ -252,7 +265,17 @@ class TrackGuest(Base):
 
     track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), primary_key=True)
     artist_id: Mapped[int] = mapped_column(ForeignKey("artists.id", ondelete="CASCADE"), primary_key=True)
-    position: Mapped[int] = mapped_column(Integer)
+    position: Mapped[int] = mapped_column(BigInteger)
+
+
+class TrackSearch(Base):
+    """The words of a track (`catalog.reindex_tracks`). No backup has it: it is made from the other tables."""
+
+    __tablename__ = "track_search"
+    __table_args__ = (Index("ix_track_search_words", "words", postgresql_using="gin"),)
+
+    track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), primary_key=True)
+    words: Mapped[str] = mapped_column(TSVECTOR)
 
 
 class Playlist(Base):
@@ -261,12 +284,12 @@ class Playlist(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    name: Mapped[str] = mapped_column(String(100))
-    description: Mapped[str] = mapped_column(String(1000), default="", server_default=text("''"))
-    visibility: Mapped[str] = mapped_column(String, default="private", server_default=text("'private'"))
-    cover_path: Mapped[str | None] = mapped_column(String)
-    source_youtube_playlist_id: Mapped[str | None] = mapped_column(String)
-    source_spotify_playlist_id: Mapped[str | None] = mapped_column(String)
+    name: Mapped[str] = mapped_column(TEXT)
+    description: Mapped[str] = mapped_column(TEXT, default="", server_default=text("''"))
+    visibility: Mapped[str] = mapped_column(TEXT, default="private", server_default=text("'private'"))
+    cover_path: Mapped[str | None] = mapped_column(TEXT)
+    source_youtube_playlist_id: Mapped[str | None] = mapped_column(TEXT)
+    source_spotify_playlist_id: Mapped[str | None] = mapped_column(TEXT)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -279,7 +302,7 @@ class PlaylistTrack(Base):
 
     playlist_id: Mapped[int] = mapped_column(ForeignKey("playlists.id", ondelete="CASCADE"), primary_key=True)
     track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), primary_key=True)
-    position: Mapped[int] = mapped_column(Integer)
+    position: Mapped[int] = mapped_column(BigInteger)
     added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     added_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -331,11 +354,11 @@ class PlayHistory(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"))
     played_at: Mapped[datetime] = mapped_column(DateTime)
-    played_ms: Mapped[int] = mapped_column(Integer)
+    played_ms: Mapped[int] = mapped_column(BigInteger)
     # Where it came from, like the context of the player session (without a foreign key: the playlist may be
     # deleted). Empty for what the user queued, for parties and for plays from before 2026-12-25.
-    context_type: Mapped[str | None] = mapped_column(String)
-    context_id: Mapped[int | None] = mapped_column(Integer)
+    context_type: Mapped[str | None] = mapped_column(TEXT)
+    context_id: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class PlayerState(Base):
@@ -343,7 +366,7 @@ class PlayerState(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     state: Mapped[dict[str, Any]] = mapped_column(JSON)
-    revision: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    revision: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -352,7 +375,7 @@ class Party(Base):
 
     __tablename__ = "parties"
 
-    id: Mapped[str] = mapped_column(String, primary_key=True)
+    id: Mapped[str] = mapped_column(TEXT, primary_key=True)
     state: Mapped[dict[str, Any]] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -377,11 +400,11 @@ class RadioFeedback(Base):
     __table_args__ = (_in_check("result", RADIO_RESULTS, "ck_radio_feedback_result"),)
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    youtube_id: Mapped[str] = mapped_column(String, primary_key=True)
+    youtube_id: Mapped[str] = mapped_column(TEXT, primary_key=True)
     # The video the radio began with.
-    seed_id: Mapped[str | None] = mapped_column(String)
-    result: Mapped[str] = mapped_column(String)
-    played_ms: Mapped[int] = mapped_column(Integer)
+    seed_id: Mapped[str | None] = mapped_column(TEXT)
+    result: Mapped[str] = mapped_column(TEXT)
+    played_ms: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -405,9 +428,9 @@ class Bridge(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    name: Mapped[str] = mapped_column(String(50))
-    token_hash: Mapped[str] = mapped_column(String, unique=True)
-    shared: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    name: Mapped[str] = mapped_column(TEXT)
+    token_hash: Mapped[str] = mapped_column(TEXT, unique=True)
+    shared: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
 
@@ -421,11 +444,11 @@ class Output(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     bridge_id: Mapped[int] = mapped_column(ForeignKey("bridges.id", ondelete="CASCADE"))
-    external_id: Mapped[str] = mapped_column(String)
-    kind: Mapped[str] = mapped_column(String)
-    name: Mapped[str] = mapped_column(String)
-    model: Mapped[str | None] = mapped_column(String)
-    is_group: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    external_id: Mapped[str] = mapped_column(TEXT)
+    kind: Mapped[str] = mapped_column(TEXT)
+    name: Mapped[str] = mapped_column(TEXT)
+    model: Mapped[str | None] = mapped_column(TEXT)
+    is_group: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     last_seen_at: Mapped[datetime] = mapped_column(DateTime)
 
     bridge: Mapped[Bridge] = relationship()
@@ -446,8 +469,8 @@ class Analyzer(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    name: Mapped[str] = mapped_column(String(50))
-    token_hash: Mapped[str] = mapped_column(String, unique=True)
+    name: Mapped[str] = mapped_column(TEXT)
+    token_hash: Mapped[str] = mapped_column(TEXT, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
 
@@ -459,35 +482,35 @@ class Node(Base):
     __tablename__ = "nodes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(50))
+    name: Mapped[str] = mapped_column(TEXT)
     # Where it stands. Empty = at the same place as the server, so a fire or a thief gets both.
-    place: Mapped[str] = mapped_column(String(50), default="", server_default=text("''"))
+    place: Mapped[str] = mapped_column(TEXT, default="", server_default=text("''"))
     added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    token_hash: Mapped[str] = mapped_column(String, unique=True)
+    token_hash: Mapped[str] = mapped_column(TEXT, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
     # What an admin wants is here and not in memory, so a restart cannot forget it.
     # Held back until somebody goes on; null = not paused.
     paused_at: Mapped[datetime | None] = mapped_column(DateTime)
     # A backup was asked for and has not begun yet.
-    wanted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    wanted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # After "Cancel": no backup by itself before this moment.
     skip_until: Mapped[datetime | None] = mapped_column(DateTime)
     # So that a backup leaves room for the music; null = as fast as it goes.
-    limit_mbit: Mapped[int | None] = mapped_column(Integer)
+    limit_mbit: Mapped[int | None] = mapped_column(BigInteger)
     # Whether songs and searches go over its line. Whoever runs the node has to want it as well.
-    loads_music: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    loads_music: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Whether it gets copies of the songs (`node_music.py`), and sends them to listeners who can reach it.
-    keeps_music: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
-    delivers: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    keeps_music: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    delivers: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # What signs the addresses for listeners. Only this server and the node know it.
-    delivery_key: Mapped[str | None] = mapped_column(String)
+    delivery_key: Mapped[str | None] = mapped_column(TEXT)
     # Whether the encrypted backups have the songs as well that some node keeps anyway.
-    songs_in_backup: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"))
+    songs_in_backup: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # It will be removed: what only it has comes back first.
-    leaving: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    leaving: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # A run ended early: what it uploaded has to be put into the index first.
-    unclean: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    unclean: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     last_prune_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_check_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_check_ok: Mapped[bool | None] = mapped_column(Boolean)
@@ -500,14 +523,14 @@ class NodeSong(Base):
     __table_args__ = (Index("ix_node_songs_audio_id", "audio_id"),)
 
     node_id: Mapped[int] = mapped_column(ForeignKey("nodes.id", ondelete="CASCADE"), primary_key=True)
-    audio_id: Mapped[str] = mapped_column(String, primary_key=True)
+    audio_id: Mapped[str] = mapped_column(TEXT, primary_key=True)
     # "aac" or "flac": what `/stream` and `/stream.flac` send, byte by byte.
-    kind: Mapped[str] = mapped_column(String, primary_key=True)
-    size: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(TEXT, primary_key=True)
+    size: Mapped[int] = mapped_column(BigInteger)
     # null = nobody has compared it.
-    sha256: Mapped[str | None] = mapped_column(String)
+    sha256: Mapped[str | None] = mapped_column(TEXT)
     # In the folder of another Homejam server, which the node only reads.
-    foreign: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    foreign: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class NodeSample(Base):
@@ -526,7 +549,7 @@ class NodeSample(Base):
     # Until the disk answers, and how fast it reads then.
     disk_ms: Mapped[float | None] = mapped_column(Float)
     disk_mb_s: Mapped[float | None] = mapped_column(Float)
-    free_bytes: Mapped[int | None] = mapped_column(Integer)
+    free_bytes: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class BackupRun(Base):
@@ -540,22 +563,22 @@ class BackupRun(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     node_id: Mapped[int] = mapped_column(ForeignKey("nodes.id", ondelete="CASCADE"))
-    status: Mapped[str] = mapped_column(String)
+    status: Mapped[str] = mapped_column(TEXT)
     started_at: Mapped[datetime] = mapped_column(DateTime)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
     # What it becomes when it stops, while it still runs: "paused" or "cancelled".
-    ending: Mapped[str | None] = mapped_column(String)
+    ending: Mapped[str | None] = mapped_column(TEXT)
     # `{"phase", "started_at"}` of every step.
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=text("'[]'"))
-    files: Mapped[int | None] = mapped_column(Integer)
+    files: Mapped[int | None] = mapped_column(BigInteger)
     # The size of everything, and what was new and had to be sent.
-    total_bytes: Mapped[int | None] = mapped_column(Integer)
-    added_bytes: Mapped[int | None] = mapped_column(Integer)
+    total_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    added_bytes: Mapped[int | None] = mapped_column(BigInteger)
     # Some files could not be read, so it is not a complete one.
-    unreadable: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
-    error_code: Mapped[str | None] = mapped_column(String)
+    unreadable: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    error_code: Mapped[str | None] = mapped_column(TEXT)
     # What restic said, for the admin.
-    error_text: Mapped[str | None] = mapped_column(String)
+    error_text: Mapped[str | None] = mapped_column(TEXT)
 
 
 class Fingerprint(Base):
@@ -564,12 +587,12 @@ class Fingerprint(Base):
 
     __tablename__ = "fingerprints"
 
-    audio_id: Mapped[str] = mapped_column(String, primary_key=True)
-    model: Mapped[str] = mapped_column(String, primary_key=True)
+    audio_id: Mapped[str] = mapped_column(TEXT, primary_key=True)
+    model: Mapped[str] = mapped_column(TEXT, primary_key=True)
     # float32, little endian, of length 1.
     vector: Mapped[bytes] = mapped_column(LargeBinary)
     # Only from models that write one. It takes hours to make, so it is kept for other text models.
-    description: Mapped[str | None] = mapped_column(String)
+    description: Mapped[str | None] = mapped_column(TEXT)
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -580,18 +603,18 @@ class TrackDescription(Base):
     __tablename__ = "track_descriptions"
 
     track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), primary_key=True)
-    text: Mapped[str] = mapped_column(String)
+    text: Mapped[str] = mapped_column(TEXT)
     # The text as a vector like the one of a fingerprint, and the model it is for; empty until it is computed.
-    model: Mapped[str | None] = mapped_column(String)
+    model: Mapped[str | None] = mapped_column(TEXT)
     vector: Mapped[bytes | None] = mapped_column(LargeBinary)
 
 
 class FingerprintFailure(Base):
     __tablename__ = "fingerprint_failures"
 
-    audio_id: Mapped[str] = mapped_column(String, primary_key=True)
-    model: Mapped[str] = mapped_column(String, primary_key=True)
-    count: Mapped[int] = mapped_column(Integer)
+    audio_id: Mapped[str] = mapped_column(TEXT, primary_key=True)
+    model: Mapped[str] = mapped_column(TEXT, primary_key=True)
+    count: Mapped[int] = mapped_column(BigInteger)
 
 
 class ScanEntry(Base):
@@ -600,8 +623,8 @@ class ScanEntry(Base):
     __tablename__ = "scan_entries"
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    key: Mapped[str] = mapped_column(String, primary_key=True)
-    signature: Mapped[str] = mapped_column(String)
+    key: Mapped[str] = mapped_column(TEXT, primary_key=True)
+    signature: Mapped[str] = mapped_column(TEXT)
 
 
 class MusicFolder(Base):
@@ -611,14 +634,14 @@ class MusicFolder(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # As `MUSIC_FOLDERS` calls it. Where it is now stands only in the configuration.
-    name: Mapped[str] = mapped_column(String, unique=True)
+    name: Mapped[str] = mapped_column(TEXT, unique=True)
     # The only user who sees its songs; null = everybody.
     private_to: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_scan_at: Mapped[datetime | None] = mapped_column(DateTime)
     # Whether the backups on the nodes contain its files. Off: a collection can be larger than all the rest.
-    backup: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    backup: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class FolderFile(Base):
@@ -634,16 +657,16 @@ class FolderFile(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     folder_id: Mapped[int] = mapped_column(ForeignKey("music_folders.id", ondelete="CASCADE"))
     # Below the folder, with `/`.
-    path: Mapped[str] = mapped_column(String)
+    path: Mapped[str] = mapped_column(TEXT)
     # Size and time of the last change.
-    signature: Mapped[str] = mapped_column(String)
+    signature: Mapped[str] = mapped_column(TEXT)
     # The id of its audio, null = not readable. It stays while only the tags of the file change.
-    source_id: Mapped[str | None] = mapped_column(String)
+    source_id: Mapped[str | None] = mapped_column(TEXT)
     # Of the audio alone, to recognize a file after its tags were changed.
-    audio_hash: Mapped[str | None] = mapped_column(String)
+    audio_hash: Mapped[str | None] = mapped_column(TEXT)
     # What its tags and its path said (`uploads.FileMetadata`): only what changes in them changes the song.
     tags: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
-    missing: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    missing: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class LibraryFile(Base):
@@ -651,10 +674,10 @@ class LibraryFile(Base):
 
     __tablename__ = "library_files"
 
-    source_id: Mapped[str] = mapped_column(String, primary_key=True)
-    path: Mapped[str] = mapped_column(String, unique=True)
+    source_id: Mapped[str] = mapped_column(TEXT, primary_key=True)
+    path: Mapped[str] = mapped_column(TEXT, unique=True)
     # Hash of the tags that were written into it; null = the file is as it came.
-    tags: Mapped[str | None] = mapped_column(String)
+    tags: Mapped[str | None] = mapped_column(TEXT)
 
 
 class Upload(Base):
@@ -665,22 +688,22 @@ class Upload(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    source_id: Mapped[str] = mapped_column(String)
+    source_id: Mapped[str] = mapped_column(TEXT)
     source_audio: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
-    recording_id: Mapped[str | None] = mapped_column(String)
-    isrc: Mapped[str | None] = mapped_column(String)
+    recording_id: Mapped[str | None] = mapped_column(TEXT)
+    isrc: Mapped[str | None] = mapped_column(TEXT)
     # None for uploads from a client. A private automatic import may never change shared audio.
     auto_private: Mapped[bool | None] = mapped_column(Boolean)
-    file_name: Mapped[str] = mapped_column(String)
-    file_size: Mapped[int] = mapped_column(Integer)
-    title: Mapped[str] = mapped_column(String)
-    artist: Mapped[str] = mapped_column(String)
+    file_name: Mapped[str] = mapped_column(TEXT)
+    file_size: Mapped[int] = mapped_column(BigInteger)
+    title: Mapped[str] = mapped_column(TEXT)
+    artist: Mapped[str] = mapped_column(TEXT)
     guests: Mapped[list[str]] = mapped_column(JSON, default=list, server_default=text("'[]'"))
-    album: Mapped[str | None] = mapped_column(String)
-    album_artist: Mapped[str | None] = mapped_column(String)
-    track_number: Mapped[int | None] = mapped_column(Integer)
-    year: Mapped[int | None] = mapped_column(Integer)
-    duration_s: Mapped[int] = mapped_column(Integer)
+    album: Mapped[str | None] = mapped_column(TEXT)
+    album_artist: Mapped[str | None] = mapped_column(TEXT)
+    track_number: Mapped[int | None] = mapped_column(BigInteger)
+    year: Mapped[int | None] = mapped_column(BigInteger)
+    duration_s: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -702,20 +725,20 @@ class ImportJob(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    url: Mapped[str] = mapped_column(String)
-    type: Mapped[str] = mapped_column(String)
-    title: Mapped[str] = mapped_column(String)
-    status: Mapped[str] = mapped_column(String)
-    total: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    done: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    failed: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    skipped: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    url: Mapped[str] = mapped_column(TEXT)
+    type: Mapped[str] = mapped_column(TEXT)
+    title: Mapped[str] = mapped_column(TEXT)
+    status: Mapped[str] = mapped_column(TEXT)
+    total: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    done: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    failed: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    skipped: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
     playlist_id: Mapped[int | None] = mapped_column(ForeignKey("playlists.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime)
     # Only for its user: not in the overview of the admins.
-    private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    private: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     user: Mapped[User] = relationship()
     items: Mapped[list[ImportJobItem]] = relationship(
@@ -742,16 +765,16 @@ class ImportJobItem(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     job_id: Mapped[int] = mapped_column(ForeignKey("import_jobs.id", ondelete="CASCADE"))
-    position: Mapped[int] = mapped_column(Integer)
-    youtube_id: Mapped[str] = mapped_column(String)
-    title: Mapped[str] = mapped_column(String)
+    position: Mapped[int] = mapped_column(BigInteger)
+    youtube_id: Mapped[str] = mapped_column(TEXT)
+    title: Mapped[str] = mapped_column(TEXT)
     track_id: Mapped[int | None] = mapped_column(ForeignKey("tracks.id", ondelete="SET NULL"))
-    status: Mapped[str] = mapped_column(String)
+    status: Mapped[str] = mapped_column(TEXT)
     progress: Mapped[float] = mapped_column(Float, default=0.0, server_default=text("0"))
-    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    attempts: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime)
-    error_code: Mapped[str | None] = mapped_column(String)
-    error: Mapped[str | None] = mapped_column(String)
+    error_code: Mapped[str | None] = mapped_column(TEXT)
+    error: Mapped[str | None] = mapped_column(TEXT)
 
     track: Mapped[Track | None] = relationship()
 
@@ -774,7 +797,7 @@ class YtMusicReleaseTracks(Base):
 
     __tablename__ = "ytmusic_releases"
 
-    browse_id: Mapped[str] = mapped_column(String, primary_key=True)
+    browse_id: Mapped[str] = mapped_column(TEXT, primary_key=True)
     # [YouTube id or null when it is not available, title, seconds or null]
     tracks: Mapped[list[Any]] = mapped_column(JSON)
     fetched_at: Mapped[datetime] = mapped_column(DateTime)
@@ -786,9 +809,9 @@ class YtMusicArtist(Base):
     __tablename__ = "ytmusic_artists"
 
     # `Artist.name_normalized` instead of the id: a renamed artist is another one there.
-    name: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str] = mapped_column(TEXT, primary_key=True)
     # None: YouTube Music does not have the artist.
-    channel_id: Mapped[str | None] = mapped_column(String)
+    channel_id: Mapped[str | None] = mapped_column(TEXT)
     checked_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -800,12 +823,12 @@ class YtMusicArtistRelease(Base):
     name: Mapped[str] = mapped_column(
         ForeignKey("ytmusic_artists.name", ondelete="CASCADE"), primary_key=True
     )
-    browse_id: Mapped[str] = mapped_column(String, primary_key=True)
-    title: Mapped[str] = mapped_column(String)
+    browse_id: Mapped[str] = mapped_column(TEXT, primary_key=True)
+    title: Mapped[str] = mapped_column(TEXT)
     artists: Mapped[list[str]] = mapped_column(JSON)
-    kind: Mapped[str] = mapped_column(String)
-    year: Mapped[int | None] = mapped_column(Integer)
-    thumbnail_url: Mapped[str | None] = mapped_column(String)
+    kind: Mapped[str] = mapped_column(TEXT)
+    year: Mapped[int | None] = mapped_column(BigInteger)
+    thumbnail_url: Mapped[str | None] = mapped_column(TEXT)
     # None: YouTube Music does not say it.
     released_at: Mapped[datetime | None] = mapped_column(DateTime)
 
@@ -820,15 +843,15 @@ class SpotifyImport(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    source: Mapped[str] = mapped_column(String)
-    url: Mapped[str] = mapped_column(String)
-    name: Mapped[str] = mapped_column(String(100))
-    spotify_playlist_id: Mapped[str | None] = mapped_column(String)
-    cover_url: Mapped[str | None] = mapped_column(String)
-    status: Mapped[str] = mapped_column(String)
-    total: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    searched: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    truncated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    source: Mapped[str] = mapped_column(TEXT)
+    url: Mapped[str] = mapped_column(TEXT)
+    name: Mapped[str] = mapped_column(TEXT)
+    spotify_playlist_id: Mapped[str | None] = mapped_column(TEXT)
+    cover_url: Mapped[str | None] = mapped_column(TEXT)
+    status: Mapped[str] = mapped_column(TEXT)
+    total: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    searched: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    truncated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     job_id: Mapped[int | None] = mapped_column(ForeignKey("import_jobs.id", ondelete="SET NULL"))
     playlist_id: Mapped[int | None] = mapped_column(ForeignKey("playlists.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime)
@@ -849,34 +872,34 @@ class SpotifyImportTrack(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     import_id: Mapped[int] = mapped_column(ForeignKey("spotify_imports.id", ondelete="CASCADE"))
-    position: Mapped[int] = mapped_column(Integer)
-    spotify_track_id: Mapped[str | None] = mapped_column(String)
-    title: Mapped[str] = mapped_column(String)
+    position: Mapped[int] = mapped_column(BigInteger)
+    spotify_track_id: Mapped[str | None] = mapped_column(TEXT)
+    title: Mapped[str] = mapped_column(TEXT)
     artists: Mapped[list[str]] = mapped_column(JSON)
-    album: Mapped[str | None] = mapped_column(String)
-    year: Mapped[int | None] = mapped_column(Integer)
-    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    album: Mapped[str | None] = mapped_column(TEXT)
+    year: Mapped[int | None] = mapped_column(BigInteger)
+    duration_ms: Mapped[int | None] = mapped_column(BigInteger)
     source_added_at: Mapped[datetime | None] = mapped_column(DateTime)
-    search_status: Mapped[str] = mapped_column(String, default="pending", server_default=text("'pending'"))
-    error_code: Mapped[str | None] = mapped_column(String)
-    query: Mapped[str | None] = mapped_column(String)
+    search_status: Mapped[str] = mapped_column(TEXT, default="pending", server_default=text("'pending'"))
+    error_code: Mapped[str | None] = mapped_column(TEXT)
+    query: Mapped[str | None] = mapped_column(TEXT)
     candidates: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default=text("'[]'"))
-    selected_youtube_id: Mapped[str | None] = mapped_column(String)
+    selected_youtube_id: Mapped[str | None] = mapped_column(TEXT)
 
 
 class SpotifyTrackMatch(Base):
     __tablename__ = "spotify_track_matches"
 
-    spotify_track_id: Mapped[str] = mapped_column(String, primary_key=True)
-    youtube_id: Mapped[str] = mapped_column(String)
+    spotify_track_id: Mapped[str] = mapped_column(TEXT, primary_key=True)
+    youtube_id: Mapped[str] = mapped_column(TEXT)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class ServerState(Base):
     __tablename__ = "server_state"
 
-    key: Mapped[str] = mapped_column(String, primary_key=True)
-    value: Mapped[str] = mapped_column(String)
+    key: Mapped[str] = mapped_column(TEXT, primary_key=True)
+    value: Mapped[str] = mapped_column(TEXT)
 
 
 def get_server_state(db: Session, key: str) -> str | None:

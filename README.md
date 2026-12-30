@@ -29,7 +29,7 @@ curl -fsSLO https://raw.githubusercontent.com/mr-shortman/homejam/main/setup.sh
 bash setup.sh
 ```
 
-It asks a few questions, starts the server and creates your account. The files are then in `~/homejam`; everything later happens there with
+It asks a few questions, starts the server and [PostgreSQL](docs/server.md#database) and creates your account. The files are then in `~/homejam`; everything later happens there with
 `./setup.sh`. Just looking? Choose "Only try it out": that needs neither a domain nor HTTPS and also works with Docker Desktop on a Mac.
 
 | | |

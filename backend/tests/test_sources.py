@@ -37,6 +37,7 @@ from homejam.node_loading import NodeClient, NodeDownloader, NodeFailed
 from homejam.nodes import Answer, NodeHub, Report
 from homejam.sources import FAILING_REST_S, MAX_NODE_SLOTS, NODE_FAILURES, SharedDownloader, Source, Sources
 from homejam.ytmusic import OWN_LEAD, REQUEST_BURST, Route, WebYtMusicClient, YtMusicError
+from tests.databases import new_database
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import db_session
 from tests.media_helpers import make_image, make_tone
@@ -858,7 +859,14 @@ def running(tmp_path: Path) -> Iterator[tuple[FastAPI, httpx.Client]]:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
-    app = create_app(Settings(data_dir=tmp_path / "data", public_url=url, session_secret="x" * 40))
+    app = create_app(
+        Settings(
+            data_dir=tmp_path / "data",
+            database_url=new_database(),
+            public_url=url,
+            session_secret="x" * 40,
+        )
+    )
     server = uvicorn.Server(
         uvicorn.Config(app, port=port, log_config=None, ws="none", timeout_graceful_shutdown=1)
     )

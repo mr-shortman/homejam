@@ -519,6 +519,7 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     func asks(_ id: Int, _ now: Date) -> Bool { direct.shouldAsk(song(id), lossless: false, now: now) }
     let start = Date(timeIntervalSince1970: 1000)
     #expect(DirectSongs.path(song(1), lossless: true) == "/api/tracks/1/direct?lossless=true")
+    #expect(DirectSongs.path(song(1), lossless: false, prefer: "3") == "/api/tracks/1/direct?lossless=false&prefer=3")
     #expect(MediaPath.download(song(1)) == "/api/tracks/1/stream?v=video1&offline=1")
     #expect(asks(1, start))
     #expect(direct.isAsking(song(1), lossless: false))
@@ -545,4 +546,10 @@ private final class FakeTransport: PlayerTransport, @unchecked Sendable {
     #expect(!asks(6, start))
     direct.reset()
     #expect(asks(6, start))
+    // Another wish: nothing that is known counts any more.
+    direct.answered(song(6), lossless: false, "https://b.example/x", now: start)
+    direct.hasFailed(song(5), now: start)
+    direct.forget()
+    #expect(direct.url(song(6), lossless: false, now: start) == nil)
+    #expect(asks(5, start) && asks(6, start))
 }

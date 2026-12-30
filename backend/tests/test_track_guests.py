@@ -7,7 +7,7 @@ from typing import Any, cast
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 from homejam import catalog, paths
 from homejam.models import Artist, Track, TrackGuest, utcnow
@@ -139,7 +139,6 @@ def test_deleting_a_song_deletes_its_guests(admin_client: TestClient) -> None:
     with db_session(admin_client) as db:
         assert db.scalars(select(Artist)).all() == []
         assert db.scalars(select(TrackGuest)).all() == []
-        assert db.execute(text("PRAGMA foreign_key_check")).all() == []
 
 
 # --- imports --------------------------------------------------------------------------------------------

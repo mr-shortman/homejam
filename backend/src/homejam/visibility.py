@@ -16,7 +16,7 @@ from homejam.errors import AppError
 from homejam.events import changed, publish_after_commit, track_event
 from homejam.models import Album, Radio, RadioFeedback, Track, TrackGuest, User, utcnow
 
-# SQLite allows 32,766 values in one statement; CSV imports can have more tracks.
+# PostgreSQL allows 65,535 values in one statement; CSV imports can have more tracks.
 ID_CHUNK = 10_000
 
 

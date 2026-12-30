@@ -19,13 +19,12 @@ from homejam.config import Settings
 from homejam.copies import Copies
 from homejam.cuts import Cut, set_cut
 from homejam.cutting import cut_track
-from homejam.db import get_db
+from homejam.db import get_db, nocase
 from homejam.descriptions import analysis_of, encode_descriptions, set_description
 from homejam.downloader import Downloader, DownloadError
 from homejam.errors import AppError
 from homejam.events import EventBus, track_deleted_event, track_event
-from homejam.files import send_file, send_flac
-from homejam.flac import FlacView
+from homejam.files import send_audio
 from homejam.importer import (
     PreviewCache,
     detach_items,
@@ -47,7 +46,7 @@ from homejam.models import (
     User,
     utcnow,
 )
-from homejam.node_music import NodeMusic, default_rate
+from homejam.node_music import NodeMusic, Preferred, default_rate
 from homejam.player import PlayerHub
 from homejam.playlists import can_remove_entry
 from homejam.schemas import ApiModel, TrackOut, track_out, track_outs
@@ -72,12 +71,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
 
 SearchSort = Literal["added_at", "title", "artist", "album", "duration"]
-# The FTS id filter and the `ids` parameter are both capped at 1000.
+# The ids of a search and the `ids` parameter are both capped at 1000.
 SEARCH_LIMIT = 1000
 MAX_IDS = 1000
 # As much as an analyzer may write.
 MAX_DESCRIPTION = 4000
-# SQLite binds signed 64-bit integers only; larger values would raise OverflowError (500).
+# The ids are signed 64-bit integers; larger values would be an error of the database (500).
 MAX_ID = 2**63 - 1
 MAX_GUESTS = 100
 STREAM_CACHE_CONTROL = "private, max-age=31536000, immutable"
@@ -256,7 +255,7 @@ def list_tracks(
     sort_key = sort or "added_at"
     descending = (order or ("desc" if sort_key == "added_at" else "asc")) == "desc"
     tie = desc(Track.id) if descending else asc(Track.id)
-    title_key = Track.title.collate("NOCASE")
+    title_key = nocase(Track.title)
     if sort_key == "title":
         statement = statement.order_by(desc(title_key) if descending else asc(title_key), tie)
     elif sort_key == "artist":
@@ -386,6 +385,37 @@ def list_track_playlists(
     ]
 
 
+def _way_to_node(
+    db: Session,
+    request: Request,
+    track: Track,
+    audio_id: str,
+    kind: str,
+    who: str,
+    prefer: Preferred,
+    *,
+    offline: bool = False,
+) -> str | None:
+    """The address on a node, or None when the song comes from the server. Without a wish the nodes go first,
+    and at home the server. Whatever is preferred, the others step in when it is gone or full."""
+    if track.private_to is not None:
+        return None
+    nodes: NodeMusic = request.app.state.node_music
+    uplink: Uplink = request.app.state.uplink
+    away = not is_at_home(request)
+    rate, seconds = default_rate(track, kind), float(track.duration_s or 300)
+    if prefer == "server":
+        if not away or offline or uplink.listen(who, audio_id, rate, seconds, must=False):
+            return None
+        first = None
+    else:
+        first = prefer
+    if not away and first is None:
+        return None
+    listener = None if offline else who
+    return nodes.link(db, audio_id, kind, listener, rate, seconds, first=first, only_first=not away)
+
+
 def stream_response(
     db: Session,
     request: Request,
@@ -395,12 +425,14 @@ def stream_response(
     *,
     lossless: bool = False,
     direct: bool = False,
+    prefer: Preferred = None,
     offline: bool = False,
 ) -> Response:
     """A ready track that one of the users sees, with HTTP range support; Starlette's FileResponse parses
     `Range`. With the id of the whole audio as `version` a cut track is played uncut. `direct`: the player can
-    follow the way to a node that has the song, and comes back here when that does not work. `offline`:
-    nobody listens to it now, so it takes what listeners leave of the line."""
+    follow the way to a node that has the song, and comes back here when that does not work;
+    `prefer` is what this device wants first. `offline`: nobody listens to it now, so it takes what listeners
+    leave of the line."""
     copies: Copies = request.app.state.copies
     nodes: NodeMusic = request.app.state.node_music
     uplink: Uplink = request.app.state.uplink
@@ -432,8 +464,8 @@ def stream_response(
     kind, seconds = "flac" if lossless else "aac", float(track.duration_s or 300)
     rate = default_rate(track, kind)
     who = f"{'-'.join(map(str, sorted(user_ids)))} {request.client.host if request.client else ''}"
-    if away and direct and track.private_to is None:
-        url = nodes.link(db, audio_id, kind, None if offline else who, rate, seconds)
+    if direct:
+        url = _way_to_node(db, request, track, audio_id, kind, who, prefer, offline=offline)
         if url is not None:
             db.close()
             return RedirectResponse(url, 307, headers={"Cache-Control": "private, no-store"})
@@ -445,15 +477,12 @@ def stream_response(
         if source is None and not nodes.has(db, audio_id, "flac"):
             # In a music folder that is away. The players go on with the other stream.
             raise AppError(404, "track_not_found", "Track file not found")
-        if isinstance(source, FlacView):
-            answer = send_flac(db, request, source, cache)
-        else:
-            db.close()
-            answer = send_file(db, source or copies.flac(audio_id), "audio/flac", cache)
+        db.close()
+        answer = send_audio(db, request, source or copies.flac(audio_id), "audio/flac", cache)
     else:
         # The file may have to be made first, and nobody needs the connection meanwhile.
         db.close()
-        answer = send_file(db, copies.path(audio_id), "audio/mp4", cache)
+        answer = send_audio(db, request, copies.audio(audio_id), "audio/mp4", cache)
     return Paced(answer, uplink) if away and offline else answer
 
 
@@ -467,19 +496,18 @@ def direct_address(
     request: Request,
     track_id: int = Path(..., ge=0, le=MAX_ID),
     lossless: bool = False,
+    prefer: Preferred = None,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> DirectOut:
     """The way to a node for a player that must not be sent there by `/stream`: the one of iOS might take the
     login along."""
     track = get_visible_track(db, track_id, user.id)
-    kind = "flac" if lossless else "aac"
-    if track.status != "ready" or track.private_to is not None or is_at_home(request):
+    if track.status != "ready":
         return DirectOut(url=None)
-    nodes: NodeMusic = request.app.state.node_music
+    kind = "flac" if lossless else "aac"
     who = f"{user.id} {request.client.host if request.client else ''}"
-    seconds = float(track.duration_s or 300)
-    return DirectOut(url=nodes.link(db, track.youtube_id, kind, who, default_rate(track, kind), seconds))
+    return DirectOut(url=_way_to_node(db, request, track, track.youtube_id, kind, who, prefer))
 
 
 @router.get("/{track_id}/stream.flac")
@@ -488,12 +516,13 @@ def stream_flac(
     track_id: int = Path(..., ge=0, le=MAX_ID),
     v: str | None = None,
     direct: bool = False,
+    prefer: Preferred = None,
     offline: bool = False,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> Response:
     return stream_response(
-        db, request, track_id, (user.id,), v, lossless=True, direct=direct, offline=offline
+        db, request, track_id, (user.id,), v, lossless=True, direct=direct, prefer=prefer, offline=offline
     )
 
 
@@ -503,11 +532,14 @@ def stream_track(
     track_id: int = Path(..., ge=0, le=MAX_ID),
     v: str | None = None,
     direct: bool = False,
+    prefer: Preferred = None,
     offline: bool = False,
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> Response:
-    return stream_response(db, request, track_id, (user.id,), v, direct=direct, offline=offline)
+    return stream_response(
+        db, request, track_id, (user.id,), v, direct=direct, prefer=prefer, offline=offline
+    )
 
 
 @router.patch("/{track_id}", response_model=TrackOut)

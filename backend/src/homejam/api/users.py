@@ -8,7 +8,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from homejam import catalog
-from homejam.db import get_db
+from homejam.db import get_db, nocase
 from homejam.errors import AppError
 from homejam.events import EventBus, publish_changed
 from homejam.follow import FollowHub
@@ -54,7 +54,7 @@ def list_users(
             .group_by(Track.added_by)
         ).all()
     )
-    users = db.scalars(select(User).order_by(User.username)).all()
+    users = db.scalars(select(User).order_by(nocase(User.username))).all()
     return [
         AdminUserOut(
             id=user.id,

@@ -85,7 +85,22 @@ why. Names, fields and limits are in the code; when this document and the code d
   would keep an open connection for that long.
 - **The number of database connections has no limit** (`db.make_engine`). A request keeps the one of its login while it waits for the
   lock of the player, and whoever has the lock needs one too: with 15 connections, 15 waiting requests stopped the server for 30 s.
-  `limit_concurrency` of the web server is the limit. Still nobody may wait for the lock with uncommitted writes: SQLite has one writer.
+  `limit_concurrency` of the web server is the limit. Still nobody may wait for the lock with uncommitted writes, because of the next point.
+- **PostgreSQL, but one writer at a time** (`db._one_writer`, decided 2026-12-29). Every transaction takes one advisory lock before its first
+  change, or earlier with `begin_write`. The code comes from the time of SQLite and relies on it everywhere: it reads, decides and writes, and
+  nothing changes in between. A household does not notice it, reading never waits, and there are no deadlocks.
+- **The database behaves the same everywhere:** all texts have the collation "C" (`models.TEXT`), all integers have 64 bits, and there are no
+  maximum lengths. So neither the order nor `lower` depends on who created the database. The character zero is dropped from texts.
+- **The search splits words itself** (`catalog._words`), like the queries. PostgreSQL would take `AC/DC` for a file and `will.i.am` for a host.
+- **SQLite is only a file format now** (`library_file.py`): for backups, for what one server sends another, and for libraries from before. `pg_dump`
+  would have to fit the version of a PostgreSQL that we do not choose, and its files could not be read without one.
+- **A `homejam.db` in the data folder is a library that waits** for an empty database. The start takes it over in one transaction and renames the
+  file. This one way serves the switch from SQLite, a restore and a new PostgreSQL. It never replaces a library.
+- **An empty database beside a known data folder is a mistake** and stops the start (`.homejam-library`): a wrong address or a disk that is not
+  mounted must not look like a new server.
+- **An id is never given twice,** also not after a restore: the files remember how far the ids were. Queues, apps and other servers know old ones.
+- **Two histories of migrations:** `sqlite_migrations/` ends with 0035 and only brings old files up to there. `migrations/` begins with 0036, for
+  PostgreSQL. A file of a later version is loaded into tables of its version and then migrated there, so new migrations need not know SQLite.
 - **Jobs are in the database.** After a restart `downloading` and `processing` items are queued again.
 - **A cover has an id of its own** (`Track.cover_id`, `track_covers.py`): the `youtube_id` for the picture that came with the audio, a
   hash of the content for an uploaded or loaded one. So a new picture is a new address, and no cache, download or player shows the old
@@ -94,14 +109,25 @@ why. Names, fields and limits are in the code; when this document and the code d
   this id.
 - **Covers of YouTube Music are loaded by the server,** but only from the hosts of Google that keep them: the address comes from a client.
 - **Originals stay on the server** (`originals.py`). The worker preserves the input under the whole source id with the
-  `.original` extension. No client gets it because its tags, attachments or additional streams may be private. `originals.locate`
+  `.original` extension. No client gets its tags, attachments or additional streams, because they may be private. `originals.locate`
   knows the three places where one can be: there, in the library folder, or in a music folder.
+- **A song has one file where that is possible** (decided 2026-12-29; before, a download was there twice and an uploaded FLAC file three times).
+  AAC in a simple MP4 file and FLAC are sent from the original. Everything before the audio is made anew while it is sent (`FileView`,
+  `m4a.py`, `flac.py`), without tags and pictures. A second file is only made for other formats, for lossless songs that somebody needs as
+  AAC, and for cuts.
+- **New tags do not change what listeners get.** `m4a.view` takes exactly the bytes away that `m4a.write_tagged` added, which is checked with every
+  file before the old one goes. So caches, half-loaded songs and nodes never notice that a song was renamed. The `ETag` comes from
+  the audio, not from the file.
+- **A download that is AAC has no `.original`:** `media.to_m4a` only copies its packets, so the file for listeners is all there is to keep. It lies under
+  its id until `filing.py` writes tags into it. Those from before originals were kept are named as well. An upload from that time is not: its file is a copy that was made of the
+  lost original, and must not be taken for it.
+- **Going back to a version from before 2026-12-29 needs a backup:** it looks for the AAC file under the id.
   The server measures codec, sample rate, precision, channels and stream bitrate before conversion. If the bitrate is
   missing, FFmpeg counts the bytes of audio packets without artwork and tags. An old AAC
   copy is insufficient to infer any of those values. Database backups exclude all audio files.
 - **Two playback formats.** `/stream` returns fast-start AAC/m4a for compatibility, offline files, parties and bridges.
-  `/stream.flac` enforces the same visibility and range rules and checks the requested version. A separate file contains
-  only the audio stream. FFmpeg copies native FLAC packets or losslessly encodes compatible integer samples. Cuts come
+  `/stream.flac` enforces the same visibility and range rules and checks the requested version. FLAC files are sent from the original,
+  of other compatible integer samples FFmpeg makes a FLAC file. Cuts come
   from the whole FLAC. Local playback prefers downloads, then a supported FLAC stream with an AAC retry. A lost connection
   must not leave a song in AAC: web and iOS forget failed FLAC streams once it is back, Android only retries in AAC while the
   server can be reached. Stream caches distinguish formats, including when both come from the same source id.
@@ -164,12 +190,12 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 - **Music folders are only read** (`folders.py`). The songs are played from there, nothing in them is ever written, moved or deleted, and
   they can be mounted read-only. The configuration names them, an admin puts them into use and decides for each whether everybody or
   one account sees the songs. A path never comes from a client. The older `IMPORT_FOLDER` is something else: an inbox that is copied.
-- **The FLAC stream comes from the file itself without a copy:** `flac.py` replaces the blocks with tags and pictures while it is sent.
 - **A lossless song gets its AAC file when somebody needs it** (`copies.py`, decided 2026-12-29): the files for all songs took a quarter of
   the space of the collection, and most of them were never played. An admin can have them made in advance. Such a track is `ready` without
-  the file, so whatever needs AAC goes through `Copies.path`, never to the path of the file. The import only measures and makes the cover.
+  the file, so whatever needs AAC goes through `Copies`, never to the path of the file. The import only measures and makes the cover.
+  This is true for uploads and CDs as well.
 - **An AAC file is finished before its first byte is sent.** Players ask for ranges and need the size. Waiting costs 2 seconds on a PC and
-  10 on a Raspberry Pi 4, so parties and bridges have the next song made early. Lossy songs keep a file, because every device needs it.
+  10 on a Raspberry Pi 4, so parties and bridges have the next song made early. MP3, Opus and the like keep an AAC file, because every device needs it.
 - **Only the files used last stay** (`MUSIC_COPIES_GB`), by the access time that `Copies` sets itself. None goes while its original cannot
   be read. The files of cuts stay as well.
 - **Analyzers get an AAC file that is deleted afterwards.** They hear the whole library once, and FLAC files would fill the upload of a home for days.
@@ -185,6 +211,8 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
   a merged artist moves the file. Names are safe for Windows and network drives, and equal ones get a number.
 - **Downloads get the tags and the cover of the library, files of users keep every byte.** The packets are copied and compared before the old
   file goes. Opus files get no picture, because ffmpeg cannot embed one there.
+- **What is in the library folder is the song, not a copy.** When somebody deletes a download there, it is loaded again with the next play. When the whole
+  folder is empty, its drive is taken for not mounted and nothing is loaded.
 - **Private songs and the whole audio of cut songs stay under their id:** everybody with access to the folder could see the first, and
   the second is not the song. A song that becomes private or cut moves back.
 
@@ -197,7 +225,7 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 - **No audio although the library has songs means that the disk is not mounted.** The server then refuses to start: otherwise it would
   fill the disk below the mount point. The server leaves an empty `.homejam` there, because all songs may be in music folders without a file here.
 - **The move is made by `relocate.py` in a container, not by the server.** It copies while the server runs, then once more without it,
-  and the database through SQLite. The old folders do not change, so every error leads back to them. A mark in the new
+  and with PostgreSQL stopped, whose files it copies. The old folders do not change, so every error leads back to them. A mark in the new
   folder allows to replace what is in there; without it nothing that exists is touched.
 
 ### Merging two servers
@@ -207,11 +235,11 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 - **The sending server always calls,** because the old one often stands at home and the new one on the internet. It has no plan of its own:
   it asks how far the other one is and does the next step, so both can restart at any time.
 - **The snapshot is a copy of the database** without logins, tokens and devices, but with the hashes of the passwords, therefore only over HTTPS.
-  An older one goes through the migrations, a newer one is refused. Paths are never taken from it, only ids that were checked, and
+  An older one goes through the migrations, in a schema that is never committed (`library_file.renew_file`); a newer one is refused. Paths are never taken from it, only ids that were checked, and
   the receiver takes only files it asked for.
 - **Nothing is matched by row ids.** Songs are the same by their audio id, else by title, artist and length like own files, each one only once.
   Playlists are the same by the moment they were created, else by owner and name. That is what makes a second transfer bring only what is new.
-- **The database of the other server lies next to the own one, not next to the audio,** which may be on a network drive where SQLite does
+- **The library of the other server lies in the data folder, not next to the audio,** which may be on a network drive where SQLite does
   not work. An error of the disk is never reported as a broken library (`storage_errors.py`): 507 means that the sender tries again.
 - **Files over 4 MB come in parts,** and the receiver says where to go on. Proxies limit the size and the duration of a request, so with whole
   files a large one could begin again forever. The receiver announces it with `part_bytes`; older servers get and send whole files.
@@ -226,6 +254,9 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 ### Setup
 
 `setup.sh` is for people who do not want to know Compose, and has no state of its own: it only writes `.env`.
+
+- **PostgreSQL comes along by itself** (`compose.postgres.yaml`), and only who wants another one names it. Its files lie in the data folder and
+  belong to user 1000 like everything there, so a disk, a move and a backup still mean one folder.
 
 - **One Compose project per computer.** `COMPOSE_FILE` in `.env` names the parts (proxy, import folder, bridge, analyzer), and what needs
   an own block, like a sound card, is a small overlay instead of lines to uncomment. So an update can replace all Compose files, and every
@@ -258,7 +289,7 @@ Login sessions expire after 30 days of inactivity or 90 days from creation. Chan
 replaces the current browser cookie. Native apps keep the current bearer because their protocol returns no replacement.
 Promotion to admin requires a fresh login. Demotion revokes open invites created by that admin. The server closes affected
 event streams. The final checks and writes for setup, logins, password changes, invites and role changes are serialized
-with SQLite `BEGIN IMMEDIATE`. Password hashing happens before taking the write lock.
+by `begin_write`. Password hashing happens before taking the write lock.
 
 ### On the internet
 
@@ -614,8 +645,6 @@ shows it.
 - **The lists are only in memory.** After a restart of the server the music ends with what is in the queue.
 - **Apps can be newer than the server:** without `can_explore` in `/api/auth/me` they play a song of an album alone, and without `explore_covers`
   in the answer for the home page they show no card.
-- **The newest track is never cleaned up** (`RadioHub.clean_up`). SQLite gives the ids above the highest one again, and an app that was closed for
-  some days still knows the old song by this id. It would show the new one with its name.
 
 ## 7. Bridge (`bridge/`)
 
@@ -776,7 +805,7 @@ Decided on 2026-12-28: backups in several places that belong to other people as 
   Stopping the process instead (`SIGSTOP`) would keep its memory, a lock and open requests.
 - **What an admin wants is in the database** (`wanted`, `paused_at`, `skip_until`, `ending`), and `_claim` chooses the next backup in one transaction with
   it. In memory a pause could come a moment too late, and a restart forgot what was waiting.
-- **The event loop never waits for the database.** It sends the music, and SQLite has one writer: everything of the backups that writes runs in threads.
+- **The event loop never waits for the database.** It sends the music, and only one writes at a time: everything of the backups that writes runs in threads.
 - **An incomplete backup is no copy.** It has a tag in restic, and nothing older goes until there is a complete one. A chosen music folder that is
   not there, or has no song any more, makes a backup incomplete: Docker shows an empty folder for a disk that is not mounted. Then the backup gets
   the tag from the beginning. Bringing it back puts the newest one together with older ones, back to the last complete one.
@@ -835,7 +864,7 @@ listeners. Moving the server to a faster line was no option.
   (`node_music.plan`), so files do not wander with every play. A list of songs that is empty deletes nothing: that is a server set up anew.
 - **Moving songs away from the server is a choice of the admin,** off at first (`Copies.make_room`). It only deletes what the server keeps itself: a music
   folder belongs to the operator and stays as it is, also when nobody plays anything in it.
-- **`Copies.path` is the only way to an AAC file,** and it knows all ways to one: here, made of the original, from a node, from YouTube again.
+- **`Copies` is the only way to the AAC audio,** and it knows all ways to one: here, made of the original, from a node, from YouTube again.
 - **The way to a node is a redirect with a signed address** (`direct=1`), and the players come back to the server when it breaks. The address is the
   same for six hours, so that a browser may keep what it has. The key for it is made by the server and lives in both databases and nowhere else.
 - **The login never reaches a node.** Browsers and OkHttp leave it out at another host. Nobody could tell for the player of iOS, so that app
@@ -845,6 +874,9 @@ listeners. Moving the server to a faster line was no option.
 - **Listeners reserve, everything else waits** (`Uplink`). Measuring would not work: a player takes a whole song in seconds and is quiet afterwards.
   A lossless song that finds no room is refused, which all players answer by asking for AAC. That rule was there before.
 - **At home nothing counts.** Whoever has a private address does not use the line.
+- **Every device chooses its first source for itself** (`prefer`, decided on 2026-12-29): which line is good depends on where a device is, and not on the user. It
+  is a wish and no rule, `_way_to_node` in `api/tracks.py` lets the others step in. At home only a node that was asked for by name counts. The iOS app
+  lets a tapped song wait for the way only when a node was chosen, because the question costs a moment; otherwise the first song comes from the server.
 - **`/api/auth/me` says whether there is a node that delivers** (`direct_songs`). Without one no player asks for it, and nothing is different.
 
 ## 12. Not yet tried on real devices

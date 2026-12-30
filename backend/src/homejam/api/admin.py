@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from homejam import downloader
 from homejam.config import Settings
-from homejam.db import get_db
+from homejam.db import database_bytes, get_db
 from homejam.errors import AppError
 from homejam.folder_sizes import FolderSizes
 from homejam.models import (
@@ -105,15 +105,6 @@ def get_upgrader() -> Callable[[], UpgradeResult]:
     return upgrade_ytdlp
 
 
-def _db_bytes(settings: Settings) -> int:
-    total = 0
-    for suffix in ("", "-wal", "-shm"):
-        candidate = settings.db_path.with_name(settings.db_path.name + suffix)
-        if candidate.is_file():
-            total += candidate.stat().st_size
-    return total
-
-
 @router.get("/stats", response_model=StatsOut)
 def get_stats(
     request: Request,
@@ -147,7 +138,7 @@ def get_stats(
             covers_bytes=sizes.covers if sizes else None,
             backups_bytes=sizes.backups if sizes else None,
             measuring=measuring,
-            db_bytes=_db_bytes(settings),
+            db_bytes=database_bytes(db),
             disk_free_bytes=disk.free,
             disk_total_bytes=disk.total,
             media_disk_free_bytes=media_disk.free if media_disk else None,

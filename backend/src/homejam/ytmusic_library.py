@@ -13,7 +13,7 @@ from datetime import timedelta
 from typing import Literal
 
 from sqlalchemy import or_, select
-from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
 from homejam.catalog import normalize_name

@@ -85,7 +85,7 @@ def measured_ms(settings: Settings, track: Track) -> int | None:
     file = paths.absolute(settings, track.file_path)
     db = object_session(track)
     if db is not None and not file.is_file():
-        # Its AAC file is made when a speaker asks for it (`copies.py`), and is as long.
+        # There may be no other file, or its AAC file is made when a speaker asks for it (`copies.py`).
         original = originals.locate(db, settings, track.youtube_id)
         file = original.path if original is not None else file
     try:

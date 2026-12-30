@@ -30,14 +30,15 @@ from pathlib import Path
 from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
-from sqlalchemy import func, select
+from sqlalchemy import BigInteger, ColumnElement, func, select
+from sqlalchemy import cast as cast_to
 from sqlalchemy.orm import Session, joinedload, sessionmaker
 
 from homejam import media, originals, paths
 from homejam.config import Settings
 from homejam.db import begin_write
 from homejam.downloader import DownloadResult, VideoInfo
-from homejam.flac import FlacView
+from homejam.file_view import FileView
 from homejam.models import Album, LibraryFile, Node, NodeSong, PlayHistory, Track, utcnow
 from homejam.node_loading import Body, NodeFailed, TooSlow
 from homejam.nodes import NodeError, NodeHub, Report
@@ -71,6 +72,9 @@ RECENT = timedelta(days=180)
 # Whoever is away for longer has no copies any more, as far as the others are concerned.
 AWAY = timedelta(days=7)
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+# What a listener wants first on a device: the server, or the node with this id. None: as it fits best.
+Preferred = Literal["server"] | int | None
 
 Reach = Literal["off", "unknown", "ok", "no_answer", "wrong_answer", "only_ipv6", "at_home"]
 
@@ -365,11 +369,16 @@ class NodeMusic:
             plays[track_id] = count
         here = _sizes(self.settings)
         rows = db.execute(
-            _shared(select(Track.id, Track.youtube_id, Track.uploaded, Track.source_audio)).order_by(Track.id)
+            _shared(
+                select(Track.id, Track.youtube_id, Track.uploaded, Track.source_audio, Track.file_size)
+            ).order_by(Track.id)
         )
         found = []
-        for track_id, audio_id, uploaded, audio in rows:
+        for track_id, audio_id, uploaded, audio, file_size in rows:
             size = here.get(f"{audio_id}.m4a")
+            if size is None and not (audio and audio["flac"]):
+                # It is sent from the file with its name.
+                size = file_size
             if size is not None:
                 # Of a lossless song the FLAC file is what must not be lost.
                 own = uploaded and not (audio and audio["flac"])
@@ -510,9 +519,7 @@ class NodeMusic:
         assert report.music is not None and report.music.storage is not None
         storage = report.music.storage
         with self._sessions() as db:
-            held = db.scalar(
-                select(func.sum(NodeSong.size)).where(NodeSong.node_id == node.id, ~NodeSong.foreign)
-            )
+            held = db.scalar(select(_bytes()).where(NodeSong.node_id == node.id, ~NodeSong.foreign))
         grown = max(0, (held or 0) - (storage.used_bytes - storage.deleted_bytes))
         return max(0, storage.free_bytes - grown)
 
@@ -568,11 +575,9 @@ class NodeMusic:
             db.commit()
         return 200
 
-    def _source(self, db: Session, audio_id: str, kind: str) -> Path | FlacView | None:
-        if kind == "flac":
-            return originals.lossless(db, self.settings, audio_id)
-        file = paths.absolute(self.settings, paths.audio_rel_path(audio_id))
-        return file if file.is_file() else None
+    def _source(self, db: Session, audio_id: str, kind: str) -> Path | FileView | None:
+        look = originals.lossless if kind == "flac" else originals.playable
+        return look(db, self.settings, audio_id)
 
     def _is_here(self, db: Session, audio_id: str) -> bool:
         """The server can play it by itself: the AAC file can be made of the others."""
@@ -703,10 +708,19 @@ class NodeMusic:
             return node.delivery_key
 
     def link(
-        self, db: Session, audio_id: str, kind: str, who: str | None, rate: float, seconds: float
+        self,
+        db: Session,
+        audio_id: str,
+        kind: str,
+        who: str | None,
+        rate: float,
+        seconds: float,
+        *,
+        first: int | None = None,
+        only_first: bool = False,
     ) -> str | None:
         """An address under which a listener gets the song from a node that has room for one more. `who` None:
-        nobody listens, it is a download."""
+        nobody listens, it is a download. `first`: the node that is asked before the others, or alone."""
         rows = db.execute(
             select(Node)
             .join(NodeSong, NodeSong.node_id == Node.id)
@@ -714,6 +728,8 @@ class NodeMusic:
         ).scalars()
         ready = []
         for node in rows:
+            if only_first and node.id != first:
+                continue
             report = self._report(node.id)
             if (
                 report is None
@@ -724,8 +740,13 @@ class NodeMusic:
                 continue
             if self._state(node.id).reach == "ok":
                 ready.append((node, report.music.url, self._budget(node.id)))
-        # The one with the most room left.
-        ready.sort(key=lambda entry: entry[2].reserved() / (entry[2].limit or kbps(100_000)))
+        # Then the one with the most room left.
+        ready.sort(
+            key=lambda entry: (
+                entry[0].id != first,
+                entry[2].reserved() / (entry[2].limit or kbps(100_000)),
+            )
+        )
         for node, url, budget in ready:
             if who is None or budget.listen(who, audio_id, rate, seconds, must=False):
                 name = f"{audio_id}{SUFFIXES[kind]}"
@@ -733,6 +754,22 @@ class NodeMusic:
                 assert node.delivery_key is not None
                 return f"{url}/m/{until}.{signature(node.delivery_key, f'{until}/{name}')}/{name}"
         return None
+
+    def choices(self, db: Session) -> list[tuple[Node, bool]]:
+        """The nodes that a listener can prefer, and whether they send songs right now."""
+        found = []
+        nodes = db.scalars(
+            select(Node)
+            .where(Node.delivers, ~Node.leaving, Node.place != "", Node.delivery_key.is_not(None))
+            .order_by(func.lower(Node.name), Node.id)
+        )
+        for node in nodes:
+            report = self._hub.report_of(node.id)
+            if report is not None and (report.music is None or report.music.url is None):
+                # Whoever runs it does not want that any more.
+                continue
+            found.append((node, self._hub.alive(node.id) and self._state(node.id).reach == "ok"))
+        return found
 
     def hosts(self) -> list[str]:
         """From where web pages may load songs."""
@@ -749,9 +786,7 @@ class NodeMusic:
 
     def info(self, db: Session, node: Node) -> MusicInfo:
         count, size = db.execute(
-            select(func.count(func.distinct(NodeSong.audio_id)), func.sum(NodeSong.size)).where(
-                NodeSong.node_id == node.id
-            )
+            select(func.count(func.distinct(NodeSong.audio_id)), _bytes()).where(NodeSong.node_id == node.id)
         ).one()
         state = self._state(node.id)
         return MusicInfo(
@@ -762,6 +797,11 @@ class NodeMusic:
             reach=state.reach if self._hub.alive(node.id) else "unknown",
             listeners=self._budget(node.id).listeners(),
         )
+
+
+def _bytes() -> ColumnElement[int]:
+    # The sum of large numbers would be a `Decimal`.
+    return cast_to(func.sum(NodeSong.size), BigInteger)
 
 
 def copies_by_place(db: Session) -> dict[Key, int]:
@@ -857,8 +897,8 @@ def _place_of(db: Session, audio_id: str) -> str | None:
     return "/".join(part.replace("/", "_")[:200] for part in parts)
 
 
-def _pieces(source: Path | FlacView) -> Iterator[bytes]:
-    if isinstance(source, FlacView):
+def _pieces(source: Path | FileView) -> Iterator[bytes]:
+    if isinstance(source, FileView):
         yield from source.read(0, source.size)
         return
     with source.open("rb") as file:
@@ -866,7 +906,7 @@ def _pieces(source: Path | FlacView) -> Iterator[bytes]:
             yield chunk
 
 
-def _measure(source: Path | FlacView) -> tuple[int, str]:
+def _measure(source: Path | FileView) -> tuple[int, str]:
     size, digest = 0, hashlib.sha256()
     for chunk in _pieces(source):
         size += len(chunk)

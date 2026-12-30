@@ -2,17 +2,19 @@
 
 How it works and why: [architecture.md](architecture.md). Look: [design.md](design.md). For coding agents: [AGENTS.md](../AGENTS.md).
 
-Requirements: [uv](https://docs.astral.sh/uv/), Node 24 + pnpm 11, ffmpeg/ffprobe on `PATH`, Deno (only for real YouTube
-downloads).
+Requirements: [uv](https://docs.astral.sh/uv/), Node 24 + pnpm 11, ffmpeg/ffprobe on `PATH`, Docker (for PostgreSQL), Deno (only for
+real YouTube downloads).
 
 ```sh
 cd backend && uv sync                 # Python 3.12 venv with all dependencies
 cd frontend && pnpm install
 ```
 
-Run locally (two terminals):
+Run locally (two terminals, and a database that stays until you remove its container and volume):
 
 ```sh
+docker run -d --name homejam-db -e POSTGRES_PASSWORD=homejam -v homejam-db:/var/lib/postgresql -p 127.0.0.1:5432:5432 postgres:18-alpine
+export DATABASE_URL=postgresql://postgres:homejam@localhost:5432/postgres
 cd backend && PUBLIC_URL=http://localhost:5173 DATA_DIR=./data uv run python -m homejam   # API on :8000
 cd frontend && pnpm dev                                                                          # UI on :5173
 ```
@@ -26,6 +28,12 @@ Checks (must be green before a change is done):
 scripts/check.sh            # backend, bridge, analyzer and node: ruff format check, ruff, mypy, pytest · frontend: tsc, vitest, build · desktop: tsc, vitest · website: tsc, tests, build · android: unit tests, lint, build (only with an Android SDK)
 scripts/check.sh backend    # or only one part: backend, frontend, bridge, analyzer, node, desktop, android, setup, website
 ```
+
+The backend tests start a PostgreSQL of their own in Docker and remove it at the end. `TEST_DATABASE_URL` names another one instead; its user has to
+be allowed to create databases.
+
+**A new migration:** change `models.py`, then in `backend/` with `DATABASE_URL` as above and the server started once:
+`uv run alembic revision --autogenerate --rev-id 0037 -m "what changes"`. Read what it wrote. The server runs it at its next start.
 
 ## Repository layout
 

@@ -11,6 +11,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from homejam.db import begin_write
 from homejam.errors import AppError
 from homejam.models import (
     PlayHistory,
@@ -85,6 +86,8 @@ def add_tracks(
 ) -> tuple[int, int]:
     if added_at is not None and len(added_at) != len(track_ids):
         raise ValueError("added_at must have the same length as track_ids")
+    # Two that add at the same time must not both take the same place.
+    begin_write(db)
     deduped = list(dict.fromkeys(track_ids))
     if deduped:
         found: set[int] = set()
@@ -245,7 +248,7 @@ def playlist_outs(db: Session, playlists: Sequence[Playlist], user: User) -> lis
                 PlayHistory.user_id == user.id,
                 PlayHistory.context_type == "playlist",
                 Playlist.id.in_(ids),
-                # SQLite gives the id of a deleted playlist to a new one.
+                # Before PostgreSQL a new playlist could get the id of a deleted one.
                 PlayHistory.played_at >= Playlist.created_at,
             )
             .group_by(Playlist.id)

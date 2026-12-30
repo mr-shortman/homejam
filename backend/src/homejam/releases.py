@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import CompoundSelect, and_, case, delete, func, or_, select, union
-from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from homejam.catalog import normalize_name
@@ -136,9 +136,11 @@ def _library_albums(db: Session, user_id: int, browse_ids: Sequence[str]) -> dic
     album_of: dict[str, int] = {}
     for column in (Track.source_id, Track.youtube_id):
         found = db.execute(
-            select(column, Track.album_id).where(
+            select(column, Track.album_id)
+            .where(
                 column.in_(wanted), Track.album_id.is_not(None), in_library(user_id), Track.status != "failed"
             )
+            .order_by(Track.id)
         )
         album_of.update({youtube_id: album for youtube_id, album in found if youtube_id and album})
     return {

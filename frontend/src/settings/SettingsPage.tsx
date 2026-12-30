@@ -28,6 +28,7 @@ import { ServerSection } from "./ServerSection";
 import { SmartShuffleSetting } from "./SmartShuffleSetting";
 import { SETTINGS_SECTIONS, SettingsLayout, type SettingsSection } from "./SettingsLayout";
 import { ShortcutSection } from "./ShortcutSection";
+import { SongSourceSetting } from "./SongSourceSetting";
 import { Button } from "../ui/Button";
 import { appDeviceName, describeUserAgent } from "./userAgent";
 
@@ -168,6 +169,7 @@ export function SettingsPage() {
           )}
           <CrossfadeSetting user={user} />
           <SmartShuffleSetting user={user} />
+          <SongSourceSetting />
         </>
       )}
       {section === "devices" && (

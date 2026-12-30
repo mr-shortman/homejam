@@ -21,9 +21,12 @@ import pytest
 import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import inspect, text
 
 from homejam import node_backup
-from homejam.config import Settings
+from homejam.config import ConfigError, Settings
+from homejam.db import begin_write, make_engine
+from homejam.library_file import write_file
 from homejam.main import create_app
 from homejam.models import BackupRun, FolderFile, MusicFolder, Node, utcnow
 from homejam.node_backup import (
@@ -40,6 +43,7 @@ from homejam.node_backup import (
 )
 from homejam.nodes import Report, Storage
 from homejam.restore import Restore, RestoreError
+from tests.databases import new_database
 from tests.helpers import db_session
 
 NODE = Path(__file__).parents[2] / "node"
@@ -245,6 +249,7 @@ def test_what_is_backed_up(tmp_path: Path) -> None:
     data, media, folder = tmp_path / "data", tmp_path / "media", tmp_path / "collection"
     settings = Settings(
         data_dir=data,
+        database_url=new_database(),
         media_dir=media,
         music_folders=f"{folder};{tmp_path / 'other'}",
         public_url="http://testserver",
@@ -302,6 +307,7 @@ class Installation:
         self.url = f"http://localhost:{self.port}"
         self.settings = Settings(
             data_dir=folder / data,
+            database_url=new_database(),
             public_url=self.url,
             session_secret="s" * 40,
             sound_search=False,
@@ -431,7 +437,7 @@ def test_a_backup_and_the_way_back(installation: Installation, tmp_path: Path) -
     # The node knows nothing: no name and no sound of the music.
     sound = (installation.settings.audio_dir / "aa" / "aa0.m4a").read_bytes()[:64]
     for name, content in contents(installation.disk).items():
-        assert "aa0" not in name and sound not in content and b"aa0.m4a" not in content
+        assert ".m4a" not in name and sound not in content and b"aa0.m4a" not in content
 
     # Only what is new goes over the line.
     (installation.settings.audio_dir / "aa" / "aa9.m4a").write_bytes(os.urandom(1_000_000))
@@ -444,9 +450,9 @@ def test_a_backup_and_the_way_back(installation: Installation, tmp_path: Path) -
     )
 
     # On a new computer, with the audio on a disk of its own, and something that was there already.
-    new = Settings(data_dir=tmp_path / "new", media_dir=tmp_path / "media", public_url="http://testserver")
+    new = local_settings(tmp_path, "new", media_dir=tmp_path / "media")
     (tmp_path / "new").mkdir()
-    (tmp_path / "new" / "homejam.db").write_text("the empty library of the new server")
+    (tmp_path / "new" / "homejam.db").write_text("a library that waits")
     (tmp_path / "media" / "audio").mkdir(parents=True)
     (tmp_path / "media" / "audio" / "old.m4a").write_text("old")
     restore = Restore(new)
@@ -457,14 +463,17 @@ def test_a_backup_and_the_way_back(installation: Installation, tmp_path: Path) -
     assert restore.fetch(str(installation.disk), installation.key.lower()) == []
     before = restore.apply(NOW)
     assert before == tmp_path / "new" / "before-2026-12-28-120000"
-    assert (before / "homejam.db").read_text() == "the empty library of the new server"
+    assert (before / "homejam.db").read_text() == "a library that waits"
+    with closing(sqlite3.connect(before / "library.db")) as db:
+        assert db.execute("SELECT count(*) FROM users").fetchone() == (0,)
     assert (tmp_path / "media" / before.name / "audio" / "old.m4a").read_text() == "old"
     assert contents(new.audio_dir) == contents(installation.settings.audio_dir)
     assert not (tmp_path / "new" / "audio").exists() and not restore.folder.exists()
-    with closing(sqlite3.connect(new.db_path)) as db:
+    with closing(sqlite3.connect(new.library_file)) as db:
         assert db.execute("SELECT username FROM users").fetchall() == [("admin",)]
     with TestClient(create_app(new.model_copy(update={"run_background_tasks": False}))) as client:
         assert client.get("/api/auth/status").json() == {"setup_required": False}
+    assert not new.library_file.exists() and len(list((tmp_path / "new").glob("before-*.db"))) == 1
 
 
 @needs_restic
@@ -571,7 +580,7 @@ def test_a_music_folder_that_is_not_mounted(installation: Installation, tmp_path
     assert "expire" not in [step["phase"] for step in run["steps"]]
     assert installation.node()["problems"] == ["files_missing"]
     # The folder comes from the night before, and the other one is not there twice.
-    restore = Restore(Settings(data_dir=tmp_path / "new", public_url="http://testserver"))
+    restore = Restore(local_settings(tmp_path, "new"))
     assert restore.fetch(str(installation.disk), installation.key) == ["vinyl", "collection"]
     assert contents(restore.folder / "folders") == {
         "1-vinyl/a.flac": b"new vinyl",
@@ -615,7 +624,7 @@ class Repository:
         self.places = {"data_dir": str(self.data), "media_dir": str(self.data), "library_dir": "/none"}
         self.write_settings()
         self.restic("init")
-        self.new = Restore(Settings(data_dir=tmp_path / "new", public_url="http://testserver"))
+        self.new = Restore(local_settings(tmp_path, "new"))
 
     def write_settings(self) -> None:
         (self.data / "backups" / "settings.json").write_text(json.dumps(self.places))
@@ -761,12 +770,12 @@ def test_files_that_cannot_be_read(installation: Installation, tmp_path: Path) -
     answer = installation.http.get("/api/nodes").json()
     assert answer["copies"] == 1 and answer["nodes"][0]["problems"] == ["files_missing"]
     # Bringing it back takes the song from the night before, and the rest from the last one.
-    restore = Restore(Settings(data_dir=tmp_path / "new", public_url="http://testserver"))
+    restore = Restore(local_settings(tmp_path, "new"))
     restore.fetch(str(installation.disk), installation.key)
     restore.apply(NOW)
     audio = restore.settings.audio_dir / "aa"
     assert (audio / "aa1.m4a").read_bytes() == content and (audio / "new.m4a").read_bytes() == b"new"
-    with closing(sqlite3.connect(restore.settings.db_path)) as db:
+    with closing(sqlite3.connect(restore.settings.library_file)) as db:
         assert db.execute("SELECT count(*) FROM backup_runs").fetchone() == (2,)
     precious.chmod(0o600)
     installation.do("start")
@@ -859,8 +868,8 @@ def test_the_music_plays_while_the_database_is_busy(installation: Installation) 
     installation.start_node()
     assert installation.finish(1)["status"] == "done"
     slowest = 0.0
-    with closing(sqlite3.connect(installation.settings.db_path, isolation_level=None)) as other:
-        other.execute("BEGIN IMMEDIATE")
+    with installation.app.state.sessionmaker() as other:
+        begin_write(other)
         pausing = threading.Thread(target=installation.do, args=("pause",))
         installation.app.state.node_backups.wake()
         pausing.start()
@@ -870,7 +879,7 @@ def test_the_music_plays_while_the_database_is_busy(installation: Installation) 
                 assert http.get("/api/health").status_code == 200
                 slowest = max(slowest, time.monotonic() - start)
                 time.sleep(0.05)
-        other.execute("ROLLBACK")
+        other.rollback()
         pausing.join()
     assert slowest < 0.5
     assert installation.node()["paused_at"] is not None
@@ -879,16 +888,39 @@ def test_the_music_plays_while_the_database_is_busy(installation: Installation) 
 # --- apply ----------------------------------------------------------------------------------------------
 
 
+def local_settings(folder: Path, name: str, **more: Any) -> Settings:
+    return Settings(
+        data_dir=folder / name, database_url=new_database(), public_url="http://testserver", **more
+    )
+
+
+def write_library(file: Path) -> None:
+    engine = make_engine(Settings(database_url=new_database()))
+    write_file(engine, file)
+    engine.dispose()
+
+
+def test_a_database_of_somebody_else_stays_as_it_is(tmp_path: Path) -> None:
+    restore = prepared(tmp_path)
+    restore.settings.database_url = new_database(empty=True)
+    engine = make_engine(restore.settings)
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE users (name text)"))
+    with pytest.raises(ConfigError, match="another program"):
+        restore.apply(NOW)
+    assert (restore.settings.data_dir / "audio" / "old.m4a").read_text() == "old"
+    assert inspect(engine).get_table_names() == ["users"]
+    engine.dispose()
+
+
 def prepared(tmp_path: Path) -> Restore:
-    settings = Settings(data_dir=tmp_path / "data", public_url="http://testserver")
+    settings = local_settings(tmp_path, "data")
     restore = Restore(settings)
     data = restore.folder / "data"
     (data / "backups").mkdir(parents=True)
     (data / "audio").mkdir()
     (data / "audio" / "new.m4a").write_text("new")
-    with closing(sqlite3.connect(data / "backups" / "latest.db")) as db:
-        db.execute("CREATE TABLE t (x)")
-        db.commit()
+    write_library(data / "backups" / "latest.db")
     (restore.folder / "state.json").write_text('{"complete": true}')
     (settings.data_dir / "audio").mkdir()
     (settings.data_dir / "audio" / "old.m4a").write_text("old")
@@ -950,9 +982,7 @@ def test_a_second_restore_keeps_the_first(tmp_path: Path) -> None:
     first = restore.apply(NOW)
     data = restore.folder / "data"
     (data / "backups").mkdir(parents=True)
-    with closing(sqlite3.connect(data / "backups" / "latest.db")) as db:
-        db.execute("CREATE TABLE t (x)")
-        db.commit()
+    write_library(data / "backups" / "latest.db")
     (restore.folder / "state.json").write_text('{"complete": true}')
     second = restore.apply(NOW + timedelta(minutes=1))
     assert first is not None and second is not None

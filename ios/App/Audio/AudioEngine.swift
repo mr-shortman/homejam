@@ -54,6 +54,8 @@ final class AudioEngine {
     /// The player goes to its next item by itself.
     private var advancing = false
     private var needsReload = false
+    /// The current track begins as soon as the server has said whether the chosen node has it.
+    private var waitsForWay = false
     private var errors = 0
     private var failedFlac = Set<String>()
     /// Its beginning could not be loaded; not asked for again during this track.
@@ -132,6 +134,7 @@ final class AudioEngine {
         guard !updating else { return }
         updating = true
         defer { updating = false }
+        waitsForWay = false
 
         guard model.role == .local else {
             endFade()
@@ -169,6 +172,9 @@ final class AudioEngine {
             }
         } else if let next, next.matches(track), model.positionMs == 0, !needsReload, next.item.status != .failed {
             goToNext(next)
+        } else if account.wantsNode, !knowsWay(to: track) {
+            waitForWay()
+            return
         } else {
             load(track)
         }
@@ -184,6 +190,28 @@ final class AudioEngine {
         }
         prepareNext()
         nowPlaying.update()
+    }
+
+    /// The server is asked for the way to the chosen node, and `wayIsKnown` goes on.
+    private func waitForWay() {
+        waitsForWay = true
+        endFade()
+        player.pause()
+        player.removeAllItems()
+        dropNext()
+        current = nil
+        counter.stop()
+        nowPlaying.update()
+    }
+
+    private func wayIsKnown() {
+        if waitsForWay { update() } else { prepareNext() }
+    }
+
+    /// The user chose another source for the songs: what is loaded ahead comes from the old one.
+    func sourceChanged() {
+        if next?.isLocal == false { dropNext() }
+        wayIsKnown()
     }
 
     /// The offline mode is on and this track is not on the device.
@@ -384,7 +412,7 @@ final class AudioEngine {
     /// False while the server is asked whether a node has it.
     private func knowsWay(to track: Track) -> Bool {
         isHere(track)
-            || account.knowsWay(to: track, lossless: prefersFlac(track), ready: { [weak self] in self?.prepareNext() })
+            || account.knowsWay(to: track, lossless: prefersFlac(track), ready: { [weak self] in self?.wayIsKnown() })
     }
 
     /// Needs no connection.

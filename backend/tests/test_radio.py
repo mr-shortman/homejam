@@ -825,10 +825,9 @@ def test_the_id_of_a_deleted_song_is_not_given_to_another(bob: Listener) -> None
         for number in range(3)
     ]
     bob.hub.now = lambda: utcnow() + timedelta(minutes=1)
-    assert bob.hub.clean_up() == 2
+    assert bob.hub.clean_up() == 3
     # An app that was closed meanwhile still knows the old songs by these ids.
     assert bob.song("newer000001", "Newer", "X") > max(old)
-    assert bob.hub.clean_up() == 1
 
 
 def test_the_scheduler_cleans_up(bob: Listener) -> None:

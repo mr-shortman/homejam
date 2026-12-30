@@ -45,6 +45,10 @@ data class Me(
     val directSongs: Boolean = false,
 )
 
+/** A node that this device can prefer for its songs. */
+@Serializable
+data class SongNode(val id: Long, val name: String, val ready: Boolean = true)
+
 @Serializable
 data class Login(val token: String, val user: Me)
 

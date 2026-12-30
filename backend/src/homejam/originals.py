@@ -1,25 +1,35 @@
 """Where the original of a source lies, and the staging of the original and lossless files of a new one.
 
 An original is in one of three places: under its id in the data folder, with a readable name in the library
-folder (`filing.py`), or in a music folder of the operator, which is only read (`folders.py`)."""
+folder (`filing.py`), or in a music folder of the operator, which is only read (`folders.py`).
+
+Where it can be, the original is the only file of a song: `playable` and `lossless` leave out its tags while
+it is sent. A download that is AAC never gets a second file: its original is what `media.to_m4a` made of it,
+under the name of the AAC file until it is filed."""
 
 import os
 import re
 import shutil
 import stat
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from homejam import flac, media, paths
+from homejam import flac, m4a, media, paths
 from homejam.config import Settings
 from homejam.cuts import Cut
 from homejam.downloader import DownloadError
+from homejam.file_view import FileView
 from homejam.models import FolderFile, LibraryFile, MusicFolder
 from homejam.schemas import SourceAudio
+
+# Held while a file of the library folder gets another name, until the database knows it.
+MOVING = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -37,16 +47,29 @@ def signature(path: Path) -> str:
 
 def locate(db: Session, settings: Settings, source_id: str) -> Original | None:
     """The unmodified input of a source, None when it is gone or was never kept."""
+    return next(_places(db, settings, source_id), None)
+
+
+def _places(db: Session, settings: Settings, source_id: str) -> Iterator[Original]:
     own = paths.absolute(settings, paths.original_rel_path(source_id))
     if own.is_file():
-        return Original(own)
+        yield Original(own)
     filed = db.get(LibraryFile, source_id, populate_existing=True)
     if filed is not None:
         path = settings.library_dir / filed.path
         if path.is_file():
-            return Original(path)
+            yield Original(path)
     file = locate_foreign(db, settings, source_id)
-    return Original(file, foreign=True) if file is not None else None
+    if file is not None:
+        yield Original(file, foreign=True)
+
+
+def is_library_away(settings: Settings) -> bool:
+    """A folder on another drive that is not mounted looks like an empty one."""
+    try:
+        return all(entry.name.startswith(".") for entry in os.scandir(settings.library_dir))
+    except OSError:
+        return True
 
 
 def locate_foreign(db: Session, settings: Settings, source_id: str) -> Path | None:
@@ -72,22 +95,37 @@ def locate_foreign(db: Session, settings: Settings, source_id: str) -> Path | No
 
 
 def elsewhere(db: Session, settings: Settings) -> Iterator[tuple[str, int]]:
-    """The originals outside of the data folder, as another server knows them: by the path they would have
-    there, with their size."""
-    for source_id, path in db.execute(select(LibraryFile.source_id, LibraryFile.path)):
+    """The files outside of the data folder, as another server knows them: by the path they would have
+    there, with their size. An older one asks for the AAC file of every song that is not lossless."""
+
+    def with_audio(source_id: str, file: Path) -> Iterator[tuple[str, int]]:
+        yield paths.original_rel_path(source_id), file.stat().st_size
+        song = m4a.view(file) if file.suffix.lower() == ".m4a" else None
+        if song is not None:
+            yield paths.audio_rel_path(source_id), song.size
+
+    for source_id, path, tags in db.execute(
+        select(LibraryFile.source_id, LibraryFile.path, LibraryFile.tags)
+    ):
         file = settings.library_dir / path
         if file.is_file():
-            yield paths.original_rel_path(source_id), file.stat().st_size
-    found = select(FolderFile.source_id).where(FolderFile.source_id.is_not(None), ~FolderFile.missing)
-    for foreign_id in db.scalars(found.distinct()).all():
+            found = dict(with_audio(source_id, file))
+            if tags is not None and len(found) == 2:
+                # The song itself, which gets a name and tags there as well.
+                found.pop(paths.original_rel_path(source_id))
+            yield from found.items()
+    in_folders = select(FolderFile.source_id).where(FolderFile.source_id.is_not(None), ~FolderFile.missing)
+    for foreign_id in db.scalars(in_folders.distinct()).all():
         foreign = locate_foreign(db, settings, foreign_id) if foreign_id is not None else None
         if foreign_id is not None and foreign is not None:
-            yield paths.original_rel_path(foreign_id), foreign.stat().st_size
+            yield from with_audio(foreign_id, foreign)
 
 
-def file_of(db: Session, settings: Settings, rel_path: str) -> Path:
+def file_of(db: Session, settings: Settings, rel_path: str) -> Path | FileView:
     """The file for a path below the data folder, wherever an original is now."""
     file = paths.absolute(settings, rel_path)
+    if not file.is_file() and file.suffix == ".m4a":
+        return playable(db, settings, file.stem) or file
     if not file.is_file() and file.suffix == ".original":
         original = locate(db, settings, file.stem)
         if original is not None:
@@ -129,16 +167,32 @@ def find_cover(file: Path) -> Path | None:
     return None
 
 
-def lossless(db: Session, settings: Settings, audio_id: str) -> Path | flac.FlacView | None:
+def lossless(db: Session, settings: Settings, audio_id: str) -> Path | FileView | None:
     """What `/stream.flac` sends: the file made for it, or an original without what may be private in it."""
     made = paths.absolute(settings, paths.flac_rel_path(audio_id))
     if made.is_file():
         return made
-    original = locate(db, settings, audio_id)
-    try:
-        return flac.view(original.path) if original is not None else None
-    except OSError:
-        return None
+    return _view_of_original(db, settings, audio_id, flac.view)
+
+
+def playable(db: Session, settings: Settings, audio_id: str) -> Path | FileView | None:
+    """What `/stream` sends, in the same way. None: `copies.py` has to make it."""
+    made = paths.absolute(settings, paths.audio_rel_path(audio_id))
+    with suppress(FileNotFoundError):
+        # With a view the player notices nothing when the file is filed while it plays.
+        return m4a.view(made) or made
+    return _view_of_original(db, settings, audio_id, m4a.view)
+
+
+def _view_of_original(
+    db: Session, settings: Settings, audio_id: str, view: Callable[[Path], FileView | None]
+) -> FileView | None:
+    for original in _places(db, settings, audio_id):
+        with suppress(OSError):
+            found = view(original.path)
+            if found is not None:
+                return found
+    return None
 
 
 @dataclass
@@ -163,9 +217,12 @@ def prepare(
     work_dir: Path,
     audio_id: str,
     cut: Cut | None,
+    *,
+    keeps_bytes: bool,
 ) -> PreparedSource:
     """Hard-link the immutable input when possible. A failed conversion only leaves files in the job
-    directory, which the worker removes. The upload stays available for a retry."""
+    directory, which the worker removes. The upload stays available for a retry. `keeps_bytes`: it is a file
+    of a user, which nobody changes."""
     original = paths.absolute(settings, paths.original_rel_path(source_id))
     files: list[tuple[Path, Path]] = []
     known = locate(db, settings, source_id)
@@ -183,8 +240,9 @@ def prepare(
         files.append((staged, original))
         source = staged
 
-    # A FLAC file in a music folder needs no second copy for the streams.
-    if info.flac and not (known is not None and known.foreign and cut is None and flac.is_flac(source)):
+    # A FLAC file needs no second copy for the streams, unless it gets other tags in the library folder: that
+    # may change more than the tags.
+    if info.flac and not (keeps_bytes and flac.is_flac(source)):
         whole = paths.absolute(settings, paths.flac_rel_path(source_id))
         if not whole.is_file():
             if not paths.has_space(settings, info.size_bytes):

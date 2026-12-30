@@ -31,6 +31,7 @@ from homejam.main import MAX_BODY_BYTES, create_app
 from homejam.middleware import origin_of
 from homejam.models import User, UserSession, utcnow
 from homejam.ratelimit import ACCOUNT_LIMIT, RateLimiter, address_key
+from tests.databases import new_database
 from tests.helpers import create_user, db_session
 
 
@@ -107,6 +108,7 @@ def test_https_with_custom_secret_starts(tmp_path: Path) -> None:
     app = create_app(
         Settings(
             data_dir=tmp_path / "data",
+            database_url=new_database(),
             public_url="https://x.example",
             session_secret="s" * 32,
         )
@@ -491,17 +493,20 @@ def test_hsts_with_https(settings: Settings) -> None:
         assert client.get("/api/health").headers["strict-transport-security"] == "max-age=31536000"
 
 
-def test_server_trusts_only_the_configured_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_server_trusts_only_the_configured_proxies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     options: dict[str, Any] = {}
-    settings = Settings(trusted_proxies="172.30.250.2")
+    settings = Settings(
+        trusted_proxies="172.30.250.2", data_dir=tmp_path, database_url=new_database(), _env_file=None
+    )
     masks: list[int] = []
     monkeypatch.setattr(server, "get_settings", lambda: settings)
     monkeypatch.setenv("SESSION_SECRET", "test-value")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:password@host/name")
     monkeypatch.setattr(server.os, "umask", masks.append)
     monkeypatch.setattr(uvicorn, "run", lambda *_args, **kwargs: options.update(kwargs))
     server.main()
     assert options["forwarded_allow_ips"] == settings.trusted_proxies
     assert options["proxy_headers"] and options["ws"] == "none"
     assert 0 < options["limit_concurrency"] <= 256
-    assert "SESSION_SECRET" not in server.os.environ
+    assert not {"SESSION_SECRET", "DATABASE_URL"} & server.os.environ.keys()
     assert masks == [0o077]

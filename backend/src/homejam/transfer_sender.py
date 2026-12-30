@@ -10,6 +10,7 @@ import http.client
 import json
 import logging
 import re
+import secrets
 import sqlite3
 import ssl
 import threading
@@ -27,12 +28,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from homejam import originals, paths
-from homejam.backup import snapshot
 from homejam.config import LOCAL_HOSTS, Settings
 from homejam.errors import AppError
+from homejam.library_file import write_file
 from homejam.middleware import origin_of
 from homejam.models import User, get_server_state, set_server_state
-from homejam.transfer import FILES_TABLE, SOURCE_ADMIN, SOURCE_URL, ResultOut
+from homejam.transfer import CREATE_FILES, FILES_TABLE, SOURCE_ADMIN, SOURCE_URL, ResultOut
 from homejam.transfer_receiver import TOKEN_PREFIX, ProgressOut
 
 logger = logging.getLogger(__name__)
@@ -269,18 +270,17 @@ def read_code(code: str) -> tuple[str, str]:
 def make_snapshot(engine: Engine, settings: Settings, admin_id: int, target: Path) -> None:
     """The library without everything the other server does not need, and the list of all files."""
     target.unlink(missing_ok=True)
-    snapshot(engine, target)
+    write_file(engine, target)
     with closing(sqlite3.connect(target)) as copy:
         names = copy.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
-        # The index keeps its content in tables of its own, which only it may write.
         for (name,) in names:
-            if name not in _TABLES and not name.startswith(("tracks_fts_", "sqlite_")):
+            if name not in _TABLES:
                 copy.execute(f'DELETE FROM "{name}"')
         copy.executemany(
             "INSERT INTO server_state (key, value) VALUES (?, ?)",
             [(SOURCE_URL, settings.public_url), (SOURCE_ADMIN, str(admin_id))],
         )
-        copy.execute(f"CREATE TABLE {FILES_TABLE} (path TEXT PRIMARY KEY, size INTEGER NOT NULL)")
+        copy.execute(CREATE_FILES)
         for folder in (settings.audio_dir, settings.covers_dir):
             files = (file for file in folder.rglob("*") if file.is_file() and not file.is_symlink())
             copy.executemany(
@@ -548,9 +548,24 @@ class TransferSender:
         try:
             # Only media: the same folder has the database and cookies.
             with _local_errors(), self._sessions() as db:
-                file = originals.file_of(db, self._settings, path)
+                found = originals.file_of(db, self._settings, path)
         except ValueError as exc:
             raise RefusedError(400, "transfer_invalid") from exc
+        if isinstance(found, Path):
+            return self._send_whole(connection, path, found, stop, part_bytes)
+        # The hash and every part come from the same bytes, also when the file gets another name meanwhile.
+        copy = paths.tmp_dir(self._settings) / f"send-{secrets.token_hex(8)}"
+        try:
+            with _local_errors():
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                found.write_to(copy)
+            return self._send_whole(connection, path, copy, stop, part_bytes)
+        finally:
+            copy.unlink(missing_ok=True)
+
+    def _send_whole(
+        self, connection: Connection, path: str, file: Path, stop: threading.Event, part_bytes: int
+    ) -> int | None:
         try:
             size = file.stat().st_size
             params = {"path": path, "sha256": _sha256(file)}

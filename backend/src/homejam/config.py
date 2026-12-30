@@ -3,8 +3,6 @@
 import ipaddress
 import os
 import re
-import sqlite3
-from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -35,6 +33,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     data_dir: Path = Path("./data")
+    # `postgresql://user:password@host:5432/name`, a database that belongs to Homejam alone.
+    database_url: str | None = Field(default=None, repr=False)
     # Another disk for everything big: audio, originals, uploads and unfinished files. Without it they are
     # in the data folder, under the same names.
     media_dir: Path | None = None
@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     # container: people know the folder by the name.
     music_folders: str = ""
     music_scan_minutes: float = Field(default=15, ge=1)
-    # The AAC copies of songs in these folders that stay for the next time, see `copies.py`.
+    # The AAC copies of lossless songs that stay for the next time, see `copies.py`.
     music_copies_gb: float = Field(default=5, ge=0)
     # Where originals get readable names, `music` next to the audio unless it is set.
     library_folder: Path | None = None
@@ -91,6 +91,16 @@ class Settings(BaseSettings):
             raise ValueError("PUBLIC_URL needs a valid host and port")
         return value.rstrip("/").lower()
 
+    @field_validator("database_url")
+    @classmethod
+    def _postgres(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        scheme, _, rest = value.strip().partition("://")
+        if scheme not in ("postgres", "postgresql", "postgresql+psycopg") or not rest:
+            raise ValueError("DATABASE_URL has to look like postgresql://user:password@host:5432/name")
+        return f"postgresql+psycopg://{rest}"
+
     @field_validator("music_folders")
     @classmethod
     def _absolute_folders(cls, value: str) -> str:
@@ -116,7 +126,9 @@ class Settings(BaseSettings):
         return ",".join(str(network) for network in networks)
 
     @property
-    def db_path(self) -> Path:
+    def library_file(self) -> Path:
+        """A library that waits to be taken over into the database: the one of a server from before
+        PostgreSQL, or a backup that was put here (`library_file.py`)."""
         return self.data_dir / "homejam.db"
 
     @property
@@ -190,7 +202,7 @@ def check_settings(settings: Settings) -> None:
 
 
 def check_data_dir(settings: Settings) -> None:
-    """Docker creates a missing folder on the host as root. SQLite only says that it cannot open a file."""
+    """Docker creates a missing folder on the host as root."""
     folders = dict.fromkeys((settings.data_dir, settings.media_root))
     for folder in folders:
         try:
@@ -198,30 +210,25 @@ def check_data_dir(settings: Settings) -> None:
         except OSError as exc:
             raise ConfigError(f"The data folder {folder} cannot be created: {exc.strerror}") from exc
     whole = os.R_OK | os.W_OK | os.X_OK
-    for path, mode in (*((folder, whole) for folder in folders), (settings.db_path, os.R_OK | os.W_OK)):
+    for path, mode in (
+        *((folder, whole) for folder in folders),
+        (settings.library_file, os.R_OK | os.W_OK),
+    ):
         if path.exists() and not os.access(path, mode):
             uid, gid = os.getuid(), os.getgid()
             raise ConfigError(
                 f"{path} belongs to user {path.stat().st_uid}, but the server runs as user {uid} "
                 f"and has to write there. On the host: sudo chown -R {uid}:{gid} <data folder>"
             )
-    if settings.media_dir is not None and _has_songs(settings.db_path) and not _has_files(settings.audio_dir):
+
+
+def check_media_dir(settings: Settings, has_songs: bool) -> None:
+    if settings.media_dir is not None and has_songs and not _has_files(settings.audio_dir):
         # Otherwise every song would look lost, and new ones would fill the disk below the mount point.
         raise ConfigError(
             f"The library has songs, but there is no audio in {settings.media_dir}. Is the disk mounted? "
             "`./setup.sh move` moves the music to another folder"
         )
-
-
-def _has_songs(db_path: Path) -> bool:
-    if not db_path.is_file():
-        return False
-    try:
-        with closing(sqlite3.connect(db_path)) as db:
-            return db.execute("SELECT 1 FROM tracks WHERE status = 'ready' LIMIT 1").fetchone() is not None
-    except sqlite3.Error:
-        # Whatever is wrong with the database, the start of the server says it better.
-        return False
 
 
 _MARK = ".homejam"

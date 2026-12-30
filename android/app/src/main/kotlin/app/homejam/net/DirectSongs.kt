@@ -13,11 +13,12 @@ import okhttp3.Response
 /**
  * Songs may come directly from a node with a faster line than the server (`node_music.py`). The server is asked with
  * `direct=1` and answers with the way there, or with the song itself. When the way does not work, the song comes from the
- * server: players and downloads notice nothing of all this. The same as `player/direct.ts`.
+ * server: players and downloads notice nothing of all this. [prefer] is what this device wants first. The same as `player/direct.ts`.
  */
 class DirectSongs(
     private val origin: () -> String?,
     private val available: () -> Boolean,
+    private val prefer: () -> String? = { null },
     private val now: () -> Long = System::currentTimeMillis,
 ) : Interceptor {
     private val failed: MutableSet<String> = Collections.synchronizedSet(HashSet())
@@ -31,15 +32,28 @@ class DirectSongs(
 
     @Volatile private var restsUntil = 0L
 
+    @Volatile private var wish: String? = null
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val song = request.url.queryParameter("v")
+        val wanted = prefer()
+        if (wanted != wish) {
+            // Another wish, another chance.
+            wish = wanted
+            ways.clear()
+            failed.clear()
+            inARow = 0
+            restsUntil = 0
+        }
         if (song == null || !available() || !isStream(request.url) || song in failed || now() < restsUntil) {
             return chain.proceed(request)
         }
         var target = ways[request.url]?.takeIf { now() < it.until }?.url
         if (target == null) {
-            val asked = request.newBuilder().url(request.url.newBuilder().addQueryParameter("direct", "1").build()).build()
+            val address = request.url.newBuilder().addQueryParameter("direct", "1")
+            if (wanted != null) address.addQueryParameter("prefer", wanted)
+            val asked = request.newBuilder().url(address.build()).build()
             val answer = chain.proceed(asked)
             if (answer.code != REDIRECT) return answer
             target = answer.header("Location")?.toHttpUrlOrNull()

@@ -33,6 +33,7 @@ Needs Docker Compose 2.24 or newer ([`!reset`](https://docs.docker.com/reference
    sudo install -d -o 1000 -g 1000 -m 700 data
    cp .env.example .env && chmod 600 .env
    openssl rand -hex 32   # paste into SESSION_SECRET
+   openssl rand -hex 32   # paste into POSTGRES_PASSWORD
    ```
 
    The image runs as UID/GID 1000. With user namespace mapping, use the corresponding ids of the host for `data/`.
@@ -49,10 +50,49 @@ Needs Docker Compose 2.24 or newer ([`!reset`](https://docs.docker.com/reference
 
 Everybody else needs an invite link of an admin.
 
+## Database
+
+By default PostgreSQL 18 runs next to Homejam. It stores its files in `postgres/18` in the data folder and publishes no port.
+`setup.sh` makes a separate password and keeps it in `.env`. PostgreSQL reads it when it creates the database. Changing
+`POSTGRES_PASSWORD` afterwards would lock the server out. To open a SQL prompt:
+
+```sh
+docker compose exec postgres psql -U homejam -d homejam
+```
+
+**An external database** needs PostgreSQL 14 or newer. Give Homejam its own empty database, a user that owns it and room for up
+to 300 connections. Connect directly or use a pooler in session mode. On a new installation choose "More settings" in
+`./setup.sh server` or give it `DATABASE_URL` in the environment. By hand, leave `:compose.postgres.yaml` out of the examples
+below and put this in `.env` with your own login:
+
+```dotenv
+DATABASE_URL=postgresql://homejam:password@db.example.com:5432/homejam?sslmode=require
+```
+
+Use `host.docker.internal` for a database on the Docker host. Encode special characters in the password, for example `@` as `%40`.
+`?sslmode=require` requires TLS. Keep `.env` private.
+
+**To change databases later**, stop Homejam and make a final snapshot while PostgreSQL still runs:
+
+```sh
+docker compose stop homejam
+docker compose run --rm --no-deps --entrypoint python homejam -m homejam.backup
+docker compose down
+cp data/backups/latest.db data/homejam.db
+```
+
+Use your data folder in place of `data` and copy as user 1000. Keep the old database and a copy of `.env`. Set up the new,
+empty database in `.env` as above and run `./setup.sh start`. For a new local database, move any old `data/postgres` aside
+first, remove `DATABASE_URL` and add `:compose.postgres.yaml`. The setup script refuses to switch an existing server just
+by changing a preset.
+
+**A new major version of PostgreSQL** needs the same steps. Change both the image and the version in `PGDATA` in
+`compose.postgres.yaml` so it starts with an empty folder. Keep the old files until you have checked the library.
+
 ## With Tailscale
 
 Only devices in your tailnet reach the server. MagicDNS and HTTPS certificates have to be on in the
-[settings of the tailnet](https://login.tailscale.com/admin/dns). Set `COMPOSE_FILE=compose.yaml` and
+[settings of the tailnet](https://login.tailscale.com/admin/dns). Set `COMPOSE_FILE=compose.yaml:compose.postgres.yaml` and
 `PUBLIC_URL=https://<host>.<tailnet>.ts.net`.
 
 ```sh
@@ -68,11 +108,11 @@ UDP 443. Keep port 8000 private. Only one proxy can bind port 443. If switching 
 
 ### Bundled Caddy
 
-Set `COMPOSE_FILE=compose.yaml:compose.caddy.yaml`. [Caddy](https://caddyserver.com) obtains and renews the certificate.
+Set `COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.caddy.yaml`. [Caddy](https://caddyserver.com) obtains and renews the certificate.
 
 ### Bundled Traefik
 
-Set `COMPOSE_FILE=compose.yaml:compose.traefik.yaml`. Traefik handles certificates and redirects to HTTPS. The app has no
+Set `COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.traefik.yaml`. Traefik handles certificates and redirects to HTTPS. The app has no
 published ports. The two containers use `172.30.250.0/29`, with Traefik at `.2` and the app at `.3`. If this overlaps an
 existing network, set `TRAEFIK_NETWORK_PREFIX` to the first three octets of an unused private subnet.
 
@@ -88,7 +128,7 @@ By hand, use a dedicated Docker network shared with Traefik. Give Traefik a fixe
 Traefik IP** in `.env`. For example, on a network named `music-proxy` with the proxy at `172.30.251.2`, use
 
 ```dotenv
-COMPOSE_FILE=compose.yaml:compose.proxy.yaml
+COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.proxy.yaml
 PROXY_NETWORK=music-proxy
 TRUSTED_PROXIES=172.30.251.2
 ```
@@ -100,7 +140,7 @@ per-address limits and TLS options. Adapt the hostname, entry point and certific
 
 ### A proxy on the host
 
-For a proxy running directly on the host use just `compose.yaml`, forward to `127.0.0.1:8000` and set `TRUSTED_PROXIES` to
+For a proxy running directly on the host use `COMPOSE_FILE=compose.yaml:compose.postgres.yaml`, forward to `127.0.0.1:8000` and set `TRUSTED_PROXIES` to
 the proxy address as seen by the app, usually the Docker bridge gateway.
 
 ### Settings of an own proxy
@@ -122,7 +162,7 @@ seek in it and check live updates in another tab. The health check only tests th
 [architecture.md](architecture.md#on-the-internet).
 
 - Give accounts only to people you trust. Every user can edit shared songs and consume storage. Monitor free space and
-  set a filesystem quota if needed. The free-space checks leave headroom for SQLite but cannot reserve space atomically.
+  set a filesystem quota if needed. The free-space checks leave headroom for PostgreSQL but cannot reserve space atomically.
 - A public party opens a page without a login (`/party/…`) for everybody who has its link, until the host closes it: guests can search the
   shared library and add songs, but not listen. Unless the host switches it off, they also search YouTube Music, YouTube and SoundCloud, and
   your server downloads what they choose: at most 5 waiting songs of 15 minutes per guest.
@@ -138,6 +178,18 @@ seek in it and check live updates in another tab. The health check only tests th
 ```sh
 git pull && docker compose pull && docker compose up -d
 ```
+
+**The first update from SQLite** with `setup.sh` adds `compose.postgres.yaml` and a password automatically. By hand, add both as shown
+[above](#by-hand) before starting. The server takes over `data/homejam.db` into an empty PostgreSQL database. This can take
+several minutes on a Raspberry Pi. On success it renames the original to `data/before-DATE.db`. On failure the original
+stays in place. If both databases contain a library, the server stops. Check which one to keep before moving either aside.
+
+The server also stops when the database is empty although the data folder belongs to a library: then `DATABASE_URL` or the folder of
+PostgreSQL is wrong. To begin a new library on purpose, delete `.homejam-library` in the data folder.
+
+To go back, run `docker compose down`, set the previous `HOMEJAM_VERSION`, remove `:compose.postgres.yaml` and rename
+the original `before-DATE.db` back to `homejam.db` if it was converted. Run `docker compose up -d`. Changes since the
+conversion will be missing.
 
 The images are renewed when there is a new version of Homejam, and also when yt-dlp has one, because YouTube changes often. If downloads
 suddenly fail, an update is the first thing to try. To go back, set `HOMEJAM_VERSION` to an older tag from
@@ -158,8 +210,8 @@ The database is small and wants a fast disk, the music is large. `./setup.sh ser
 
 | Folder | Contents |
 |---|---|
-| `HOMEJAM_DATA`, for example on an SSD | database, covers, database backups, models, `cookies.txt` |
-| `HOMEJAM_MEDIA`, for example on an HDD | `music/` originals as `Artist/Album/01 - Title.flac`, `audio/` the copies for playback, `uploads/`, unfinished files |
+| `HOMEJAM_DATA`, for example on an SSD | local PostgreSQL, covers, database backups, models, `cookies.txt` |
+| `HOMEJAM_MEDIA`, for example on an HDD | `music/` the songs as `Artist/Album/01 - Title.flac`, `audio/` what has no readable name and copies for playback, `uploads/`, unfinished files |
 
 **With a library that is there already** run `./setup.sh move`, or without questions:
 
@@ -168,8 +220,8 @@ HOMEJAM_DATA=/srv/homejam HOMEJAM_MEDIA=/mnt/hdd/homejam ./setup.sh move --yes
 ```
 
 - To move only the database, name the present folder for the music: nothing in it is copied.
-- The music is copied while the server runs. It only stops at the end, for the last changes and the database, which is checked after
-  copying. After an error the server goes on with the old folders, and the same command continues where it stopped.
+- The music is copied while the server runs. Homejam and local PostgreSQL stop for the last changes and the database files.
+  An external database stays in place. After an error the server goes on with the old folders, and the same command continues where it stopped.
 - The old copies stay until you delete them. Both folders the same brings everything together again.
 - Choose a folder on the disk instead of the whole disk. Neither folder may lie in the other one.
 - When the disk with the music is not mounted, the server does not start instead of taking all songs for lost.
@@ -182,7 +234,12 @@ By hand: stop the server, move `audio`, `music` and `uploads`, append `:compose.
 
 **Once, into one file:** `./setup.sh backup now` writes the settings, a fresh snapshot of the database and all music into a `.tar`, while the
 music plays on. `./setup.sh restore FILE` brings it back, also on a new computer: put `setup.sh` there and run it. The data that is there
-before is only renamed.
+before goes to a folder ending in `.before-DATE`. On a new computer the backup goes into local PostgreSQL, even if the old
+server used an external database. On an existing server the current database settings stay. For an external database,
+run without `--yes` and confirm the replacement. Its previous library goes to `data/before-DATE-external.db`.
+
+All backups use a complete SQLite snapshot of the library, including for an external database. They leave out the live
+`postgres/` folder. A backup from before PostgreSQL works too.
 
 **To other places, with everything in the app:** [nodes](nodes.md). A small program on another computer keeps an encrypted copy, and the admin area shows and
 controls it. This is what most people want.
@@ -221,10 +278,11 @@ encrypted and with older versions: it writes a fresh snapshot (`docker compose e
    sudo systemctl enable --now homejam-backup.timer
    ```
 
-**Restore,** also to try it out: `restic restore latest --target /restore` brings back the folders with their full paths. Put the data
-folder, the one of the music if it is another one, and `.env` in their places, copy `backups/latest.db` to `homejam.db` (there must be no `homejam.db-wal` or `homejam.db-shm`
-from before), let everything belong to 1000:1000 and start the server. Two servers must not run with the same speakers at once, so
-start a trial without the network.
+**Restore by hand.** Run `docker compose down` and move the old folders aside. Use `restic restore latest --target /restore`
+to recover the folders with their full paths. Put the data, music and `.env` in place. Check the database settings first,
+especially for a trial restore. Use an empty database of its own. Never point a trial at the production database or its speakers.
+Copy `data/backups/latest.db` to `data/homejam.db` in the restored folder, with no old `homejam.db-wal` or `homejam.db-shm`
+beside it. Give the data and music to 1000:1000 and run `./setup.sh start`.
 
 ## Merging two servers
 
@@ -255,10 +313,12 @@ their password and are never admins.
 The short way for a small library is `backup now` and `restore`. With much music:
 
 1. Prepare the new server up to `docker compose pull`, with the same version, and copy `.env`: `SESSION_SECRET` keeps the tokens of
-   bridges and analyzers valid. Only change `PUBLIC_URL` and the proxy.
-2. Copy the data folder, and `HOMEJAM_MEDIA` if there is one, with `rsync -a` while the old server still runs. That takes the longest and changes nothing.
-3. Stop the old server (`docker compose stop homejam`), run `rsync -a --delete` once more and start the new one. Stopped first, the
-   database is complete; a copy of a running one can be damaged.
+   bridges and analyzers valid. Adjust the address, proxy, paths and database settings. Use a fresh database on the new server.
+2. Copy the data with `rsync -a --exclude=/postgres` while the old server runs. Copy `HOMEJAM_MEDIA` separately if there is one.
+3. Stop the old server with `docker compose stop homejam`. Make a final snapshot with
+   `docker compose run --rm --no-deps --entrypoint python homejam -m homejam.backup`. Repeat the copies with `--delete`,
+   still excluding `/postgres` from the data. On the new server copy `data/backups/latest.db` to `data/homejam.db`
+   as user 1000 and run `./setup.sh start`.
 4. Set `SERVER_URL` of the bridge and the analyzer to the new address. In the apps it is changed under Settings → Account. A new
    address means that everybody logs in again.
 5. Keep the old data until the new server has a backup that you have restored once.
@@ -277,6 +337,8 @@ Environment variables of the server, in `.env`:
 | `TRAEFIK_ENTRYPOINT` | `websecure` | For `compose.traefik-labels.yaml`: name of the HTTPS entry point of the existing Traefik |
 | `TRAEFIK_CERTRESOLVER` | unset | For `compose.traefik-labels.yaml`: its certificate resolver, empty if it has the certificate already |
 | `SESSION_SECRET` | dev value | Key for the hashes of logins and tokens. With an https `PUBLIC_URL` the app refuses to start with less than 32 characters. A new value logs everybody out and makes all tokens invalid |
+| `POSTGRES_PASSWORD` | generated by setup | Password for local PostgreSQL. By hand use a separate `openssl rand -hex 32` before the first start |
+| `DATABASE_URL` | set by `compose.postgres.yaml` | Required without that file. Connection to an [external database](#database) |
 | `HOMEJAM_DATA` | `./data` | Compose: folder on the host for database, audio, covers and backups. A relative path begins with `./` |
 | `HOMEJAM_MEDIA` | the data folder | Host folder for `compose.media.yaml`: audio, originals and uploads, see [two disks](#database-and-music-on-two-disks) |
 | `HOMEJAM_PORT` | `8000` | Compose: port on `127.0.0.1` for Tailscale or a proxy on the host |
@@ -288,7 +350,7 @@ Environment variables of the server, in `.env`:
 | `MUSIC_FOLDER`, `MUSIC_FOLDER_2` to `_5` | unset | Host folders for `compose.folders.yaml`, see [Music folders](#music-folders) |
 | `MUSIC_FOLDERS` | unset | The same without Docker: absolute paths with `;` between them |
 | `MUSIC_SCAN_MINUTES` | `15` | Time between two searches for changes in the music folders |
-| `MUSIC_COPIES_GB` | `5` | AAC files of lossless songs in music folders that stay for the next time. About 130 songs per GB |
+| `MUSIC_COPIES_GB` | `5` | AAC copies of lossless songs that stay for the next time. About 130 songs per GB |
 | `LIBRARY_FOLDER` | `music` next to `audio` | Where originals get readable names. With Compose, the host path for `compose.library.yaml` |
 | `IMPORT_USER` | unset | Name of the account that owns the automatic imports. Required with `IMPORT_FOLDER` |
 | `IMPORT_FOLDER` | unset | Absolute music directory outside the data directory. With Compose, the host path for `compose.music.yaml` |
@@ -326,8 +388,10 @@ there is no ISRC or MusicBrainz does not know it.
 Check the results and link the appropriate recording. You can remove a link later. The server reads embedded recording IDs
 without a network request. Audio stays on the server during identification.
 
-New imports keep the original file, a compatibility AAC copy, and a tag-free FLAC stream for supported lossless sources.
-Allow space for all three plus temporary files. With FLAC inputs the original and the stream are typically similar in size.
+A song has one file where that is possible: FLAC and AAC files are played as they are, without the tags in them. Other lossless formats such as
+WAV and ALAC also get a FLAC file, and MP3, Opus and the like an AAC file. Of lossless songs Homejam makes an AAC copy when a device needs
+one, and keeps the copies that were used last (`MUSIC_COPIES_GB`). Second files from older versions are deleted by the server, as soon as it has checked that both
+have the same audio.
 Web, desktop, Android and iOS prefer FLAC for regular online playback when supported. Downloaded copies take priority.
 Offline downloads, party playback and speakers continue to use the compatibility stream. The daily snapshots of the database do not
 contain the audio, see [Backups](#backups).
@@ -360,8 +424,8 @@ appear as they are read. Homejam looks for changes every 15 minutes and when you
 - The files have to be readable for the user 1000 of the container (`chmod -R o+rX`).
 - Tags count first. What they do not say comes from the place of the file, `Artist/Album/01 - Title.flac`, also with `CD 1` in between or a year
   as in `Album (1999)`. `cover.jpg`, `folder.jpg` and the like are used when a file has no picture of its own.
-- `data/` gets the cover of every song. Lossy formats such as MP3 also get an AAC copy, lossless formats other than FLAC a FLAC copy.
-- FLAC files are played as they are. Offline downloads, parties, speakers and devices without FLAC need AAC: Homejam converts a lossless song when
+- `data/` gets the cover of every song. MP3, Opus and the like also get an AAC copy, lossless formats other than FLAC a FLAC copy.
+- FLAC and AAC files are played as they are. Offline downloads, parties, speakers and devices without FLAC need AAC: Homejam converts a lossless song when
   somebody needs it for the first time, which takes about 2 seconds on a PC and 10 on a Raspberry Pi 4. The copies that were used last stay, about
   5 GB (`MUSIC_COPIES_GB`).
 - **Admin → Music folders → Convert all songs in advance** makes the copies of all songs at once instead, so nobody ever waits. That needs about 2 MB
@@ -374,15 +438,18 @@ Without Docker set `MUSIC_FOLDERS=/data/music;/mnt/nas/flac`.
 
 ## Files with readable names
 
-The originals of downloads, uploads and CDs lie in `data/music`, or in `HOMEJAM_MEDIA/music`, as `Artist/Album/01 - Title.flac`. Downloads carry title, artist, album and cover as
+Downloads, uploads and CDs lie in `data/music`, or in `HOMEJAM_MEDIA/music`, as `Artist/Album/01 - Title.flac`. Downloads carry title, artist, album and cover as
 tags (Opus files without the cover), so other programs can use them as well. Files that you uploaded are not changed. Homejam moves a
-file when you change its song. Do not change files there yourself; use a music folder for your own collection.
+file when you change its song. Do not change or delete files there yourself, most songs have no other one; use a music folder for your own collection.
 
-Private songs, the whole recording of cut songs and the copies for playback stay in `data/audio` under their ids. Songs that were downloaded
-before 2026-12-24 have no original.
+Private songs, the whole recording of cut songs and copies for playback stay in `data/audio` under their ids, and so do files that you uploaded
+before 2026-12-24: of those only a copy was kept.
+
+After an update from a version before 2026-12-29 the server goes through all downloads once and gives them their names, which takes about an hour for
+thousands of songs on a Raspberry Pi. The music plays on. **Make a backup before that update:** an older version does not find the songs afterwards.
 
 For another place, append `:compose.library.yaml` to `COMPOSE_FILE` and set `LIBRARY_FOLDER=/srv/homejam-music`. It has to belong to the
-user 1000, must not be one of the music folders, and is then not part of the backups of `setup.sh`.
+user 1000 and must not be one of the music folders. The backups contain it as well.
 
 ## Automatic folder imports
 
@@ -402,7 +469,7 @@ For **Docker Compose**, append `:compose.music.yaml` to the current `COMPOSE_FIL
 An example with the bundled Traefik proxy follows. Replace the owner, folder and proxy with your installation's values.
 
 ```dotenv
-COMPOSE_FILE=compose.yaml:compose.traefik.yaml:compose.music.yaml
+COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.traefik.yaml:compose.music.yaml
 IMPORT_USER=anna
 IMPORT_FOLDER=/srv/music
 IMPORT_PRIVATE=true

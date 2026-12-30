@@ -42,7 +42,9 @@ class App : Application(), SingletonImageLoader.Factory {
     val offlineMode: Boolean get() = settings.offlineMode
 
     val api: Api by lazy {
-        Api({ settings.server }, { settings.token }, clientId, { account?.me?.directSongs == true }, ::offlineMode)
+        Api(
+            { settings.server }, { settings.token }, clientId, { account?.me?.directSongs == true }, { settings.songSource }, ::offlineMode,
+        )
     }
     val files: OfflineFiles by lazy {
         val root = File(filesDir, "offline")
@@ -99,6 +101,9 @@ class App : Application(), SingletonImageLoader.Factory {
         val me = settings.me
         if (account != null || settings.token == null || me == null) return
         account = Account(this, me)
+        // What was heard first and downloaded later is here twice. Not while the app runs: it may be playing.
+        val downloaded = downloads.stored.keys
+        scope.launch(Dispatchers.IO) { downloaded.forEach(streams::remove) }
     }
 
     // --- login ---------------------------------------------------------------------------------------------
@@ -130,7 +135,7 @@ class App : Application(), SingletonImageLoader.Factory {
         if (last != null && last != settings.server) {
             downloads.forget()
             sessions.deleteRecursively()
-            settings.forgetLists()
+            settings.forgetServer()
         }
         settings.filesServer = settings.server
         settings.logIn(login.token, login.user)

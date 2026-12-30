@@ -247,7 +247,6 @@ def test_restore_original_of_a_renamed_legacy_upload(
     before = c.get(path).content
     original = paths.absolute(settings, paths.original_rel_path(track.youtube_id))
     original.unlink()
-    paths.absolute(settings, paths.flac_rel_path(track.youtube_id)).unlink()
     with db_session(c) as db:
         track.title = "Renamed"
         track.source_audio = None
@@ -279,7 +278,7 @@ def test_unfinished_upgrade_never_publishes_files(
     track = track_by_title(c, "Upgrade")
     stream = f"/api/tracks/{track.id}/stream"
     before = c.get(stream).content
-    replacement = make_file(tmp_path / "new.flac", title="Upgrade", artist="Test")
+    replacement = make_file(tmp_path / "new.wav", title="Upgrade", artist="Test")
     row = upload(c, replacement)
     job = start_import(c, replace=[row["id"]])["job"]
     incoming = row["source_id"]
@@ -328,7 +327,11 @@ def test_lossless_stream_preserves_samples(
     run_worker(c)
     song = track_by_title(c, "Sample check")
     assert song.source_audio and song.source_audio["flac"]
-    lossless = paths.absolute(settings, paths.flac_rel_path(song.youtube_id))
+    made = paths.absolute(settings, paths.flac_rel_path(song.youtube_id))
+    # A FLAC file is sent as it is, only without its tags.
+    assert made.exists() == (codec != "flac")
+    lossless = tmp_path / "sent.flac"
+    lossless.write_bytes(c.get(f"/api/tracks/{song.id}/stream.flac").content)
 
     def samples(file: Path) -> bytes:
         return subprocess.check_output(
@@ -362,9 +365,10 @@ def test_shared_and_private_track_keep_original_until_last_deletion(
 
 
 def forget_original(client: TestClient, settings: Settings, track: Track) -> None:
-    """As if it had been uploaded before originals were kept."""
+    """As if it had been uploaded before originals were kept, when every song got an AAC file."""
+    assert client.get(f"/api/tracks/{track.id}/stream").is_success
     for path in (paths.original_rel_path, paths.flac_rel_path):
-        paths.absolute(settings, path(track.youtube_id)).unlink()
+        paths.absolute(settings, path(track.youtube_id)).unlink(missing_ok=True)
     with db_session(client) as db:
         db.get_one(Track, track.id).source_audio = None
         db.commit()
@@ -374,7 +378,7 @@ def test_failed_restoration_waits_for_another_try(
     settings: Settings, admin_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     c = admin_client
-    file = make_file(tmp_path / "old.flac", title="Legacy", artist="Band")
+    file = make_file(tmp_path / "old.wav", title="Legacy", artist="Band")
     upload(c, file)
     start_import(c)
     run_worker(c)

@@ -1,4 +1,4 @@
-"""Catalog tests: normalization, get-or-create, the FTS index and orphan cleanup."""
+"""Catalog tests: normalization, get-or-create, the search index and orphan cleanup."""
 
 from collections.abc import Iterator
 from datetime import timedelta
@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from homejam.catalog import (
     delete_orphans,
-    fts_query,
     fuzzy_distance,
     get_or_create_album,
     get_or_create_artist,
@@ -22,6 +21,7 @@ from homejam.catalog import (
     remove_from_index,
     search_track_ids,
     search_track_ids_fuzzy,
+    words_query,
 )
 from homejam.models import Album, Artist, Track, utcnow
 
@@ -49,8 +49,8 @@ def make_track(db: Session, youtube_id: str, title: str, artist: Artist, album: 
     return track
 
 
-def fts_count(db: Session) -> int:
-    return db.scalar(text("SELECT count(*) FROM tracks_fts")) or 0
+def indexed_count(db: Session) -> int:
+    return db.scalar(text("SELECT count(*) FROM track_search")) or 0
 
 
 @pytest.mark.parametrize(
@@ -108,16 +108,14 @@ def test_search_finds_track_by_artist_and_title(db: Session) -> None:
     db.commit()
     reindex_tracks(db, [track.id])
     assert search_track_ids(db, 1, "beyo hal", 10) == [track.id]
-    assert db.scalar(text("SELECT album FROM tracks_fts WHERE rowid = :id"), {"id": track.id}) == "Beyoncé"
 
 
-def test_search_without_album_uses_empty_string(db: Session) -> None:
+def test_search_without_album(db: Session) -> None:
     artist = get_or_create_artist(db, "Daft Punk")
     track = make_track(db, "getlucky", "Get Lucky", artist)
     db.commit()
     reindex_tracks(db, [track.id])
     assert search_track_ids(db, 1, "get lucky", 10) == [track.id]
-    assert db.scalar(text("SELECT album FROM tracks_fts WHERE rowid = :id"), {"id": track.id}) == ""
 
 
 def test_search_with_syntax_characters_does_not_raise(db: Session) -> None:
@@ -129,11 +127,27 @@ def test_search_with_syntax_characters_does_not_raise(db: Session) -> None:
     assert search_track_ids(db, 1, '"', 10) == []
 
 
-def test_fts_query_quotes_and_prefixes() -> None:
-    assert fts_query("") is None
-    assert fts_query("  ---  ") is None
-    assert fts_query("beyo hal") == '"beyo"* "hal"*'
-    assert fts_query("AC/DC") == '"ac"* "dc"*'
+def test_words_query_quotes_and_prefixes() -> None:
+    assert words_query("") is None
+    assert words_query("  ---  ") is None
+    assert words_query("beyo hal") == "'beyo':* & 'hal':*"
+    assert words_query("AC/DC") == "'ac':* & 'dc':*"
+
+
+def test_short_titles_with_the_words_together_come_first(db: Session) -> None:
+    artist = get_or_create_artist(db, "Somebody")
+    titles = ("One long night of love in the city", "Night love", "Night in a house far away from love")
+    tracks = [make_track(db, title, title, artist) for title in titles]
+    db.commit()
+    reindex_tracks(db, [track.id for track in tracks])
+    assert search_track_ids(db, 1, "night love", 10)[0] == tracks[1].id
+
+
+def test_very_long_words_can_be_found(db: Session) -> None:
+    track = make_track(db, "long", "a" * 5000 + " " + "b " * 20_000, get_or_create_artist(db, "Somebody"))
+    db.commit()
+    reindex_tracks(db, [track.id])
+    assert search_track_ids(db, 1, "a" * 4000, 10) == [track.id]
 
 
 def test_reindex_tracks_follows_renames_and_stays_duplicate_free(db: Session) -> None:
@@ -148,7 +162,7 @@ def test_reindex_tracks_follows_renames_and_stays_duplicate_free(db: Session) ->
     assert search_track_ids(db, 1, "rhapsody", 10) == [track.id]
     reindex_tracks(db, [track.id])
     reindex_tracks(db, [track.id])
-    assert fts_count(db) == 1
+    assert indexed_count(db) == 1
 
 
 def test_reindex_tracks_skips_ids_that_no_longer_exist(db: Session) -> None:
@@ -156,7 +170,7 @@ def test_reindex_tracks_skips_ids_that_no_longer_exist(db: Session) -> None:
     track = make_track(db, "bohemian", "Bohemian Rhapsody", artist)
     db.commit()
     reindex_tracks(db, [track.id, 99999])
-    assert fts_count(db) == 1
+    assert indexed_count(db) == 1
 
 
 def test_levenshtein_and_fuzzy_distance() -> None:
@@ -208,7 +222,7 @@ def test_remove_from_index_drops_the_row(db: Session) -> None:
     db.commit()
     reindex_tracks(db, [track.id])
     remove_from_index(db, [track.id])
-    assert fts_count(db) == 0
+    assert indexed_count(db) == 0
     assert search_track_ids(db, 1, "bohemian", 10) == []
 
 

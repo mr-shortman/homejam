@@ -15,6 +15,7 @@ from homejam import media, paths
 from homejam.config import Settings
 from homejam.models import LibraryFile, Track
 from homejam.transfer_sender import make_snapshot
+from tests.databases import new_database
 from tests.fakes import FakeDownloader
 from tests.helpers import create_track, db_session
 from tests.media_helpers import make_image
@@ -47,6 +48,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
     separate(monkeypatch, ssd, hdd)
     return Settings(
         data_dir=ssd,
+        database_url=new_database(),
         media_dir=hdd,
         public_url="http://testserver",
         session_secret="test-secret",
@@ -67,8 +69,9 @@ def test_songs_go_to_the_large_disk(admin_client: TestClient, settings: Settings
     assert settings.media_dir is not None
     assert folders(settings.media_dir) == {"audio", "music"}
     assert folders(settings.data_dir) == {"covers"}
-    assert (settings.media_dir / "audio" / "dQ" / f"{VIDEO_ID}.m4a").is_file()
+    assert not (settings.media_dir / "audio" / "dQ" / f"{VIDEO_ID}.m4a").exists()
     assert (settings.media_dir / "music" / "Band" / "Own.flac").is_file()
+    assert len(list((settings.media_dir / "music").rglob("*.m4a"))) == 1
 
     with db_session(admin_client) as db:
         assert set(db.scalars(select(Track.status))) == {"ready"}

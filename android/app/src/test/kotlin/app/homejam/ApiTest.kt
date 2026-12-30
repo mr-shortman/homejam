@@ -127,6 +127,30 @@ class ApiTest {
     }
 
     @Test
+    fun `asks for the source that this device wants first`() {
+        val origin = originOf(server.url("/").toString())
+        var wish: String? = "3"
+        val direct = Api({ origin }, { "ba_secret" }, "client", { true }, { wish })
+        fun way(path: String) = MockResponse(code = 307, headers = okhttp3.Headers.headersOf("Location", other.url(path).toString()))
+        server.enqueue(way("/m/three"))
+        other.enqueue(MockResponse(code = 404))
+        server.enqueue(MockResponse(body = "server"))
+        assertEquals("server", song(direct))
+        assertEquals("/api/tracks/7/stream?v=song&direct=1&prefer=3", server.takeRequest().target)
+        assertEquals("/api/tracks/7/stream?v=song", server.takeRequest().target)
+        // What failed there may work at another one, and the known way is not taken any more.
+        wish = "5"
+        server.enqueue(way("/m/five"))
+        other.enqueue(MockResponse(body = "node"))
+        assertEquals("node", song(direct))
+        assertEquals("/api/tracks/7/stream?v=song&direct=1&prefer=5", server.takeRequest().target)
+        wish = "server"
+        server.enqueue(MockResponse(body = "server"))
+        assertEquals("server", song(direct))
+        assertEquals("/api/tracks/7/stream?v=song&direct=1&prefer=server", server.takeRequest().target)
+    }
+
+    @Test
     fun `reads error codes`() = runBlocking {
         server.enqueue(MockResponse(code = 409, body = """{"error": {"code": "not_active", "message": "x"}}"""))
         val error = runCatching { api.send("GET", "/api/player") }.exceptionOrNull() as ApiException

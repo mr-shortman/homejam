@@ -9,14 +9,14 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from homejam.config import Settings
-from homejam.db import make_engine
+from homejam.library_file import open_file
 from homejam.main import create_app
-from homejam.migrate import alembic_config
+from homejam.migrate import sqlite_config
 from homejam.models import (
     Artist,
     Base,
@@ -73,7 +73,7 @@ EXPECTED_TABLES = {
     "node_samples",
     "backup_runs",
     "server_state",
-    "tracks_fts",
+    "track_search",
     "alembic_version",
 }
 
@@ -111,15 +111,10 @@ def make_track(
 def test_all_tables_created(client: TestClient) -> None:
     with app_for(client).state.sessionmaker() as session:
         names = {
-            row[0] for row in session.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'"))
+            row[0]
+            for row in session.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))
         }
     assert names >= EXPECTED_TABLES
-
-
-def test_pragmas_on_session_connection(client: TestClient) -> None:
-    with app_for(client).state.sessionmaker() as session:
-        assert session.execute(text("PRAGMA journal_mode")).scalar() == "wal"
-        assert session.execute(text("PRAGMA foreign_keys")).scalar() == 1
 
 
 def test_duplicate_youtube_id(client: TestClient) -> None:
@@ -244,27 +239,9 @@ def test_deleting_track_cascades(client: TestClient) -> None:
         assert session.execute(text("SELECT track_id FROM import_job_items")).all() == [(None,)]
 
 
-def test_fts_prefix_and_diacritics(client: TestClient) -> None:
-    with app_for(client).state.sessionmaker() as session:
-        session.execute(
-            text("INSERT INTO tracks_fts(rowid, title, artist, album) VALUES (1, 'Halo', 'Beyoncé', NULL)")
-        )
-        session.commit()
-        rows = (
-            session.execute(text("SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH '\"beyo\"*'"))
-            .scalars()
-            .all()
-        )
-    assert rows == [1]
-
-
-def _skip_fts(table_name: str | None, referrers: Any, parent_names: Any) -> bool:
-    return not (table_name or "").startswith("tracks_fts")
-
-
 def test_models_match_migration(client: TestClient) -> None:
     with app_for(client).state.engine.connect() as connection:
-        context = MigrationContext.configure(connection, opts={"include_name": _skip_fts})
+        context = MigrationContext.configure(connection)
         assert compare_metadata(context, Base.metadata) == []
 
 
@@ -430,14 +407,14 @@ def make_spotify_track(
 def test_startup_creates_spotify_schema(client: TestClient) -> None:
     with app_for(client).state.engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        columns = {row[1] for row in connection.execute(text("PRAGMA table_info(playlists)"))}
-    assert version == "0035"
+        columns = {column["name"] for column in inspect(connection).get_columns("playlists")}
+    assert version == "0036"
     assert "source_spotify_playlist_id" in columns
 
 
 def test_upgrade_from_0001_preserves_data(tmp_path: Any) -> None:
-    engine = make_engine(tmp_path / "upgrade.db")
-    config = alembic_config(engine)
+    engine = open_file(tmp_path / "upgrade.db")
+    config = sqlite_config(engine)
     command.upgrade(config, "0001")
     with engine.begin() as connection:
         connection.execute(
@@ -513,8 +490,8 @@ def test_upgrade_from_0001_preserves_data(tmp_path: Any) -> None:
 
 
 def test_migration_0004_adds_and_drops_source_added_at(tmp_path: Any) -> None:
-    engine = make_engine(tmp_path / "added-at.db")
-    config = alembic_config(engine)
+    engine = open_file(tmp_path / "added-at.db")
+    config = sqlite_config(engine)
     command.upgrade(config, "0004")
     with engine.connect() as connection:
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0004"
@@ -530,8 +507,8 @@ def test_migration_0004_adds_and_drops_source_added_at(tmp_path: Any) -> None:
 
 
 def test_migration_0005_adds_and_drops_soundcloud_url(tmp_path: Any) -> None:
-    engine = make_engine(tmp_path / "soundcloud.db")
-    config = alembic_config(engine)
+    engine = open_file(tmp_path / "soundcloud.db")
+    config = sqlite_config(engine)
     command.upgrade(config, "0005")
     with engine.connect() as connection:
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0005"
@@ -673,8 +650,8 @@ def test_startup_empties_tmp_dir(settings: Settings) -> None:
 
 
 def test_migrations_0006_and_0007_add_and_drop_sessions_and_bridges(tmp_path: Any) -> None:
-    engine = make_engine(tmp_path / "devices.db")
-    config = alembic_config(engine)
+    engine = open_file(tmp_path / "devices.db")
+    config = sqlite_config(engine)
     command.upgrade(config, "0005")
     with engine.begin() as connection:
         connection.execute(

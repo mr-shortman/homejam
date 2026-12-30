@@ -4,6 +4,9 @@ Imports know nothing of it: the worker keeps an original under its id in the dat
 compares what the library says with where the files are. So the first run also moves everything from before,
 and a new title, another cover or a merged artist needs no code of its own to reach the files.
 
+A download that is AAC has only one file. It is played from here without its tags (`m4a.py`), so the one under
+its id goes when it is filed. That includes those from before originals were kept.
+
 What stays under its id: private songs, because everybody with access to the folder could see them, and the
 whole audio of cut songs, which is not the song. Files of users keep every byte. Downloads have no tags of
 their own and get those of the library, so that other programs know what they are."""
@@ -18,13 +21,14 @@ import secrets
 import shutil
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload, sessionmaker
 
-from homejam import media, paths
+from homejam import m4a, media, originals, paths
 from homejam.config import Settings
 from homejam.db import begin_write
 from homejam.models import Album, LibraryFile, Track
@@ -75,6 +79,11 @@ class _Song:
     track_number: int | None
     year: int | None
     cover_id: str | None
+
+    @property
+    def is_single(self) -> bool:
+        """The original is what listeners get, only with tags."""
+        return not self.uploaded and self.codec == "aac"
 
     @property
     def number(self) -> tuple[int, int] | None:
@@ -183,7 +192,7 @@ class Filer:
                 root.mkdir(parents=True, exist_ok=True)
             ready = root.is_dir() and os.access(root, os.W_OK | os.X_OK)
             if ready and has_files:
-                ready = any(not entry.name.startswith(".") for entry in os.scandir(root))
+                ready = not originals.is_library_away(self.settings)
         except OSError:
             ready = False
         if not ready and not self._complained:
@@ -229,14 +238,16 @@ class Filer:
     # --- what should be ----------------------------------------------------------------------------------
 
     def _songs(self, db: Session, source_id: str | None = None) -> dict[str, _Song]:
-        """The songs whose originals belong into the library folder, by source."""
+        """The songs whose originals belong into the library folder, by source. Of an upload from before
+        originals were kept there is none, and its AAC file must not be taken for it."""
+        from_before = and_(Track.uploaded.is_(False), Track.codec == "aac", Track.file_path.is_not(None))
         statement = (
             select(Track)
             .where(
                 Track.private_to.is_(None),
                 Track.temporary_until.is_(None),
                 Track.source_id.is_(None),
-                Track.source_audio.is_not(None),
+                or_(Track.source_audio.is_not(None), from_before),
                 Track.status != "failed",
             )
             .options(
@@ -255,7 +266,7 @@ class Filer:
                 track_id=track.id,
                 source_id=track.youtube_id,
                 uploaded=track.uploaded,
-                codec=(track.source_audio or {}).get("codec", ""),
+                codec=(track.source_audio or {"codec": track.codec}).get("codec") or "",
                 title=track.title,
                 artists=(track.artist.name, *(guest.name for guest in track.guests)),
                 album=album.title if album is not None else None,
@@ -266,18 +277,19 @@ class Filer:
             )
         return songs
 
-    def _own(self, source_id: str) -> Path:
-        return paths.absolute(self.settings, paths.original_rel_path(source_id))
+    def _own(self, source_id: str, *, is_single: bool) -> Path:
+        rel_path = paths.audio_rel_path if is_single else paths.original_rel_path
+        return paths.absolute(self.settings, rel_path(source_id))
 
     def _gets_tags(self, song: _Song) -> bool:
         return not song.uploaded and media.tagged_suffix(song.codec) is not None
 
     def _needs_work(self, song: _Song, row: LibraryFile | None) -> bool:
         # Songs in music folders and those from before originals were kept have none.
-        if self._own(song.source_id).is_file():
+        if self._own(song.source_id, is_single=song.is_single).is_file():
             return True
         if row is None:
-            return False
+            return song.is_single and self._is_lost(song)
         if self._gets_tags(song) and row.tags != song.tags_hash:
             return True
         return not _is_place(row.path, song.stem)
@@ -286,14 +298,24 @@ class Filer:
 
     def _file(self, song: _Song, row: LibraryFile | None) -> int:
         root = self._root
-        own = self._own(song.source_id)
+        if song.is_single and row is None and self._find_again(song):
+            # The server stopped before it was remembered.
+            with self.sessions() as db:
+                row = db.get(LibraryFile, song.source_id)
+        own = self._own(song.source_id, is_single=song.is_single)
         before = root / row.path if row is not None else None
         if before is not None and not before.is_file():
             before = None
-        source = before or own
+        # What listeners have got until now decides about the bytes of an AAC song.
+        source = own if song.is_single and own.is_file() else before or own
         if not source.is_file():
-            return self._find_again(song, row) if row is not None else 0
-        writes = self._gets_tags(song) and (before is None or row is None or row.tags != song.tags_hash)
+            return self._find_again(song)
+        writes = self._gets_tags(song) and (
+            before is None
+            or row is None
+            or row.tags != song.tags_hash
+            or (source == own and not _is_same_song(own, before))
+        )
         staged = root / f".homejam-{secrets.token_hex(6)}"
         try:
             if writes:
@@ -302,7 +324,10 @@ class Filer:
                 if song.cover_id is not None:
                     cover = paths.absolute(self.settings, paths.cover_rel_path(song.cover_id, 600))
                     cover = cover if cover.is_file() else None
-                media.write_tagged(source, staged, song.codec, song.tags, cover)
+                if not song.is_single:
+                    media.write_tagged(source, staged, song.codec, song.tags, cover)
+                elif not m4a.write_tagged(source, staged, song.tags, cover, song.source_id):
+                    raise media.MediaError("The song cannot be sent without its tags")
             elif before is None:
                 self._stage(source, staged)
             suffix = suffix_of(staged if before is None or writes else before, song.codec)
@@ -321,19 +346,23 @@ class Filer:
                 if staged.exists():
                     # Other programs may read them, whatever the server keeps to itself elsewhere.
                     staged.chmod(0o644)
-                if before is None:
-                    os.replace(staged, target)
-                else:
-                    if writes:
-                        os.replace(staged, before)
-                    if before != target:
-                        os.rename(before, target)
                 if stored is None:
                     stored = LibraryFile(source_id=song.source_id)
                     db.add(stored)
                 stored.path = rel_path
                 stored.tags = song.tags_hash if self._gets_tags(song) else None
-                db.commit()
+                with originals.MOVING:
+                    if before is None:
+                        os.replace(staged, target)
+                    else:
+                        if writes:
+                            os.replace(staged, before)
+                        if before != target:
+                            os.rename(before, target)
+                    db.commit()
+            if song.is_single:
+                _sync_folder(target.parent)
+                self._own(song.source_id, is_single=False).unlink(missing_ok=True)
             own.unlink(missing_ok=True)
             if before is not None:
                 self._remove_empty(before.parent)
@@ -382,9 +411,17 @@ class Filer:
                 return rel_path
         raise OSError("No free name")
 
-    def _find_again(self, song: _Song, row: LibraryFile) -> int:
+    def _is_lost(self, song: _Song) -> bool:
+        """The power failed after the song got its name, and the database forgot it."""
+        file = self._root / song.stem.with_name(f"{song.stem.name}.m4a")
+        try:
+            return m4a.id_of(file) is not None
+        except OSError:
+            return False
+
+    def _find_again(self, song: _Song) -> int:
         """The file is not where it was. When the server stopped between moving and remembering, it already
-        has its new name; otherwise somebody took it away, and the song goes on with its AAC file."""
+        has its new name; otherwise somebody took it away."""
         parent = self._root / song.stem.parent
         if not parent.is_dir():
             return 0
@@ -393,9 +430,14 @@ class Filer:
             stored = db.get(LibraryFile, song.source_id)
             for file in sorted(parent.iterdir()):
                 rel_path = file.relative_to(self._root).as_posix()
-                if stored is None or not file.is_file() or not _is_place(rel_path, song.stem):
+                if not file.is_file() or not _is_place(rel_path, song.stem):
+                    continue
+                if (stored is None or song.is_single) and m4a.id_of(file) != song.source_id:
                     continue
                 if db.scalar(select(LibraryFile.source_id).where(LibraryFile.path == rel_path)) is None:
+                    if stored is None:
+                        stored = LibraryFile(source_id=song.source_id)
+                        db.add(stored)
                     stored.path = rel_path
                     stored.tags = None
                     db.commit()
@@ -406,17 +448,22 @@ class Filer:
         """Nobody has the song any more, or it became private or cut: then the original goes back under its
         id."""
         file = self._root / row.path
-        own = self._own(source_id)
+        # One that got tags here and is the only file of its song.
+        song = m4a.view(file) if row.tags is not None and file.suffix == ".m4a" and file.is_file() else None
+        own = self._own(source_id, is_single=song is not None)
         if keep and file.is_file() and not own.is_file():
             own.parent.mkdir(parents=True, exist_ok=True)
             part = own.with_name(f"{own.name}.{secrets.token_hex(4)}.part")
             try:
-                try:
-                    os.link(file, part)
-                except OSError:
-                    if not paths.has_space(self.settings, file.stat().st_size):
-                        raise
-                    shutil.copyfile(file, part)
+                if song is not None:
+                    self._require_own_space(file)
+                    song.write_to(part)
+                else:
+                    try:
+                        os.link(file, part)
+                    except OSError:
+                        self._require_own_space(file)
+                        shutil.copyfile(file, part)
                 os.replace(part, own)
             finally:
                 part.unlink(missing_ok=True)
@@ -432,6 +479,10 @@ class Filer:
         file.unlink(missing_ok=True)
         self._remove_empty(file.parent)
         return 1
+
+    def _require_own_space(self, file: Path) -> None:
+        if not paths.has_space(self.settings, file.stat().st_size):
+            raise OSError("Not enough free space in the data folder")
 
     def _remove_empty(self, folder: Path) -> None:
         while folder != self._root and folder.is_relative_to(self._root):
@@ -451,6 +502,22 @@ def _is_place(rel_path: str, stem: PurePosixPath) -> bool:
     name = path.name[: -len(path.suffix)] if path.suffix else path.name
     match = _NUMBERED.fullmatch(name)
     return name == stem.name or (match is not None and match[1] == stem.name)
+
+
+def _is_same_song(first: Path, second: Path) -> bool:
+    """Whether listeners get the same bytes of both."""
+    ours, theirs = m4a.view(first), m4a.view(second)
+    return ours is not None and theirs is not None and ours.etag == theirs.etag
+
+
+def _sync_folder(folder: Path) -> None:
+    """The new name is on the disk before the old file goes, also when the power fails then."""
+    with suppress(OSError):
+        opened = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(opened)
+        finally:
+            os.close(opened)
 
 
 def _is_same_file(first: Path, second: Path) -> bool:

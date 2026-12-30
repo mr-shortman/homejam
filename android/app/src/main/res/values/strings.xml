@@ -405,6 +405,11 @@
     <string name="crossfade_length">Length of the crossfade</string>
     <string name="crossfade_note">The end of a song and the beginning of the next one sound together.</string>
     <string name="offline">Offline</string>
+    <string name="song_source">Songs come first from</string>
+    <string name="song_source_note">Only on this device, from the next song on. When this source is gone, full or does not have a song, another one steps in. Private songs always come from the main server.</string>
+    <string name="song_source_auto">Automatic</string>
+    <string name="song_source_server">Main server</string>
+    <string name="song_source_away">%1$s (not reachable now)</string>
     <string name="offline_mode">Offline mode</string>
     <string name="offline_mode_note">This device uses no internet and only plays what is downloaded on it. Other devices cannot control it meanwhile.</string>
     <string name="offline_mode_on">Offline mode is on</string>

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from homejam.api.imports import get_downloader, get_preview_cache
 from homejam.api.instant import SongIn, song_of
 from homejam.api.player import DeviceType
-from homejam.db import get_db
+from homejam.db import get_db, nocase
 from homejam.downloader import Downloader
 from homejam.importer import PreviewCache
 from homejam.models import Track, User
@@ -342,7 +342,7 @@ def may_prepare(request: Request) -> bool:
 @router.get("/party/users", response_model=list[UserRefOut])
 def list_users(user: User = Depends(current_user), db: Session = Depends(get_db)) -> Any:
     """Who can be invited: everybody else on this server."""
-    return db.scalars(select(User).where(User.id != user.id).order_by(User.username)).all()
+    return db.scalars(select(User).where(User.id != user.id).order_by(nocase(User.username))).all()
 
 
 @router.post("/party/invitations", response_model=PartyViewOut)

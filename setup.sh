@@ -21,7 +21,7 @@ APP_ID=1000
 # Settings without a question, only taken over from the environment.
 UNASKED="TRAEFIK_NETWORK_PREFIX DOWNLOAD_PAUSE_S SEARCH_PAUSE_S IMPORT_SCAN_SECONDS MUSIC_SCAN_MINUTES MUSIC_COPIES_GB KEEP_DELETED_DAYS LOG_LEVEL"
 # Answers that can be given in the environment instead. Compose would prefer them to .env, so they are taken out of there.
-KEYS="ACCESS PUBLIC_URL SESSION_SECRET COMPOSE_FILE PROXY_NETWORK TRUSTED_PROXIES TRAEFIK_HOST TRAEFIK_ENTRYPOINT TRAEFIK_CERTRESOLVER
+KEYS="DATABASE_URL POSTGRES_PASSWORD ACCESS PUBLIC_URL SESSION_SECRET COMPOSE_FILE PROXY_NETWORK TRUSTED_PROXIES TRAEFIK_HOST TRAEFIK_ENTRYPOINT TRAEFIK_CERTRESOLVER
 HOMEJAM_DATA HOMEJAM_MEDIA HOMEJAM_PORT HOMEJAM_VERSION HOMEJAM_ANDROID MAX_PARALLEL_DOWNLOADS MAX_PARALLEL_UPLOADS MIN_FREE_SPACE_MB SOUND_SEARCH
 MUSIC_FOLDER MUSIC_FOLDER_2 MUSIC_FOLDER_3 MUSIC_FOLDER_4 MUSIC_FOLDER_5 LIBRARY_FOLDER
 IMPORT_FOLDER IMPORT_USER IMPORT_USER_ID IMPORT_PRIVATE ADMIN_USER ADMIN_PASSWORD
@@ -30,7 +30,8 @@ KEEP_MUSIC MUSIC_MAX_GB NODE_PUBLIC_URL NODE_PORT NODE_PROXY EXISTING_MUSIC
 SERVER_URL ANALYZER_SERVER_URL BRIDGE_NAME BRIDGE_TOKEN LOCAL_OUTPUT LOCAL_NAME SNAPSERVER SNAPSERVER_BUFFER SNAPSERVER_FIFO SNAPSERVER_FIFO_HOST LAN_IP HTTP_PORT
 ANALYZER_NAME ANALYZER_TOKEN DEVICE THREADS DESCRIPTIONS BACKUP_FOLDER RESTIC_REPOSITORY $UNASKED"
 
-YES=false BUILD=false GERMAN=false
+YES=false BUILD=false GERMAN=false UPGRADE=false
+SERVER_TRIES=90 SERVER_START=""
 DOCKER="" TMP="" APP_TOKEN="" API_URL="" API_BODY="" API_STATUS="" REPLY_VALUE=""
 FOUND_ID="" FOUND_NAME="" FOUND_KIND="" FOUND_ON_HOST=false
 SNAP_ID="" SNAP_NAME=""
@@ -131,9 +132,9 @@ choose() {
 # --------------------------------------------------------------------------------------------------------- .env
 
 env_get() {
-  local line value
-  [[ -f .env ]] || return 0
-  line=$(grep -E "^$1=" .env | tail -n 1) || return 0
+  local line value file=${2:-.env}
+  [[ -f $file ]] || return 0
+  line=$(grep -E "^$1=" "$file" | tail -n 1) || return 0
   value=${line#*=}
   case $value in
     \'*\') value=${value#\'} value=${value%\'} ;;
@@ -172,7 +173,11 @@ add_part() {
   has_part "$1" && return
   parts=$(env_get COMPOSE_FILE)
   # The others extend it, so it comes first.
-  if [[ $1 == compose.yaml ]]; then parts=$1${parts:+:$parts}; else parts=${parts:+$parts:}$1; fi
+  case $1 in
+    compose.yaml) parts=$1${parts:+:$parts} ;;
+    compose.postgres.yaml) parts=${parts/compose.yaml/compose.yaml:compose.postgres.yaml} ;;
+    *) parts=${parts:+$parts:}$1 ;;
+  esac
   env_set COMPOSE_FILE "$parts"
 }
 drop_part() {
@@ -301,18 +306,71 @@ in_clone() { [[ -f docker/Dockerfile && -d backend && -d frontend ]]; }
 
 image() { local version; version=$(env_get HOMEJAM_VERSION); printf '%s:%s' "$IMAGES" "${version:-latest}"; }
 
+database_host() {
+  local host
+  host=$(env_get DATABASE_URL)
+  host=${host#*://}
+  host=${host%%[/?#]*}
+  printf '%s' "${host##*@}"
+}
+
+ask_database() {
+  local url
+  url=$(env_get DATABASE_URL)
+  if ! given DATABASE_URL; then
+    if $YES || [[ -n $url ]] || ! confirm "Use an external PostgreSQL database?" "Eine externe PostgreSQL-Datenbank verwenden?" no; then return; fi
+  fi
+  ask_secret DATABASE_URL "DATABASE_URL of an empty database" "DATABASE_URL einer leeren Datenbank"
+  if [[ $REPLY_VALUE == "$url" ]]; then return; fi
+  if has_server && [[ -n $(env_get SESSION_SECRET) && $(env_get SESSION_SECRET) != change-me ]]; then
+    die "Changing databases would leave the library behind. Move it with a snapshot first, see docs/server.md, Database." "Die Bibliothek bliebe in der bisherigen Datenbank. Ziehe sie zuerst mit einer Sicherung um, siehe docs/server.md, Database."
+  fi
+  case $REPLY_VALUE in
+    postgres://* | postgresql://*) env_set DATABASE_URL "$REPLY_VALUE"; drop_part compose.postgres.yaml ;;
+    *) die "Expected a PostgreSQL URL." "Eine PostgreSQL-Adresse wird benötigt." ;;
+  esac
+}
+
+# Also for installations from before PostgreSQL, whichever command starts the server.
+prepare_database() {
+  if ! has_server; then return; fi
+  if [[ ! -f compose.postgres.yaml ]]; then
+    fetch_files
+    [[ -f compose.postgres.yaml ]] || die "Missing compose.postgres.yaml. Run ./setup.sh update." "compose.postgres.yaml fehlt. Rufe ./setup.sh update auf."
+  fi
+  if [[ -n $(env_get DATABASE_URL) ]]; then
+    if has_part compose.postgres.yaml; then
+      die "Choose either DATABASE_URL or compose.postgres.yaml in .env." "Wähle in .env entweder DATABASE_URL oder compose.postgres.yaml."
+    fi
+    return
+  fi
+  if [[ -z $(env_get POSTGRES_PASSWORD) ]]; then
+    env_set POSTGRES_PASSWORD "${PRE_POSTGRES_PASSWORD:-$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')}"
+  fi
+  add_part compose.postgres.yaml
+}
+
+stop_server() {
+  if has_part compose.postgres.yaml; then dc stop homejam postgres; else dc stop homejam; fi
+}
+
 # get_images [missing|always]
 get_images() {
+  prepare_database
   if given HOMEJAM_VERSION; then env_set HOMEJAM_VERSION "$PRE_HOMEJAM_VERSION"; fi
   if $BUILD; then env_set HOMEJAM_VERSION local; fi
   if [[ $(env_get HOMEJAM_VERSION) == local ]]; then
     in_clone || die "Images can only be built in a clone of the repository." "Images lassen sich nur in einem Klon des Repositorys bauen."
     say "Building the images, this takes some minutes …" "Baue die Images, das dauert einige Minuten …"
     dc build
+    UPGRADE=false
     return
   fi
   say "Loading the images …" "Lade die Images …"
-  if dc pull --policy "$1"; then return; fi
+  if $UPGRADE; then
+    case $(env_get HOMEJAM_VERSION) in "" | latest) set -- always ;; esac
+  fi
+  if dc pull --policy "$1"; then UPGRADE=false; return; fi
   if in_clone && confirm "The finished images cannot be loaded. Build them here?" "Die fertigen Images lassen sich nicht laden. Hier bauen?" yes; then
     BUILD=true
     get_images "$1"
@@ -355,11 +413,15 @@ in_folder() {
   $DOCKER run --rm -i --network none --user "$2" --entrypoint sh -v "$1:/folder" -w /folder "$(image)" -c "$3" sh $MEDIA_PARTS
 }
 
-# The same with the data folder at /data, and the one of the audio at /media when it is another one.
+# Where the songs have readable names, when that is a folder of its own.
+library_folder() { if has_part compose.library.yaml; then env_get LIBRARY_FOLDER; fi; }
+
+# The same with the data folder at /data, and the one of the audio at /media and /library when they are others.
 in_data() {
   local mounts
   mounts=(-v "$(absolute "$(data_folder)"):/data")
   if is_split; then mounts=("${mounts[@]}" -v "$(absolute "$(media_folder)"):/media"); fi
+  if [[ -n $(library_folder) ]]; then mounts=("${mounts[@]}" -v "$(library_folder):/library"); fi
   # shellcheck disable=SC2086
   $DOCKER run --rm -i --network none --user "$1" --entrypoint sh "${mounts[@]}" "$(image)" -c "$2" sh $MEDIA_PARTS
 }
@@ -417,24 +479,36 @@ check_name() {
 }
 
 start() {
+  if $UPGRADE; then get_images missing; else prepare_database; fi
   dc config --quiet || die "The settings in $PWD/.env do not fit together." "Die Einstellungen in $PWD/.env passen nicht zusammen."
   check_name
-  if has_server; then prepare_data; fi
+  if has_server; then
+    prepare_data
+    SERVER_TRIES=90
+    if [[ -n $(in_data 0:0 'ls /data/homejam.db 2>/dev/null' </dev/null) ]]; then
+      say "Converting homejam.db to PostgreSQL. This can take several minutes." "Übernehme homejam.db in PostgreSQL. Das kann einige Minuten dauern."
+      SERVER_TRIES=1800
+    fi
+  fi
+  SERVER_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   dc up -d --remove-orphans || die "Docker could not start everything, see above. Change the settings with: ./setup.sh server" "Docker konnte nicht alles starten, siehe oben. Einstellungen änderst du mit: ./setup.sh server"
 }
 
 wait_for_server() {
   local try
-  for ((try = 0; try < 90; try++)); do
+  for ((try = 0; try < SERVER_TRIES; try++)); do
     if dc exec -T homejam python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" >/dev/null 2>&1; then
       ok "The server runs" "Der Server läuft"
       return
     fi
     # It names the wrong setting and tries again and again; waiting does not help.
-    if [[ $(dc logs --tail 3 homejam 2>/dev/null) == *"Homejam cannot start"* ]]; then break; fi
+    if [[ $(dc logs --since "$SERVER_START" --tail 3 homejam 2>/dev/null) == *"Homejam cannot start"* ]]; then break; fi
     sleep 1
   done
   dc logs --tail 5 --no-log-prefix homejam >&2 || true
+  if ((SERVER_TRIES > 90)); then
+    warn "To go back, stop the containers, set the previous HOMEJAM_VERSION and use the original homejam.db (before-….db after conversion). See docs/server.md, Updates." "Zum Zurückgehen die Container stoppen, die vorige HOMEJAM_VERSION setzen und die ursprüngliche homejam.db verwenden (nach der Übernahme before-….db). Siehe docs/server.md, Updates."
+  fi
   die "The server does not start. Its last lines are above, more with: ./setup.sh logs homejam" "Der Server startet nicht. Seine letzten Zeilen stehen oben, mehr mit: ./setup.sh logs homejam"
 }
 
@@ -988,7 +1062,7 @@ ask_data() {
     if $YES; then ask_places; else ask_places apart; fi
     if same_places; then return; fi
     get_images missing
-    if [[ -n $(in_data 0:0 'ls /data/homejam.db 2>/dev/null' </dev/null) ]]; then move_data; return; fi
+    if [[ -n $(env_get DATABASE_URL) || -n $(in_data 0:0 'ls -d /data/homejam.db /data/postgres 2>/dev/null' </dev/null) ]]; then move_data; return; fi
   else
     ask_places
   fi
@@ -1011,7 +1085,7 @@ move_data() {
   new_data=$(absolute "$NEW_DATA") new_media=$(absolute "$NEW_MEDIA")
   $DOCKER run --rm --network none --entrypoint python "$(image)" -c 'import homejam.relocate' </dev/null >/dev/null 2>&1 ||
     die "This version of the server cannot move its library yet. Update first: ./setup.sh update" "Diese Version des Servers kann ihre Bibliothek noch nicht verschieben. Aktualisiere zuerst: ./setup.sh update"
-  if [[ $new_data != "$data" && -d $new_data && -n $(in_folder "$new_data" 0:0 '[ -e .homejam-move ] || ls homejam.db 2>/dev/null' </dev/null) ]]; then
+  if [[ $new_data != "$data" && -d $new_data && -n $(in_folder "$new_data" 0:0 '[ -e .homejam-move ] || ls -d homejam.db postgres 2>/dev/null' </dev/null) ]]; then
     warn "There is a library in $new_data already." "In $new_data liegt schon eine Bibliothek."
     confirm "Switch to it and leave the present one where it is?" "Zu ihr wechseln und die jetzige liegen lassen?" no || die "Nothing was changed. Choose an empty folder." "Es wurde nichts geändert. Wähle einen leeren Ordner."
     set_folders "$NEW_DATA" "$NEW_MEDIA"
@@ -1035,9 +1109,9 @@ move_data() {
   confirm "Move the library? The music plays on until the end, then the server stops shortly." "Die Bibliothek verschieben? Die Musik läuft bis zum Schluss weiter, dann hält der Server kurz an." yes || die "Nothing was changed." "Es wurde nichts geändert."
   say "Copying …" "Kopiere …"
   relocate copy "$data" "$media" || die "Copying did not work, see above. The server runs on as before; run the command again to go on." "Das Kopieren hat nicht geklappt, siehe oben. Der Server läuft weiter wie bisher; rufe den Befehl noch einmal auf, um weiterzumachen."
-  dc stop homejam
+  stop_server
   if ! relocate finish "$data" "$media"; then
-    dc start homejam || true
+    dc up -d homejam || true
     die "Moving did not work, see above. The server runs again as before." "Das Verschieben hat nicht geklappt, siehe oben. Der Server läuft wieder wie bisher."
   fi
   (umask 077; cp .env .env.before-move)
@@ -1056,7 +1130,7 @@ move_data() {
     ok "Deleted" "Gelöscht"
   else
     say "The old copies are still there. When everything works, delete them:" "Die alten Kopien sind noch da. Wenn alles läuft, lösche sie:"
-    if [[ $data != "$new_data" ]]; then show_command "sudo rm -rf $(printf %q "$data")/{homejam.db*,covers,backups,models,apps,cookies.txt}"; fi
+    if [[ $data != "$new_data" ]]; then show_command "sudo rm -rf $(printf %q "$data")/{homejam.db*,postgres,covers,backups,models,apps,cookies.txt}"; fi
     if [[ $media != "$new_media" ]]; then show_command "sudo rm -rf $(printf %q "$media")/{${MEDIA_PARTS// /,},tmp}"; fi
   fi
 }
@@ -1180,7 +1254,7 @@ ask_sound_search() {
 }
 
 cmd_server() {
-  local access port now part parts traefik_text from_file=false
+  local access port now part parts traefik_text from_file=false more=false
   need_docker
   adopt_running
   find_proxy
@@ -1239,7 +1313,12 @@ cmd_server() {
   if [[ -n $now && $now != "$PUBLIC" && -n $(env_get SESSION_SECRET) ]]; then
     warn "A new address: everybody logs in again, and the apps need it under Settings → Account." "Eine neue Adresse: Alle melden sich neu an, und die Apps brauchen sie unter Einstellungen → Konto."
   fi
+  if given DATABASE_URL; then ask_database; fi
   ask_data
+  if $YES || confirm "More settings (database, music folders, limits, search by sound)?" "Weitere Einstellungen (Datenbank, Musikordner, Grenzen, Suche nach Klang)?" no; then
+    more=true
+    if ! given DATABASE_URL; then ask_database; fi
+  fi
   env_set PUBLIC_URL "$PUBLIC"
   if [[ $port == 8000 ]]; then env_set HOMEJAM_PORT ""; else env_set HOMEJAM_PORT "$port"; fi
   now=$(env_get SESSION_SECRET)
@@ -1267,7 +1346,7 @@ cmd_server() {
     env_set PROXY_NETWORK ""
   fi
 
-  if $YES || confirm "More settings (music folders, limits, search by sound)?" "Weitere Einstellungen (Musikordner, Grenzen, Suche nach Klang)?" no; then
+  if $more; then
     ask_folders
     ask_import
     ask_env MAX_PARALLEL_DOWNLOADS "Downloads at the same time" "Downloads gleichzeitig" 2
@@ -1882,6 +1961,11 @@ cmd_status() {
   dc ps -a --format 'table {{.Service}}\t{{.Status}}\t{{.Image}}'
   if has_server; then
     printf '\n%s %s\n' "$(t "Address:" "Adresse:")" "$(env_get PUBLIC_URL)"
+    if has_part compose.postgres.yaml; then
+      say "Database: local PostgreSQL" "Datenbank: lokales PostgreSQL"
+    elif [[ -n $(env_get DATABASE_URL) ]]; then
+      say "Database: external PostgreSQL ($(database_host))" "Datenbank: externes PostgreSQL ($(database_host))"
+    fi
     printf '%s %s (%s MB %s)\n' "$(t "Data:" "Daten:")" "$(absolute "$(data_folder)")" "$(free_mb "$(absolute "$(data_folder)")")" "$(t free frei)"
     if is_split; then printf '%s %s (%s MB %s)\n' "$(t "Music:" "Musik:")" "$(absolute "$(media_folder)")" "$(free_mb "$(absolute "$(media_folder)")")" "$(t free frei)"; fi
     if running homejam && connect_api "$(env_get PUBLIC_URL)" && [[ $API_BODY == *'"setup_required":true'* ]]; then show_setup_link; fi
@@ -1951,7 +2035,8 @@ backup_now() {
   (umask 077; mkdir -p "$folder")
   folder=$(cd "$folder" && pwd)
   case $folder/ in "$(absolute "$(data_folder)")"/* | "$(absolute "$(media_folder)")"/*) die "This folder is part of the backup itself." "Dieser Ordner gehört selbst zum Backup." ;; esac
-  size=$(in_data 0:0 'cd /media && for part; do shift; [ ! -e "$part" ] || set -- "$@" "$part"; done; du -smc /data "$@" | tail -n 1 | cut -f1' </dev/null)
+  if [[ -n $(library_folder) ]]; then case $folder/ in "$(library_folder)"/*) die "This folder is part of the backup itself." "Dieser Ordner gehört selbst zum Backup." ;; esac; fi
+  size=$(in_data 0:0 'for part; do shift; [ ! -e "/media/$part" ] || set -- "$@" "/media/$part"; done; [ ! -d /library ] || set -- "$@" /library; du -smc --exclude=/data/postgres /data "$@" | tail -n 1 | cut -f1' </dev/null)
   free=$(free_mb "$folder")
   if ((size + 100 > free)); then die "The backup needs up to $size MB, only $free MB are free." "Das Backup braucht bis zu $size MB, frei sind nur $free MB."; fi
   file=$folder/homejam-$(date +%Y-%m-%d-%H%M%S).tar
@@ -1959,7 +2044,7 @@ backup_now() {
   # The live database stays out: a copy of it while it is written to can be damaged. The snapshot is complete.
   mounts=(-v "$(absolute "$(data_folder)"):/homejam/data:ro" -v "$PWD/.env:/homejam/.env:ro")
   names=(.env data)
-  skip=(--exclude=data/tmp --exclude=data/transfer --exclude=data/transfer-library --exclude=data/restore --exclude=data/restic-cache '--exclude=data/before-*' '--exclude=data/homejam.db*' '--exclude=data/backups/homejam-*.db')
+  skip=(--exclude=data/postgres --exclude=data/tmp --exclude=data/transfer --exclude=data/transfer-library --exclude=data/restore --exclude=data/restic-cache '--exclude=data/before-*' '--exclude=data/homejam.db*' '--exclude=data/backups/homejam-*.db')
   if is_split; then
     mounts=("${mounts[@]}" -v "$(absolute "$(media_folder)"):/homejam/media:ro")
     for part in $MEDIA_PARTS; do
@@ -1967,6 +2052,11 @@ backup_now() {
       # Old copies from before a move.
       skip=("${skip[@]}" "--exclude=data/$part")
     done
+  fi
+  # Most songs have no other file than the one with the readable name.
+  if [[ -n $(library_folder) ]]; then
+    mounts=("${mounts[@]}" -v "$(library_folder):/homejam/library:ro")
+    names=("${names[@]}" library)
   fi
   (
     umask 077
@@ -2046,6 +2136,10 @@ restore_node() {
     names=$(printf '%s\n' "$key" | restore_tool -v "$source:/repository:ro" -- fetch /repository) || die "It did not work, see above. The same command goes on where it stopped." "Das hat nicht geklappt, siehe oben. Derselbe Befehl macht dort weiter."
   fi
   $YES || confirm "The backup is here. The present data goes to a folder \"before-…\" next to it. Go on?" "Das Backup ist da. Die jetzigen Daten kommen in einen Ordner „before-…“ daneben. Weiter?" no || exit 1
+  if [[ -n $(env_get DATABASE_URL) ]]; then
+    confirm "Save and replace the external database on $(database_host)?" "Externe Datenbank auf $(database_host) sichern und ersetzen?" no ||
+      die "Restoring to an external database needs confirmation without --yes." "Für eine externe Datenbank ist eine Bestätigung ohne --yes nötig."
+  fi
   restore_tool -- ready </dev/null || die "The backup cannot be used, see above. Nothing was changed." "Das Backup lässt sich nicht benutzen, siehe oben. Nichts wurde geändert."
   dc stop homejam
   before=$(restore_tool -- apply </dev/null) || die "It did not work, see above. The same command goes on: ./setup.sh restore-apply" "Das hat nicht geklappt, siehe oben. Weiter geht es mit: ./setup.sh restore-apply"
@@ -2059,12 +2153,18 @@ restore_tool() {
   if has_part compose.library.yaml; then options=("${options[@]}" -v "$(env_get LIBRARY_FOLDER):/library" -e LIBRARY_FOLDER=/library); fi
   while [[ $1 != -- ]]; do options=("${options[@]}" "$1"); shift; done
   shift
-  $DOCKER run --rm -i --network none --user 0:0 --entrypoint python "${options[@]}" "$(image)" -m homejam.restore "$@"
+  # Only these two need the server's database credentials and networks. The service drops all capabilities.
+  if [[ $1 == apply || $1 == set-aside ]]; then
+    if has_part compose.postgres.yaml; then dc up -d --wait postgres >&2 || return 1; fi
+    dc run --rm -T --no-deps --user 0:0 --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add CHOWN --entrypoint python homejam -m homejam.restore "$@"
+  else
+    $DOCKER run --rm -i --network none --user 0:0 --entrypoint python "${options[@]}" "$(image)" -m homejam.restore "$@"
+  fi
 }
 
 finish_restore() {
   local secret
-  in_data 0:0 "chown -R $APP_ID:$APP_ID /data && chmod 700 /data && chmod 600 /data/homejam.db" </dev/null
+  in_data 0:0 "find /data -path /data/postgres -prune -o -exec chown -h $APP_ID:$APP_ID {} + && chmod 700 /data && chmod 600 /data/homejam.db" </dev/null
   if is_split; then
     own_media "$(absolute "$(media_folder)")"
     # What was there before, and music folders that wait.
@@ -2101,7 +2201,7 @@ is_node_folder() {
 }
 
 cmd_restore() {
-  local file=${1:-} folder old now secret places
+  local file=${1:-} folder old now secret places names library saved media="" move_library=false
   if [[ $file == node ]] || is_node_folder "$file"; then restore_node "$file"; return; fi
   [[ -n $file ]] || die "Usage: ./setup.sh restore FILE | node | FOLDER OF A NODE" "Aufruf: ./setup.sh restore DATEI | node | ORDNER EINER NODE"
   if [[ -d $file ]]; then die "This folder has no backups of a node: $file" "In diesem Ordner sind keine Backups einer Node: $file"; fi
@@ -2111,38 +2211,90 @@ cmd_restore() {
   tar -xOf "$file" .env >"$TMP/env"
   if [[ ! -f .env ]]; then
     (umask 077; cp "$TMP/env" .env)
+    # An old snapshot needs the current server even if its installation pinned an old image.
+    if ! has_part compose.postgres.yaml && [[ -z $(env_get DATABASE_URL) ]]; then
+      env_set HOMEJAM_VERSION ""
+      UPGRADE=true
+    fi
+    # Never reconnect to the source computer's database from a backup.
+    if [[ -n $(env_get DATABASE_URL) ]]; then
+      say "Restoring to a new local database. The external one stays as it is." "Hole die Bibliothek in eine neue lokale Datenbank. Die externe bleibt unverändert."
+      env_set DATABASE_URL ""
+    fi
     # On a new computer the data goes next to these files.
     set_folders ./data ./data
+    env_set LIBRARY_FOLDER ""
+    drop_part compose.library.yaml
   fi
   has_server || add_part compose.yaml
   folder=$(absolute "$(data_folder)")
   get_images missing
+  check_name
   now=before-$(date +%Y-%m-%d-%H%M%S)
+  old=""
   if [[ -d $folder && -n $(in_folder "$folder" 0:0 'ls -A' </dev/null) ]]; then
     old=$folder.$now
     $YES || confirm "The present data goes to $old. Go on?" "Die jetzigen Daten kommen nach $old. Weiter?" no || exit 1
-    dc stop homejam
+  fi
+  if is_split; then
+    media=$(absolute "$(media_folder)")
+    if [[ -d $media && -n $(in_folder "$media" 0:0 'ls -d "$@" 2>/dev/null' </dev/null) ]]; then
+      $YES || confirm "The present music goes to $media/$now. Go on?" "Die jetzige Musik kommt nach $media/$now. Weiter?" no || exit 1
+    else
+      media=""
+    fi
+  fi
+  library=$(library_folder)
+  if [[ -n $library && -n $(in_folder "$library" 0:0 'ls -A' </dev/null) ]]; then
+    $YES || confirm "The present songs go to $library/$now. Go on?" "Die jetzigen Songs kommen nach $library/$now. Weiter?" no || exit 1
+    move_library=true
+  fi
+  if [[ -n $(env_get DATABASE_URL) ]]; then
+    confirm "Save and replace the external database on $(database_host)?" "Externe Datenbank auf $(database_host) sichern und ersetzen?" no ||
+      die "Restoring to an external database needs confirmation without --yes." "Für eine externe Datenbank ist eine Bestätigung ohne --yes nötig."
+  fi
+  stop_server
+  if [[ -n $old ]]; then
     mv "$folder" "$old" 2>/dev/null || as_root mv "$folder" "$old" || die "$folder cannot be renamed. If it is a disk of its own, empty it by hand." "$folder lässt sich nicht umbenennen. Ist es eine eigene Platte, leere sie von Hand."
   fi
   make_folder "$folder"
   # Where the audio goes is decided by this installation, not by the one of the backup.
   places='s,^media/,data/,'
+  names='s,^library\(/\|$\),data/music\1,'
   if is_split; then
     places='s,^data/\(audio\|music\|uploads\)\(/\|$\),media/\1\2,'
+    names='s,^library\(/\|$\),media/music\1,'
     folder=$(absolute "$(media_folder)")
     make_folder "$folder"
-    if [[ -n $(in_folder "$folder" 0:0 'ls -d "$@" 2>/dev/null' </dev/null) ]]; then
-      $YES || confirm "The present music goes to $folder/$now. Go on?" "Die jetzige Musik kommt nach $folder/$now. Weiter?" no || exit 1
-      dc stop homejam
+    if [[ -n $media ]]; then
       in_folder "$folder" 0:0 "mkdir $now && chown $APP_ID:$APP_ID $now && for part; do [ ! -e \"\$part\" ] || mv \"\$part\" $now/ || exit 1; done" </dev/null ||
         die "The music in $folder cannot be set aside." "Die Musik in $folder lässt sich nicht beiseitelegen."
     fi
   fi
+  if [[ -n $library ]]; then
+    names='s,^\(data\|media\)/music\(/\|$\),library\2,'
+    if $move_library; then
+      in_folder "$library" 0:0 "mkdir $now && chown $APP_ID:$APP_ID $now && find . -mindepth 1 -maxdepth 1 ! -name 'before-*' -exec mv {} $now/ ';'" </dev/null ||
+        die "The songs in $library cannot be set aside." "Die Songs in $library lassen sich nicht beiseitelegen."
+    fi
+  fi
   say "Unpacking …" "Packe aus …"
-  in_data 0:0 "tar -xf - -C / --exclude=.env --transform='$places' && cp /data/backups/latest.db /data/homejam.db && chown -R $APP_ID:$APP_ID /data && chmod 700 /data && chmod 600 /data/homejam.db" <"$file"
+  in_data 0:0 "tar -xf - -C / --exclude=.env --exclude=data/postgres --transform='$places;$names'" <"$file"
+  if [[ -n $(env_get DATABASE_URL) ]]; then
+    saved=$(restore_tool -- set-aside </dev/null)
+    if [[ -n $saved ]]; then
+      # The server also names its copy before-DATE.db, possibly in the same second.
+      [[ $saved =~ ^before-[0-9-]+[.]db$ ]] || die "Unexpected name for the saved database." "Unerwarteter Name für die gesicherte Datenbank."
+      in_data 0:0 "mv /data/$saved /data/${saved%.db}-external.db" </dev/null
+      saved=${saved%.db}-external.db
+      say "Previous database: $(data_folder)/$saved" "Vorige Datenbank: $(data_folder)/$saved"
+    fi
+  fi
+  in_data 0:0 "cp /data/backups/latest.db /data/homejam.db && chown -R $APP_ID:$APP_ID /data && chmod 700 /data && chmod 600 /data/homejam.db" </dev/null
   if is_split; then own_media "$folder"; fi
+  if [[ -n $library ]]; then in_folder "$library" 0:0 "chown -R $APP_ID:$APP_ID ." </dev/null; fi
   # The tokens of bridges and analyzers count only with the secret they were made with.
-  secret=$(sed -n 's/^SESSION_SECRET=//p' "$TMP/env" | tail -n 1)
+  secret=$(env_get SESSION_SECRET "$TMP/env")
   env_set SESSION_SECRET "$secret"
   start
   wait_for_server
@@ -2170,7 +2322,7 @@ cmd_help() {
 Aufruf: ./setup.sh [Befehl] [--yes] [--build] [--lang en|de]
 
   (ohne)                Menü
-  server                Server einrichten oder ändern: Adresse, HTTPS, Ordner, Import, Grenzen
+  server                Server einrichten oder ändern: Adresse, HTTPS, Datenbank, Ordner, Import, Grenzen
   bridge                Lautsprecher zu Hause: Chromecast, Sonos, DLNA, Snapcast, Soundkarte
   analyzer              Suche nach Klang
   node                  verschlüsselte Backups eines Servers aufbewahren und Musik für ihn laden, am besten in einem anderen Haus
@@ -2183,6 +2335,7 @@ Aufruf: ./setup.sh [Befehl] [--yes] [--build] [--lang en|de]
   move                  Datenbank oder Musik auf eine andere Platte verschieben
   backup [now|nightly]  Backup, einmal oder jede Nacht
   restore DATEI         ein Backup zurückholen, auch auf einem neuen Rechner
+  restore-apply         unterbrochene Wiederherstellung von einer Node fortsetzen
   restore node          dasselbe von einer Node, oder mit ihrem Ordner statt „node“
   remove                Container entfernen, die Musik bleibt
 
@@ -2199,7 +2352,7 @@ EOF
 Usage: ./setup.sh [command] [--yes] [--build] [--lang en|de]
 
   (none)                menu
-  server                set up or change the server: address, HTTPS, folder, import, limits
+  server                set up or change the server: address, HTTPS, database, folder, import, limits
   bridge                speakers at home: Chromecast, Sonos, DLNA, Snapcast, sound card
   analyzer              search by sound
   node                  keep encrypted backups of a server and load music for it, best in another house
@@ -2212,6 +2365,7 @@ Usage: ./setup.sh [command] [--yes] [--build] [--lang en|de]
   move                  move the database or the music to another disk
   backup [now|nightly]  backup, once or every night
   restore FILE          bring back a backup, also on a new computer
+  restore-apply         resume an interrupted restore from a node
   restore node          the same from a node, or with its folder instead of "node"
   remove                remove the containers, the music stays
 
@@ -2286,7 +2440,8 @@ run() {
     move) cmd_move ;;
     remove) cmd_remove ;;
     start) need_installation; start; if has_server; then wait_for_server; fi ;;
-    stop | restart) need_installation; dc "$command" ;;
+    stop) need_installation; dc stop ;;
+    restart) need_installation; prepare_database; dc stop; start; if has_server; then wait_for_server; fi ;;
     *) die "Unknown command: $command. See ./setup.sh help" "Unbekannter Befehl: $command. Siehe ./setup.sh help" ;;
   esac
 }
@@ -2322,6 +2477,8 @@ main() {
   if [[ ${1:-} == restore && -n ${2:-} && $2 != node && $2 != /* ]]; then set -- restore "$PWD/$2"; fi
   find_folder
   adopt_env
+  # The cached latest image may still use SQLite.
+  if has_server && ! has_part compose.postgres.yaml && [[ -z $(env_get DATABASE_URL) ]]; then UPGRADE=true; fi
   if [[ $# -eq 0 ]]; then run menu; else run "$@"; fi
 }
 

@@ -24,11 +24,11 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from homejam import paths
-from homejam.backup import snapshot
 from homejam.config import Settings
-from homejam.db import begin_write
+from homejam.db import begin_write, database_bytes
 from homejam.errors import AppError
 from homejam.events import EventBus, Topic, changed, track_event
+from homejam.library_file import write_file
 from homejam.models import User, get_server_state, set_server_state, utcnow
 from homejam.security import session_id_for
 from homejam.sound import SoundHub
@@ -229,7 +229,8 @@ class TransferReceiver:
             state.total_bytes = sum((self._remaining or {}).values())
             covers = sum(size for path, size in (self._remaining or {}).items() if path.startswith("covers/"))
             # The merge begins with a copy of the database.
-            database = self._settings.db_path.stat().st_size
+            with self._sessions() as db:
+                database = database_bytes(db)
             if not paths.has_space(self._settings, state.total_bytes, covers=covers + database):
                 self._remaining = None
                 raise AppError(507, "storage_full", "No space left on the server")
@@ -306,7 +307,7 @@ class TransferReceiver:
         with self._lock:
             state = self._require("waiting")
             try:
-                prepare_snapshot(file)
+                prepare_snapshot(self._engine, file)
             except AppError as exc:
                 logger.warning("The library of the other server was refused: %s", exc.message, exc_info=exc)
                 # Here as well, not only on the other server. The code stays valid for the next try.
@@ -434,8 +435,7 @@ class TransferReceiver:
         try:
             backup = self._settings.backups_dir / BACKUP_NAME
             backup.parent.mkdir(parents=True, exist_ok=True)
-            backup.unlink(missing_ok=True)
-            snapshot(self._engine, backup)
+            write_file(self._engine, backup)
             with self._sessions() as db, open_snapshot(self._database) as source:
                 files = self._files_there(source, state)
                 install_files(
@@ -448,12 +448,6 @@ class TransferReceiver:
                 finished = state.model_copy(update={"status": "done", "result": merged.result})
                 self._save(finished, db)
                 db.commit()
-                for file in merged.unused:
-                    file.unlink(missing_ok=True)
-                for track in merged.changed:
-                    self._events.publish(track_event(track))
-                self._sound.changed()
-                self._sound.switch_models(db)
         except NotReadyError:
             logger.info("The library changed during the transfer, more files are needed")
             with self._lock:
@@ -475,6 +469,17 @@ class TransferReceiver:
         with self._lock:
             self._state = finished
             self._forget_files()
+        # Errors from here on do not undo what is done.
+        try:
+            for file in merged.unused:
+                file.unlink(missing_ok=True)
+            for track in merged.changed:
+                self._events.publish(track_event(track))
+            self._sound.changed()
+            with self._sessions() as db:
+                self._sound.switch_models(db)
+        except Exception:
+            logger.exception("Tidying up after the transfer failed")
         topics: tuple[Topic, ...] = ("library", "playlists", "likes", "history", "jobs")
         for topic in topics:
             self._events.publish(changed(topic))

@@ -44,7 +44,11 @@ final class AppModel {
         let saved = SavedLogin(server: server, token: login.token, user: login.user)
         Keychain.write(saved)
         let last = UserDefaults.standard.string(forKey: "server")
-        if last != nil && last != server.absoluteString { Files.forgetServer() }
+        if last != nil && last != server.absoluteString {
+            Files.forgetServer()
+            // The id of a node means something else there.
+            UserDefaults.standard.removeObject(forKey: Account.songSourceKey)
+        }
         UserDefaults.standard.set(server.absoluteString, forKey: "server")
         message = nil
         open(saved)

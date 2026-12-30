@@ -1,7 +1,7 @@
 """Hourly background jobs.
 
-Each tick checks for a daily SQLite backup and, when enabled, a daily yt-dlp upgrade. It deletes expired
-sessions, old invites, devices, unused outputs, files that nobody imported and songs of the radio that
+Each tick checks for a daily backup of the database and, when enabled, a daily yt-dlp upgrade. It deletes
+expired sessions, old invites, devices, unused outputs, files that nobody imported and songs of the radio that
 nobody kept. Finished imports go to the archive. New releases of liked artists are looked up once a day.
 `run()` ticks at startup and then every hour. Exceptions are logged and the loop continues.
 `lifespan` starts the scheduler when `settings.run_background_tasks` is on."""
@@ -93,7 +93,7 @@ class Scheduler:
         with self._sessionmaker() as db:
             if not _is_older(get_server_state(db, "last_backup_at"), now, DAILY_INTERVAL):
                 return
-        # VACUUM INTO blocks, so it runs in a thread.
+        # It blocks, so it runs in a thread.
         path = await asyncio.to_thread(run_backup, self._engine, self._settings, now.date())
         if path is not None:
             with self._sessionmaker() as db:

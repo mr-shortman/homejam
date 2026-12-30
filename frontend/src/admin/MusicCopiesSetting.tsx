@@ -1,4 +1,4 @@
-/** Whether the songs of the music folders are converted to AAC in advance, or when a device needs them. */
+/** Whether lossless songs are converted to AAC in advance, or when a device needs them. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -34,11 +34,13 @@ export function MusicCopiesSetting() {
     onSuccess: (state) => queryClient.setQueryData(KEY, state),
   });
   const error = change.error ?? copies.error;
+  // Without lossless songs there is nothing to choose.
+  const isShown = copies.data !== undefined && (copies.data.ahead || copies.data.all_bytes > 0);
   const ahead = change.isPending ? change.variables : copies.data?.ahead;
 
   return (
     <div className="space-y-2">
-      {copies.data && (
+      {isShown && (
         <label className="flex items-center justify-between gap-6">
           <span>
             <span className="block text-sm font-medium">{t("title")}</span>
