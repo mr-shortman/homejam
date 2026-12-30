@@ -1,22 +1,19 @@
-"""SQLite snapshots: one a day, and one at any time with `python -m homejam.backup`.
+"""Snapshots of the database: one a day, and one at any time with `python -m homejam.backup`.
 
-`VACUUM INTO` writes a compact snapshot of the live database into a new file. The target path cannot be a
-bound parameter, so it is quoted safely: the path is built by the app and contains no quote, but `'` is still
-doubled. Only the newest daily snapshots are kept. They lie next to the live database and leave out the audio
-files: `scripts/backup.sh` copies everything to another computer."""
+Each is one SQLite file (`library_file.py`). Only the newest daily snapshots are kept. They leave out the
+audio files: `scripts/backup.sh` copies everything to another computer."""
 
 import logging
 import os
-import sqlite3
 import sys
-from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine
 
-from homejam.config import Settings, get_settings
+from homejam.config import ConfigError, Settings, get_settings
 from homejam.db import make_engine
+from homejam.library_file import write_file
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +33,7 @@ def run_backup(engine: Engine, settings: Settings, today: date) -> Path | None:
     if target.exists():
         logger.info("Backup for %s already exists, skipping", today.isoformat())
         return None
-    snapshot(engine, target)
+    write_file(engine, target)
     deleted = prune_backups(backups_dir)
     logger.info("Backup written to %s", target)
     if deleted:
@@ -45,28 +42,11 @@ def run_backup(engine: Engine, settings: Settings, today: date) -> Path | None:
 
 
 def write_latest(engine: Engine, settings: Settings) -> Path:
-    """Replace `backups/latest.db` with a checked snapshot of this moment. The old one stays until the new one
-    is complete."""
+    """Replace `backups/latest.db` with a snapshot of this moment."""
     settings.backups_dir.mkdir(parents=True, exist_ok=True)
     target = settings.backups_dir / LATEST
-    unfinished = target.with_suffix(".new")
-    unfinished.unlink(missing_ok=True)
-    try:
-        snapshot(engine, unfinished)
-        with closing(sqlite3.connect(unfinished)) as copy:
-            result = copy.execute("PRAGMA integrity_check").fetchone()[0]
-        if result != "ok":
-            raise RuntimeError(f"The snapshot is damaged: {result}")
-        unfinished.replace(target)
-    finally:
-        unfinished.unlink(missing_ok=True)
+    write_file(engine, target)
     return target
-
-
-def snapshot(engine: Engine, target: Path) -> None:
-    quoted_path = str(target).replace("'", "''")
-    with engine.begin() as conn:
-        conn.execute(text(f"VACUUM INTO '{quoted_path}'"))
 
 
 def prune_backups(backups_dir: Path, keep: int = DEFAULT_KEEP) -> list[Path]:
@@ -82,12 +62,15 @@ def prune_backups(backups_dir: Path, keep: int = DEFAULT_KEEP) -> list[Path]:
 
 def main() -> None:
     os.umask(0o077)
-    settings = get_settings()
-    if not settings.db_path.is_file():
-        sys.exit(f"There is no database at {settings.db_path}")
-    engine = make_engine(settings.db_path)
+    try:
+        settings = get_settings()
+        engine = make_engine(settings)
+    except ConfigError as exc:
+        sys.exit(str(exc))
     try:
         print(write_latest(engine, settings))
+    except ConfigError as exc:
+        sys.exit(str(exc))
     finally:
         engine.dispose()
 

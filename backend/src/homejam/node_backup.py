@@ -568,7 +568,7 @@ class BackupManager:
         settings = self._settings
         data, media = settings.data_dir.resolve(), settings.media_root.resolve()
         inside = ["tmp", "transfer", "transfer-library", "restore", "before-*"]
-        inside += ["homejam.db*", CACHE_DIR, "backups/homejam-*.db"]
+        inside += ["homejam.db*", "postgres", CACHE_DIR, "backups/homejam-*.db"]
         if media != data:
             # What is left there from before a move.
             inside += ["audio", "music", "uploads"]

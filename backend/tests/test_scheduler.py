@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from homejam import backup as backup_module
+from homejam import library_file
 from homejam.backup import main, prune_backups, run_backup, write_latest
 from homejam.config import Settings
 from homejam.errors import AppError
@@ -101,19 +102,20 @@ def test_failed_snapshot_keeps_the_last_one(
     engine = app_for(admin_client).state.engine
     latest = write_latest(engine, settings)
     before = latest.read_bytes()
-    monkeypatch.setattr(backup_module, "snapshot", lambda _engine, target: target.write_bytes(b"no database"))
-    with pytest.raises(sqlite3.DatabaseError):
+    monkeypatch.setattr(library_file, "_write", lambda _connection, file: file.write_bytes(b"no database"))
+    with pytest.raises(RuntimeError, match="damaged"):
         write_latest(engine, settings)
     assert latest.read_bytes() == before
     assert [path.name for path in settings.backups_dir.iterdir()] == ["latest.db"]
 
 
-def test_backup_command_does_not_invent_a_database(
+def test_backup_command_needs_a_database(
     settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings.data_dir = tmp_path / "wrong"
+    settings.database_url = None
     monkeypatch.setattr(backup_module, "get_settings", lambda: settings)
-    with pytest.raises(SystemExit, match="no database"):
+    with pytest.raises(SystemExit, match="DATABASE_URL"):
         main()
     assert not settings.data_dir.exists()
 

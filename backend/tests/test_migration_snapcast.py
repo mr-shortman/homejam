@@ -7,8 +7,8 @@ from alembic import command
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
-from homejam.db import make_engine
-from homejam.migrate import alembic_config
+from homejam.library_file import open_file
+from homejam.migrate import sqlite_config
 
 OUTPUT = (
     "INSERT INTO outputs (bridge_id, external_id, kind, name, last_seen_at) "
@@ -29,8 +29,8 @@ def _added(engine: Engine) -> list[tuple[int, str, str]]:
 
 
 def test_speakers_stay_in_the_accounts(tmp_path: Path) -> None:
-    engine = make_engine(tmp_path / "test.db")
-    config = alembic_config(engine)
+    engine = open_file(tmp_path / "test.db")
+    config = sqlite_config(engine)
     command.upgrade(config, "0007")
     with engine.begin() as db:
         user = (

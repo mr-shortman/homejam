@@ -5,7 +5,7 @@ from collections.abc import Collection
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
-from sqlalchemy import or_, select
+from sqlalchemy import nulls_last, or_, select
 from sqlalchemy.orm import Session
 
 from homejam import paths
@@ -47,7 +47,7 @@ def cover_response(
     row = db.execute(
         select(Track.cover_id, Track.private_to)
         .where(or_(is_exact, of_audio if original else Track.youtube_id == cover_id), seen)
-        .order_by(is_exact.desc(), Track.private_to.is_not(None))
+        .order_by(nulls_last(is_exact.desc()), Track.private_to.is_not(None), Track.id)
         .limit(1)
     ).first()
     if row is None:

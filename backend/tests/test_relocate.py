@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from homejam.config import ConfigError, Settings, check_data_dir
+from homejam.config import ConfigError, Settings, check_data_dir, check_media_dir
 from homejam.relocate import MARK, Move, RelocateError, main
 
 SONG = "audio/ab/abc.m4a"
@@ -161,15 +161,42 @@ def test_continues_after_an_error(
     assert capsys.readouterr().out.split()[1] == "0"
 
 
+def test_postgresql_is_copied_when_it_is_stopped(old: Path, ssd: Path, hdd: Path) -> None:
+    (old / "homejam.db").unlink()
+    write(old / "postgres" / "18" / "PG_VERSION", "18")
+    (old / "postgres" / "18" / "pg_empty").mkdir()
+    write(old / "postgres" / "18" / "postmaster.pid", "1")
+    move = Move(old, old, ssd, hdd)
+    write(ssd / "postgres.new" / "mine", "of somebody else")
+    with pytest.raises(RelocateError, match=r"postgres\.new"):
+        move.copy()
+    (ssd / "postgres.new" / "mine").unlink()
+    (ssd / "postgres.new").rmdir()
+    move.copy()
+    with pytest.raises(RelocateError, match="still running"):
+        move.finish()
+    (old / "postgres" / "18" / "postmaster.pid").unlink()
+    move.finish()
+    write(old / "postgres" / "18" / "PG_VERSION", "19")
+    move.finish()
+    assert (ssd / "postgres" / "18" / "PG_VERSION").read_text() == "19"
+    assert (ssd / "postgres" / "18" / "pg_empty").is_dir() and not (ssd / "postgres.new").exists()
+    move.accept()
+    move.clean()
+    assert not (old / "postgres").exists()
+
+
 def test_the_music_disk_is_not_mounted(old: Path, ssd: Path, hdd: Path) -> None:
     settings = Settings(data_dir=ssd, media_dir=hdd)
-    # A new library has no songs yet.
     check_data_dir(settings)
+    # A new library has no songs yet.
+    check_media_dir(settings, has_songs=False)
     Move(old, old, ssd, hdd).finish()
     check_data_dir(settings)
+    check_media_dir(settings, has_songs=True)
     (hdd / "audio").rename(hdd / "away")
     with pytest.raises(ConfigError, match="Is the disk mounted"):
-        check_data_dir(settings)
+        check_media_dir(settings, has_songs=True)
     if sys.platform == "linux" and os.getuid() != 0:
         (hdd / "away").rename(hdd / "audio")
         hdd.chmod(0o500)

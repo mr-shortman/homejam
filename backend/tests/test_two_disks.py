@@ -15,6 +15,7 @@ from homejam import media, paths
 from homejam.config import Settings
 from homejam.models import LibraryFile, Track
 from homejam.transfer_sender import make_snapshot
+from tests.databases import new_database
 from tests.fakes import FakeDownloader
 from tests.helpers import create_track, db_session
 from tests.media_helpers import make_image
@@ -47,6 +48,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
     separate(monkeypatch, ssd, hdd)
     return Settings(
         data_dir=ssd,
+        database_url=new_database(),
         media_dir=hdd,
         public_url="http://testserver",
         session_secret="test-secret",

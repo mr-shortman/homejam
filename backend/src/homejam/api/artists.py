@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from homejam import catalog
 from homejam.artist_duplicates import find_duplicates, mark_distinct
-from homejam.db import get_db
+from homejam.db import get_db, nocase
 from homejam.errors import AppError
 from homejam.events import EventBus, publish_changed, track_event
 from homejam.models import Album, Artist, ArtistFavorite, Track, User, utcnow
@@ -81,11 +81,9 @@ def list_artists(
         .where(or_(counts.c.artist_id.is_not(None), Artist.id.in_(liked)))
     )
     if sort == "track_count":
-        statement = statement.order_by(
-            nulls_last(desc(counts.c.track_count)), Artist.name.collate("NOCASE"), Artist.id
-        )
+        statement = statement.order_by(nulls_last(desc(counts.c.track_count)), nocase(Artist.name), Artist.id)
     else:
-        statement = statement.order_by(Artist.name.collate("NOCASE"), Artist.id)
+        statement = statement.order_by(nocase(Artist.name), Artist.id)
     artists = list(db.scalars(statement))
     return artist_outs(db, artists, user)
 
@@ -128,7 +126,7 @@ def get_artist(
             .where(
                 Album.artist_id == artist.id, Album.id.in_(select(Track.album_id).where(in_library(user.id)))
             )
-            .order_by(nulls_last(Album.year.asc()), Album.title.collate("NOCASE"), Album.id)
+            .order_by(nulls_last(Album.year.asc()), nocase(Album.title), Album.id)
         )
     )
     appears_on = list(
@@ -138,7 +136,7 @@ def get_artist(
                 Album.artist_id != artist.id,
                 Album.id.in_(select(Track.album_id).where(by_artist([artist.id]), in_library(user.id))),
             )
-            .order_by(nulls_last(Album.year.asc()), Album.title.collate("NOCASE"), Album.id)
+            .order_by(nulls_last(Album.year.asc()), nocase(Album.title), Album.id)
         )
     )
     artist_out: ArtistOut = artist_outs(db, [artist], user)[0]

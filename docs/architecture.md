@@ -85,7 +85,22 @@ why. Names, fields and limits are in the code; when this document and the code d
   would keep an open connection for that long.
 - **The number of database connections has no limit** (`db.make_engine`). A request keeps the one of its login while it waits for the
   lock of the player, and whoever has the lock needs one too: with 15 connections, 15 waiting requests stopped the server for 30 s.
-  `limit_concurrency` of the web server is the limit. Still nobody may wait for the lock with uncommitted writes: SQLite has one writer.
+  `limit_concurrency` of the web server is the limit. Still nobody may wait for the lock with uncommitted writes, because of the next point.
+- **PostgreSQL, but one writer at a time** (`db._one_writer`, decided 2026-12-29). Every transaction takes one advisory lock before its first
+  change, or earlier with `begin_write`. The code comes from the time of SQLite and relies on it everywhere: it reads, decides and writes, and
+  nothing changes in between. A household does not notice it, reading never waits, and there are no deadlocks.
+- **The database behaves the same everywhere:** all texts have the collation "C" (`models.TEXT`), all integers have 64 bits, and there are no
+  maximum lengths. So neither the order nor `lower` depends on who created the database. The character zero is dropped from texts.
+- **The search splits words itself** (`catalog._words`), like the queries. PostgreSQL would take `AC/DC` for a file and `will.i.am` for a host.
+- **SQLite is only a file format now** (`library_file.py`): for backups, for what one server sends another, and for libraries from before. `pg_dump`
+  would have to fit the version of a PostgreSQL that we do not choose, and its files could not be read without one.
+- **A `homejam.db` in the data folder is a library that waits** for an empty database. The start takes it over in one transaction and renames the
+  file. This one way serves the switch from SQLite, a restore and a new PostgreSQL. It never replaces a library.
+- **An empty database beside a known data folder is a mistake** and stops the start (`.homejam-library`): a wrong address or a disk that is not
+  mounted must not look like a new server.
+- **An id is never given twice,** also not after a restore: the files remember how far the ids were. Queues, apps and other servers know old ones.
+- **Two histories of migrations:** `sqlite_migrations/` ends with 0035 and only brings old files up to there. `migrations/` begins with 0036, for
+  PostgreSQL. A file of a later version is loaded into tables of its version and then migrated there, so new migrations need not know SQLite.
 - **Jobs are in the database.** After a restart `downloading` and `processing` items are queued again.
 - **A cover has an id of its own** (`Track.cover_id`, `track_covers.py`): the `youtube_id` for the picture that came with the audio, a
   hash of the content for an uploaded or loaded one. So a new picture is a new address, and no cache, download or player shows the old
@@ -210,7 +225,7 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 - **No audio although the library has songs means that the disk is not mounted.** The server then refuses to start: otherwise it would
   fill the disk below the mount point. The server leaves an empty `.homejam` there, because all songs may be in music folders without a file here.
 - **The move is made by `relocate.py` in a container, not by the server.** It copies while the server runs, then once more without it,
-  and the database through SQLite. The old folders do not change, so every error leads back to them. A mark in the new
+  and with PostgreSQL stopped, whose files it copies. The old folders do not change, so every error leads back to them. A mark in the new
   folder allows to replace what is in there; without it nothing that exists is touched.
 
 ### Merging two servers
@@ -220,11 +235,11 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 - **The sending server always calls,** because the old one often stands at home and the new one on the internet. It has no plan of its own:
   it asks how far the other one is and does the next step, so both can restart at any time.
 - **The snapshot is a copy of the database** without logins, tokens and devices, but with the hashes of the passwords, therefore only over HTTPS.
-  An older one goes through the migrations, a newer one is refused. Paths are never taken from it, only ids that were checked, and
+  An older one goes through the migrations, in a schema that is never committed (`library_file.renew_file`); a newer one is refused. Paths are never taken from it, only ids that were checked, and
   the receiver takes only files it asked for.
 - **Nothing is matched by row ids.** Songs are the same by their audio id, else by title, artist and length like own files, each one only once.
   Playlists are the same by the moment they were created, else by owner and name. That is what makes a second transfer bring only what is new.
-- **The database of the other server lies next to the own one, not next to the audio,** which may be on a network drive where SQLite does
+- **The library of the other server lies in the data folder, not next to the audio,** which may be on a network drive where SQLite does
   not work. An error of the disk is never reported as a broken library (`storage_errors.py`): 507 means that the sender tries again.
 - **Files over 4 MB come in parts,** and the receiver says where to go on. Proxies limit the size and the duration of a request, so with whole
   files a large one could begin again forever. The receiver announces it with `part_bytes`; older servers get and send whole files.
@@ -239,6 +254,9 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 ### Setup
 
 `setup.sh` is for people who do not want to know Compose, and has no state of its own: it only writes `.env`.
+
+- **PostgreSQL comes along by itself** (`compose.postgres.yaml`), and only who wants another one names it. Its files lie in the data folder and
+  belong to user 1000 like everything there, so a disk, a move and a backup still mean one folder.
 
 - **One Compose project per computer.** `COMPOSE_FILE` in `.env` names the parts (proxy, import folder, bridge, analyzer), and what needs
   an own block, like a sound card, is a small overlay instead of lines to uncomment. So an update can replace all Compose files, and every
@@ -271,7 +289,7 @@ Login sessions expire after 30 days of inactivity or 90 days from creation. Chan
 replaces the current browser cookie. Native apps keep the current bearer because their protocol returns no replacement.
 Promotion to admin requires a fresh login. Demotion revokes open invites created by that admin. The server closes affected
 event streams. The final checks and writes for setup, logins, password changes, invites and role changes are serialized
-with SQLite `BEGIN IMMEDIATE`. Password hashing happens before taking the write lock.
+by `begin_write`. Password hashing happens before taking the write lock.
 
 ### On the internet
 
@@ -627,8 +645,6 @@ shows it.
 - **The lists are only in memory.** After a restart of the server the music ends with what is in the queue.
 - **Apps can be newer than the server:** without `can_explore` in `/api/auth/me` they play a song of an album alone, and without `explore_covers`
   in the answer for the home page they show no card.
-- **The newest track is never cleaned up** (`RadioHub.clean_up`). SQLite gives the ids above the highest one again, and an app that was closed for
-  some days still knows the old song by this id. It would show the new one with its name.
 
 ## 7. Bridge (`bridge/`)
 
@@ -789,7 +805,7 @@ Decided on 2026-12-28: backups in several places that belong to other people as 
   Stopping the process instead (`SIGSTOP`) would keep its memory, a lock and open requests.
 - **What an admin wants is in the database** (`wanted`, `paused_at`, `skip_until`, `ending`), and `_claim` chooses the next backup in one transaction with
   it. In memory a pause could come a moment too late, and a restart forgot what was waiting.
-- **The event loop never waits for the database.** It sends the music, and SQLite has one writer: everything of the backups that writes runs in threads.
+- **The event loop never waits for the database.** It sends the music, and only one writes at a time: everything of the backups that writes runs in threads.
 - **An incomplete backup is no copy.** It has a tag in restic, and nothing older goes until there is a complete one. A chosen music folder that is
   not there, or has no song any more, makes a backup incomplete: Docker shows an empty folder for a disk that is not mounted. Then the backup gets
   the tag from the beginning. Bringing it back puts the newest one together with older ones, back to the last complete one.

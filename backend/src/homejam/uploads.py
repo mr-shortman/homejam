@@ -279,6 +279,7 @@ def add_upload(
             Track.status != "failed",
             visible_to(user_id),
         )
+        .order_by(Track.id)
         .limit(1)
     )
     if track is not None and not (track.status == "ready" and restores_original(track, source_id)):

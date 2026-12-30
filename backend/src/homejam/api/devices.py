@@ -10,7 +10,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from homejam.api.player import TargetOut, get_player
-from homejam.db import get_db
+from homejam.db import get_db, nocase
 from homejam.errors import AppError
 from homejam.events import publish_changed
 from homejam.models import Bridge, Output, User, UserOutput, utcnow
@@ -140,7 +140,7 @@ def list_outputs(
         .join(Output.bridge)
         .where(or_(Bridge.owner_id == user.id, Bridge.shared.is_(True)))
         .options(selectinload(Output.bridge))
-        .order_by(Bridge.name.collate("NOCASE"), Bridge.id, Output.name.collate("NOCASE"), Output.id)
+        .order_by(nocase(Bridge.name), Bridge.id, nocase(Output.name), Output.id)
     ).all()
     added = set(db.scalars(select(UserOutput.output_id).where(UserOutput.user_id == user.id)))
     return [

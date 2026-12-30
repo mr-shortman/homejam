@@ -36,5 +36,5 @@ if grep -q '^COMPOSE_FILE=.*compose\.library\.yaml' .env 2>/dev/null; then
 fi
 if [[ -n $library ]]; then folders+=("$(realpath "$library")"); fi
 restic backup --tag homejam --exclude-caches \
-  --exclude "$data/tmp" --exclude "$data/transfer" --exclude "$data/transfer-library" --exclude "$data/restore" --exclude "$data/before-*" --exclude "$data/restic-cache" --exclude "$data/homejam.db*" --exclude "$data/backups/homejam-*.db" "${skip[@]}" \
+  --exclude "$data/postgres" --exclude "$data/tmp" --exclude "$data/transfer" --exclude "$data/transfer-library" --exclude "$data/restore" --exclude "$data/before-*" --exclude "$data/restic-cache" --exclude "$data/homejam.db*" --exclude "$data/backups/homejam-*.db" "${skip[@]}" \
   "${folders[@]}" "${config[@]}"

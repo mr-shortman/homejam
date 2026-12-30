@@ -31,6 +31,7 @@ from homejam.folders import FolderScanner
 from homejam.follow import FollowHub
 from homejam.guests import GuestLookup
 from homejam.importer import PreviewCache
+from homejam.library_file import prepare_database
 from homejam.logging_setup import setup_logging
 from homejam.middleware import (
     BodyTimeoutMiddleware,
@@ -38,13 +39,11 @@ from homejam.middleware import (
     SecurityHeadersMiddleware,
     origin_of,
 )
-from homejam.migrate import upgrade_to_head
 from homejam.musicbrainz import MusicBrainz
 from homejam.node_backup import BackupManager
 from homejam.node_music import NodeMusic
 from homejam.node_repository import NodeRepository
 from homejam.nodes import NodeHub
-from homejam.old_name import adopt_old_data
 from homejam.party import measured_ms
 from homejam.party_songs import FoundSongs, PartySongs
 from homejam.player import PlayerHub
@@ -108,7 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.events.bind_loop(asyncio.get_running_loop())
         app.state.bridge_events.bind_loop(asyncio.get_running_loop())
         app.state.node_events.bind_loop(asyncio.get_running_loop())
-        upgrade_to_head(app.state.engine)
+        prepare_database(app.state.engine, settings)
         app.state.setup_code.announce(app.state.sessionmaker, settings.public_url)
         with app.state.sessionmaker() as db:
             app.state.uplink.load(db)
@@ -228,10 +227,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # unless an endpoint sets a limit of its own.
     app = FastAPI(title="Homejam", lifespan=lifespan, openapi_url=None, max_body_size=MAX_BODY_BYTES)
     app.state.settings = settings
-    adopt_old_data(settings)
     # Two web apps can each upload three files in parallel. Shared with model uploads.
     app.state.upload_slots = threading.BoundedSemaphore(6)
-    app.state.engine = make_engine(settings.db_path)
+    app.state.engine = make_engine(settings)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
     app.state.login_limiter = RateLimiter()
     app.state.account_limiter = RateLimiter(limit=ACCOUNT_LIMIT, window_s=ACCOUNT_WINDOW_S)

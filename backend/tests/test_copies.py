@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from homejam import media, paths
-from homejam.config import ConfigError, Settings, check_data_dir
+from homejam.config import ConfigError, Settings, check_media_dir
 from homejam.copies import COPY_KBPS, KEEP_S, Copies
 from homejam.models import Track
 from homejam.party import measured_ms
@@ -271,7 +271,7 @@ def test_media_folder_without_any_audio(
     scan()
     assert state(admin_client)["songs"] == 1
     settings.media_dir = settings.data_dir
-    check_data_dir(settings)
+    check_media_dir(settings, has_songs=True)
     settings.media_dir = tmp_path / "not-mounted"
     with pytest.raises(ConfigError, match="no audio"):
-        check_data_dir(settings)
+        check_media_dir(settings, has_songs=True)

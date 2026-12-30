@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from homejam import paths
 from homejam.config import Settings
-from homejam.db import begin_write
+from homejam.db import begin_write, nocase
 from homejam.errors import AppError
 from homejam.events import EventPublisher, changed, track_event
 from homejam.importer import job_event
@@ -99,12 +99,13 @@ class Scanner:
 
     def is_owner(self, user: User) -> bool:
         if self.settings.import_user:
-            return user.username == self.settings.import_user
+            return user.username.lower() == self.settings.import_user.lower()
         return user.id == self.settings.import_user_id
 
     def _owner_id(self, db: Session) -> int | None:
         if self.settings.import_user:
-            return db.scalar(select(User.id).where(User.username == self.settings.import_user))
+            name = self.settings.import_user.lower()
+            return db.scalar(select(User.id).where(nocase(User.username) == name))
         return db.scalar(select(User.id).where(User.id == self.settings.import_user_id))
 
     async def run(self) -> None:

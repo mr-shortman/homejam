@@ -11,9 +11,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from starlette.requests import Request
 
-from homejam.db import make_engine
 from homejam.errors import AppError
-from homejam.migrate import alembic_config
+from homejam.library_file import open_file
+from homejam.migrate import sqlite_config
 from homejam.models import ApiToken, User, utcnow
 from homejam.security import session_id_for, token_user
 
@@ -188,8 +188,8 @@ def test_deleting_user_deletes_tokens(app: FastAPI, client_factory: Any) -> None
 
 
 def test_upgrade_from_0002_preserves_data(tmp_path: Path) -> None:
-    engine = make_engine(tmp_path / "upgrade.db")
-    config = alembic_config(engine)
+    engine = open_file(tmp_path / "upgrade.db")
+    config = sqlite_config(engine)
     command.upgrade(config, "0002")
     with engine.begin() as connection:
         connection.execute(

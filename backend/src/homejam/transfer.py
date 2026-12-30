@@ -18,20 +18,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from alembic.script import ScriptDirectory
-from alembic.util import CommandError
 from pydantic import BaseModel, Field
-from sqlalchemy import Engine, func, insert, select, text
+from sqlalchemy import Engine, func, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from homejam import catalog, paths
 from homejam.config import Settings
-from homejam.db import make_engine
+from homejam.db import nocase
 from homejam.errors import AppError
 from homejam.flac import is_flac
 from homejam.importer import detach_items, move_spotify_matches
-from homejam.migrate import alembic_config, upgrade_to_head
+from homejam.library_file import UnknownVersionError, check_file, open_file, renew_file
 from homejam.models import (
     Album,
     AlbumFavorite,
@@ -64,6 +63,7 @@ logger = logging.getLogger(__name__)
 
 # What the sender adds to the snapshot: its files with their sizes, and two rows in `server_state`.
 FILES_TABLE = "transfer_files"
+CREATE_FILES = f"CREATE TABLE IF NOT EXISTS {FILES_TABLE} (path TEXT PRIMARY KEY, size INTEGER NOT NULL)"
 SOURCE_URL = "transfer_source_url"
 SOURCE_ADMIN = "transfer_source_admin"
 # Which account belonged to which the last time, per server, so that nobody has to choose it again.
@@ -116,41 +116,37 @@ class NotReadyError(Exception):
 # --- the snapshot ---------------------------------------------------------------------------------------
 
 
-def prepare_snapshot(file: Path) -> None:
+def prepare_snapshot(engine: Engine, file: Path) -> None:
     """Check what another server sent and bring it to the schema of this one."""
     invalid = AppError(400, "transfer_invalid", "This is no library of a Homejam server")
     try:
-        _prepare_snapshot(file, invalid)
+        _prepare_snapshot(engine, file, invalid)
     except (OSError, sqlite3.Error, SQLAlchemyError) as exc:
         # A full or broken disk here says nothing about the library.
         raise storage_error(exc) or invalid from exc
 
 
-def _prepare_snapshot(file: Path, invalid: AppError) -> None:
+def _prepare_snapshot(engine: Engine, file: Path, invalid: AppError) -> None:
+    problem = check_file(file)
+    if problem != "ok":
+        logger.warning("The library of the other server is damaged: %s", problem)
+        raise invalid
     with closing(sqlite3.connect(file)) as raw:
-        damage = raw.execute("PRAGMA quick_check").fetchone()[0]
-        if damage != "ok":
-            logger.warning("The library of the other server is damaged: %s", damage)
-            raise invalid
         # Homejam has neither, and nothing of somebody else should run here.
         code = "SELECT count(*) FROM sqlite_master WHERE type IN ('trigger', 'view')"
         if raw.execute(code).fetchone()[0]:
             raise invalid
-        revision = raw.execute("SELECT version_num FROM alembic_version").fetchone()
-        raw.execute(f"SELECT path, size FROM {FILES_TABLE} LIMIT 1")
-    if revision is None:
-        raise invalid
-    engine = make_engine(file)
+        files = raw.execute(f"SELECT path, size FROM {FILES_TABLE}").fetchall()
     try:
-        try:
-            ScriptDirectory.from_config(alembic_config(engine)).get_revision(str(revision[0]))
-        except CommandError as exc:
-            raise AppError(
-                409, "transfer_too_new", "The other server is newer. Update this one first"
-            ) from exc
-        upgrade_to_head(engine)
-    finally:
-        engine.dispose()
+        renew_file(engine, file)
+    except UnknownVersionError as exc:
+        raise AppError(409, "transfer_too_new", "The other server is newer. Update this one first") from exc
+    with closing(sqlite3.connect(file)) as raw:
+        # Gone when the file had to be written anew.
+        raw.execute(CREATE_FILES)
+        raw.execute(f"DELETE FROM {FILES_TABLE}")
+        raw.executemany(f"INSERT INTO {FILES_TABLE} VALUES (?, ?)", files)
+        raw.commit()
     with open_snapshot(file) as source:
         try:
             for ids in source.execute(select(Track.youtube_id, Track.source_id, Track.cover_id)):
@@ -163,7 +159,7 @@ def _prepare_snapshot(file: Path, invalid: AppError) -> None:
 
 @contextmanager
 def open_snapshot(file: Path) -> Iterator[Session]:
-    engine: Engine = make_engine(file)
+    engine = open_file(file)
     try:
         with Session(engine) as session:
             yield session
@@ -580,7 +576,9 @@ def preview(
                 likes=likes.get(user_id, 0),
                 plays=plays.get(user_id, 0),
             )
-            for user_id, name in source.execute(select(User.id, User.username).order_by(User.username))
+            for user_id, name in source.execute(
+                select(User.id, User.username).order_by(nocase(User.username))
+            )
         ],
         songs=SongCounts(
             new=plan.count("new"),
@@ -699,8 +697,12 @@ class _Merge:
         added = 0
         for start in range(0, len(rows), _INSERT_CHUNK):
             chunk = rows[start : start + _INSERT_CHUNK]
+            statement = insert(model).values(chunk).on_conflict_do_nothing()
+            # Without the option nobody knows how many rows an INSERT made.
             added += (
-                self.db.connection().execute(insert(model).prefix_with("OR IGNORE").values(chunk)).rowcount
+                self.db.connection()
+                .execute(statement, execution_options={"preserve_rowcount": True})
+                .rowcount
             )
         return added
 

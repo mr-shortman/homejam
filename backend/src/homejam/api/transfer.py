@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from homejam import paths
 from homejam.api.uploads import receive_body, upload_slot
 from homejam.config import Settings
-from homejam.db import get_db
+from homejam.db import get_db, nocase
 from homejam.errors import AppError
 from homejam.models import User
 from homejam.schemas import UserRefOut
@@ -101,7 +101,8 @@ def _transfer_out(request: Request, db: Session) -> TransferOut:
             choices=state.choices,
             preview=receiver.preview(),
             users=[
-                UserRefOut.model_validate(user) for user in db.scalars(select(User).order_by(User.username))
+                UserRefOut.model_validate(user)
+                for user in db.scalars(select(User).order_by(nocase(User.username)))
             ],
             free_bytes=paths.free_space(settings),
         )

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
 
-from homejam.db import get_db
+from homejam.db import begin_write, get_db
 from homejam.events import publish_changed
 from homejam.models import Like, Track, User, utcnow
 from homejam.schemas import TrackOut, track_outs
@@ -52,6 +52,7 @@ def put_like(
     user: User = Depends(current_user),
 ) -> None:
     """Like a track; idempotent, the first like time is kept. A song of the radio stays because of it."""
+    begin_write(db)
     track = get_visible_track(db, track_id, user.id)
     like = db.get(Like, (user.id, track.id))
     if like is None:

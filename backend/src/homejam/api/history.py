@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
 
-from homejam.db import get_db
+from homejam.db import begin_write, get_db
 from homejam.errors import AppError
 from homejam.events import publish_changed
 from homejam.models import PlayHistory, Track, User, utcnow
@@ -82,6 +82,8 @@ def _add_play(
     """False when the play is known already. `source` counts when the app does not say where it came from."""
     played_at = _played_at(play.played_at, now)
     if play.played_at is not None:
+        # A device may send its list twice at the same time.
+        begin_write(db)
         known = select(PlayHistory.id).where(
             PlayHistory.user_id == user.id,
             PlayHistory.played_at == played_at,

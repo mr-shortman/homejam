@@ -10,9 +10,9 @@ from sqlalchemy import text
 
 from homejam import paths
 from homejam.cover_color import dominant_color, fill_missing_colors, measure_cover
-from homejam.db import make_engine
+from homejam.library_file import open_file
 from homejam.media import MediaError
-from homejam.migrate import alembic_config
+from homejam.migrate import sqlite_config
 from tests.helpers import create_track, db_session
 from tests.media_helpers import make_image
 
@@ -69,8 +69,8 @@ def test_old_covers_get_their_color_once(app: FastAPI, admin_client: TestClient)
 
 
 def test_migration_keeps_the_users_and_a_chosen_light_theme(tmp_path: Path) -> None:
-    engine = make_engine(tmp_path / "test.db")
-    config = alembic_config(engine)
+    engine = open_file(tmp_path / "test.db")
+    config = sqlite_config(engine)
     command.upgrade(config, "0010")
     with engine.begin() as db:
         for name, theme in (("ada", "dark"), ("bob", "light")):

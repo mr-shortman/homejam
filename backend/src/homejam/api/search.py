@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from homejam import catalog
 from homejam.config import Settings
-from homejam.db import get_db
+from homejam.db import get_db, nocase
 from homejam.descriptions import encode_descriptions, model_to_encode
 from homejam.fuzzy import FuzzyQuery, closest
 from homejam.models import Album, Artist, Playlist, Track, User
@@ -96,7 +96,7 @@ def _search_artists(db: Session, query: str, normalized: str, limit: int, user: 
         .where(Artist.name_normalized.like(f"%{normalized}%"))
         .order_by(
             case((Artist.name_normalized.like(f"{normalized}%"), 0), else_=1),
-            Artist.name.collate("NOCASE"),
+            nocase(Artist.name),
             Artist.id,
         )
         .limit(limit)
@@ -128,7 +128,7 @@ def _search_albums(db: Session, query: str, normalized: str, limit: int, user: U
         .where(Album.title_normalized.like(f"%{normalized}%"))
         .order_by(
             case((Album.title_normalized.like(f"{normalized}%"), 0), else_=1),
-            Album.title.collate("NOCASE"),
+            nocase(Album.title),
             Album.id,
         )
         .limit(limit)

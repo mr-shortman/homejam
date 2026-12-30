@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Path, Request
 from sqlalchemy import func, nulls_last, select
 from sqlalchemy.orm import Session, selectinload
 
-from homejam.db import get_db
+from homejam.db import get_db, nocase
 from homejam.errors import AppError
 from homejam.events import publish_changed
 from homejam.models import Album, AlbumFavorite, Artist, Track, User, utcnow
@@ -33,16 +33,16 @@ def list_albums(
     )
     statement = select(Album).join(counts, Album.id == counts.c.album_id)
     if sort == "year":
-        statement = statement.order_by(nulls_last(Album.year.asc()), Album.title.collate("NOCASE"), Album.id)
+        statement = statement.order_by(nulls_last(Album.year.asc()), nocase(Album.title), Album.id)
     elif sort == "artist":
         statement = statement.join(Artist, Album.artist_id == Artist.id).order_by(
-            Artist.name.collate("NOCASE"),
+            nocase(Artist.name),
             nulls_last(Album.year.asc()),
-            Album.title.collate("NOCASE"),
+            nocase(Album.title),
             Album.id,
         )
     else:
-        statement = statement.order_by(Album.title.collate("NOCASE"), Album.id)
+        statement = statement.order_by(nocase(Album.title), Album.id)
     albums = list(db.scalars(statement))
     return album_outs(db, albums, user)
 

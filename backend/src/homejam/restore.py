@@ -4,28 +4,36 @@
     python -m homejam.restore fetch SOURCE   SOURCE is the id of a node, or the folder with the backup itself
     python -m homejam.restore ready          whether there is something for `apply`
     python -m homejam.restore apply          put what was fetched in the place of the present data
+    python -m homejam.restore set-aside      empty the database, for another library in `homejam.db`; what was
+                                             in it goes to a file `before-….db` in the data folder
 
 `fetch` runs next to the server and changes nothing but the folder `restore`; the key comes from stdin.
 `apply` needs the server to be stopped. It only renames and moves: the present data goes to a folder
-`before-…`, and after an error the same command goes on where it stopped."""
+`before-…`, what is in the database as `library.db`, and after an error the same command goes on where it
+stopped."""
 
 import contextlib
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
-from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import Engine, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
 from homejam import paths
-from homejam.config import Settings, get_settings
+from homejam.config import ConfigError, Settings, get_settings
+from homejam.db import make_engine, wait_for_database
+from homejam.library_file import check_file, empty_database, has_library, try_file, write_file
+from homejam.models import Node, utcnow
 from homejam.node_backup import INCOMPLETE_TAG, SETTINGS_FILE, clean_key
 from homejam.node_repository import repository_url
 
@@ -251,12 +259,33 @@ class Restore:
         library = self.settings.library_dir.resolve()
         # A folder of its own, for example a mounted one: then it stays, and what is in it is changed.
         own_library = library != media / "music"
+        engine = make_engine(self.settings)
+        try:
+            wait_for_database(engine)
+            # An error for a database of somebody else, before anything is changed.
+            has_library(engine)
+            if "before" not in state:
+                latest = self.folder / "data" / "backups" / "latest.db"
+                check_database(latest)
+                try_file(engine, latest)
+                state["before"] = f"before-{now:%Y-%m-%d-%H%M%S}"
+                self._save(state)
+            before = state["before"]
+            self._apply(engine, state, before, own_library)
+        finally:
+            engine.dispose()
+        return data / before if (data / before).exists() else None
+
+    def _apply(self, engine: Engine, state: dict[str, Any], before: str, own_library: bool) -> None:
+        data, media = self.settings.data_dir.resolve(), self.settings.media_root.resolve()
+        library = self.settings.library_dir.resolve()
         new, parts = self.folder / "data", self.folder / "media"
-        if "before" not in state:
-            check_database(new / "backups" / "latest.db")
-            state["before"] = f"before-{now:%Y-%m-%d-%H%M%S}"
+        if not state.get("saved"):
+            if has_library(engine):
+                (data / before).mkdir(mode=0o700, exist_ok=True)
+                write_file(engine, data / before / "library.db")
+            state["saved"] = True
             self._save(state)
-        before = state["before"]
         if not state.get("set_aside"):
             places = [(data, _names(data)), (media, [*MEDIA_PARTS, "tmp"])]
             if own_library:
@@ -280,17 +309,18 @@ class Restore:
                         _move(source / name / entry, library / entry)
                 else:
                     _move(source / name, (media if name in MEDIA_PARTS else data) / name)
+        # The next start takes it over into the empty database.
         for name in ("homejam.db-wal", "homejam.db-shm"):
             (data / name).unlink(missing_ok=True)
         shutil.copyfile(data / "backups" / "latest.db", data / "homejam.db.new")
         os.replace(data / "homejam.db.new", data / "homejam.db")
+        empty_database(engine)
         (self.folder / MARK).unlink()
         for folder in (new, parts):
             shutil.rmtree(folder, ignore_errors=True)
         with contextlib.suppress(OSError):
             # Not when music folders wait in it.
             self.folder.rmdir()
-        return data / before if (data / before).exists() else None
 
     def check_ready(self) -> None:
         """Before the server is stopped for it."""
@@ -319,7 +349,8 @@ def _names(folder: Path) -> list[str]:
     return sorted(
         entry.name
         for entry in folder.iterdir()
-        if entry.name not in (FOLDER, "lost+found") and not entry.name.startswith("before-")
+        # `postgres` is the running database of compose.postgres.yaml.
+        if entry.name not in (FOLDER, "lost+found", "postgres") and not entry.name.startswith("before-")
     )
 
 
@@ -350,22 +381,36 @@ def _move(source: Path, target: Path) -> None:
 def check_database(path: Path) -> None:
     if not path.is_file():
         raise RestoreError("The copy of the database is missing in this backup")
-    with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
-        try:
-            result = db.execute("PRAGMA integrity_check").fetchone()[0]
-        except sqlite3.Error as exc:
-            result = str(exc)
+    result = check_file(path)
     if result != "ok":
         raise RestoreError(f"The copy of the database is damaged: {result}")
 
 
+def set_aside(settings: Settings, now: datetime) -> Path | None:
+    """The file with the library that was in the database; None when there was none."""
+    engine = make_engine(settings)
+    try:
+        wait_for_database(engine)
+        if not has_library(engine):
+            return None
+        target = settings.data_dir / f"before-{now:%Y-%m-%d-%H%M%S}.db"
+        write_file(engine, target)
+        empty_database(engine)
+        return target
+    finally:
+        engine.dispose()
+
+
 def connected_nodes(settings: Settings) -> Iterator[str]:
     """`id name` of every node seen in the last minutes."""
-    with closing(sqlite3.connect(f"file:{settings.db_path}?mode=ro", uri=True)) as db:
-        for node_id, name in db.execute(
-            "SELECT id, name FROM nodes WHERE last_seen_at > datetime('now', '-5 minutes') ORDER BY id"
-        ):
-            yield f"{node_id} {name}"
+    engine = make_engine(settings)
+    try:
+        with Session(engine) as db:
+            seen = Node.last_seen_at > utcnow() - timedelta(minutes=5)
+            for node_id, name in db.execute(select(Node.id, Node.name).where(seen).order_by(Node.id)):
+                yield f"{node_id} {name}"
+    finally:
+        engine.dispose()
 
 
 def main() -> None:
@@ -390,12 +435,19 @@ def main() -> None:
         case ["apply"]:
             try:
                 before = restore.apply(datetime.now())
-            except (RestoreError, OSError) as exc:
+            except (RestoreError, ConfigError, OSError, SQLAlchemyError) as exc:
                 sys.exit(str(exc))
             if before is not None:
                 print(before.name)
+        case ["set-aside"]:
+            try:
+                saved = set_aside(settings, datetime.now())
+            except (ConfigError, OSError, SQLAlchemyError) as exc:
+                sys.exit(str(exc))
+            if saved is not None:
+                print(saved.name)
         case _:
-            sys.exit("Usage: python -m homejam.restore nodes | fetch SOURCE | ready | apply")
+            sys.exit("Usage: python -m homejam.restore nodes | fetch SOURCE | ready | apply | set-aside")
 
 
 if __name__ == "__main__":

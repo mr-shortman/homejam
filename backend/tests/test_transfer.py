@@ -43,6 +43,7 @@ from homejam.models import (
 from homejam.sound import MODELS
 from homejam.transfer_receiver import CODE_LIFETIME
 from homejam.transfer_sender import RefusedError, TransferSender, answer_of, make_snapshot, read_code
+from tests.databases import new_database
 from tests.helpers import create_track, create_user
 from tests.test_uploads import make_file
 
@@ -65,6 +66,7 @@ class Server:
         self.url = f"http://localhost:{name}"
         self.settings = Settings(
             data_dir=folder,
+            database_url=new_database(),
             media_dir=media,
             public_url=self.url,
             session_secret=f"secret of {name}",
@@ -890,13 +892,13 @@ def test_a_broken_disk_is_not_a_broken_library(
     add(old, "song0000000", "Song")
     begin(old, new)
 
-    def broken(engine: Any) -> None:
+    def broken(engine: Any, file: Path) -> None:
         exc = sqlite3.OperationalError("disk I/O error")
         exc.sqlite_errorcode = code | (3 << 8)
         raise OperationalError("CREATE TABLE", None, exc)
 
     with monkeypatch.context() as patch:
-        patch.setattr("homejam.transfer.upgrade_to_head", broken)
+        patch.setattr("homejam.transfer.renew_file", broken)
         outgoing = run(old)
     # Both sides know why, and the sender goes on.
     assert (outgoing["status"], outgoing["error_code"], outgoing["offline"]) == ("preparing", shown, False)
@@ -930,7 +932,7 @@ def test_a_refused_library_can_be_sent_again_with_the_same_code(
     begin(old, new)
     assert old.client.post("/api/admin/transfer/outgoing/retry").status_code == 409
 
-    def newer(file: Path) -> None:
+    def newer(engine: Any, file: Path) -> None:
         raise AppError(409, "transfer_too_new", "Newer")
 
     with monkeypatch.context() as patch:

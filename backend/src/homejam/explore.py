@@ -77,7 +77,7 @@ class DiscoveryView:
 class _Taste:
     """What the page is made from."""
 
-    # With the id it tells the account from a later one: SQLite gives the id of a deleted user again.
+    # With the id it tells the account from a later one with the same name.
     created_at: datetime
     seeds: list[RadioEntry]
     # Normalized names of all artists in the library.

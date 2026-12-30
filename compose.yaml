@@ -11,6 +11,8 @@ services:
     environment:
       PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      # compose.postgres.yaml sets it for the database next to the server.
+      DATABASE_URL:
       REQUIRE_HTTPS: "true"
       YTDLP_UPDATES: "false"
       DATA_DIR: ${DATA_DIR:-/data}
@@ -33,6 +35,8 @@ services:
       SPOTIFY_ARTIST_QUERY_HASH:
       SPOTIFY_SEARCH_QUERY_HASH:
       LOG_LEVEL:
+    # The name of this computer, for a database on it.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     ports:
       # Only this computer: from outside the way leads through the proxy with HTTPS. Docker opens ports past ufw.
       - "127.0.0.1:${HOMEJAM_PORT:-8000}:8000"

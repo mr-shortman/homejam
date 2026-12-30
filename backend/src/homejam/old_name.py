@@ -1,6 +1,6 @@
 """Takes over the data of a server from before the app was called Homejam.
 
-Runs before it opens the database."""
+Runs before `library_file.prepare_database` looks for a library to take over."""
 
 import logging
 import sqlite3
@@ -16,7 +16,7 @@ OLD_NAME = "betterspotify"
 def adopt_old_data(settings: Settings) -> None:
     """Rename the database and its backups. Does nothing when the database already has the new name."""
     old = settings.data_dir / f"{OLD_NAME}.db"
-    if not old.exists() or settings.db_path.exists():
+    if not old.exists() or settings.library_file.exists():
         return
     # Closing the last connection also writes the WAL file into the database and deletes it.
     with closing(sqlite3.connect(old, timeout=30)) as db, db:
@@ -32,5 +32,5 @@ def adopt_old_data(settings: Settings) -> None:
     for suffix in ("-wal", "-shm", ""):
         part = old.with_name(old.name + suffix)
         if part.exists():
-            part.rename(settings.db_path.with_name(settings.db_path.name + suffix))
-    logger.info("Database renamed from %s to %s", old.name, settings.db_path.name)
+            part.rename(settings.library_file.with_name(settings.library_file.name + suffix))
+    logger.info("Database renamed from %s to %s", old.name, settings.library_file.name)
