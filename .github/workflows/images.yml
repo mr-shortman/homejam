@@ -155,7 +155,12 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$COMMIT" \
             --label "app.homejam.yt-dlp=$YTDLP" .
-          docker push "$REGISTRY/$IMAGE:$TAG-$ARCH"
+          # ghcr.io sometimes refuses the first push of a new package.
+          for pause in 15 45 90 0; do
+            if docker push "$REGISTRY/$IMAGE:$TAG-$ARCH"; then break; fi
+            if [[ $pause == 0 ]]; then exit 1; fi
+            sleep "$pause"
+          done
 
   publish:
     name: Publish ${{ matrix.image }}
