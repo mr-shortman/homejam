@@ -96,6 +96,8 @@ class Api(
     val clientId: String,
     /** Whether the server knows a node that sends songs, see [DirectSongs]. */
     directSongs: () -> Boolean = { false },
+    /** What this device wants first, see [DirectSongs]. */
+    songSource: () -> String? = { null },
     private val offline: () -> Boolean = { false },
 ) : Transport {
     private val login = Interceptor { chain ->
@@ -110,7 +112,7 @@ class Api(
 
     val client: OkHttpClient = OkHttpClient.Builder()
         // First, so that its requests go through the other one: the login never leaves for a node.
-        .addInterceptor(DirectSongs(origin, directSongs))
+        .addInterceptor(DirectSongs(origin, directSongs, songSource))
         .addInterceptor(login)
         .followRedirects(false)
         .connectTimeout(10, TimeUnit.SECONDS)

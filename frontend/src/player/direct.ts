@@ -1,13 +1,43 @@
 /**
  * Songs may come directly from a node with a faster line than the server (`node_music.py`). `direct=1` tells the server
  * that this player can follow the way there; for a song that no node has it answers as always. When the way does not
- * work, the same address without it does.
+ * work, the same address without it does. `prefer` says what this device wants first.
  */
+import { create } from "zustand";
+
+const STORAGE_KEY = "bs.songSource";
 const REST_MS = 10 * 60_000;
 /** So many songs in a row that only came without it: then something is in the way, for example a company network. */
 const FAILURES = 3;
 /** Without the first bytes after this time the node is probably gone, and the browser would wait for minutes. */
 export const DIRECT_WAIT_MS = 7_000;
+
+/** `auto`: the server decides. `server`: from there while its line has room. Otherwise the id of a node. */
+export type SongSource = "auto" | "server" | `${number}`;
+
+function load(): SongSource {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY) ?? "";
+    return stored === "server" || /^\d+$/.test(stored) ? (stored as SongSource) : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+/** Only of this browser: a phone may be nearer to a node than the computer at home. */
+export const useSongSource = create<{ source: SongSource }>(() => ({ source: load() }));
+
+/** Counts from the next song on. */
+export function chooseSongSource(source: SongSource): void {
+  try {
+    if (source === "auto") localStorage.removeItem(STORAGE_KEY);
+    else localStorage.setItem(STORAGE_KEY, source);
+  } catch {
+    // storage unavailable: keep in memory only
+  }
+  useSongSource.setState({ source });
+  resetDirect();
+}
 
 /** The server says whether there is such a node at all. */
 let available = false;
@@ -17,7 +47,9 @@ let restsUntil = 0;
 
 /** The address of a stream, asking for a node unless that failed. */
 export function directUrl(url: string, songId: string): string {
-  return !available || failed.has(songId) || Date.now() < restsUntil ? url : `${url}&direct=1`;
+  if (!available || failed.has(songId) || Date.now() < restsUntil) return url;
+  const { source } = useSongSource.getState();
+  return source === "auto" ? `${url}&direct=1` : `${url}&direct=1&prefer=${source}`;
 }
 
 export function setDirectAvailable(value: boolean): void {
@@ -41,7 +73,7 @@ export function directFailed(songId: string): void {
   failed.clear();
 }
 
-/** Another network, another chance. */
+/** Another network or another wish, another chance. */
 export function resetDirect(): void {
   failed.clear();
   inARow = 0;

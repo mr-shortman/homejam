@@ -29,7 +29,8 @@ export const TOPIC_KEYS: Record<Topic, QueryKey[]> = {
   likes: LIBRARY_KEYS,
   // Playlists know when they were last heard.
   history: [["history"], ["home"], ["playlists"]],
-  me: [["me"]],
+  // The nodes that send songs come and go with `direct_songs` of the user.
+  me: [["me"], ["song-nodes"]],
   devices: [["devices"], ["outputs"], ["bridges"], ["analyzers"], ["nodes"]],
   jobs: [["jobs"], ["job"]],
   spotify_imports: [["spotify-imports"], ["spotify-import"]],

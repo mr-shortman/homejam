@@ -15,7 +15,7 @@ from homejam.node_backup import BackupManager, KeyState, backup_hour, key_state,
 from homejam.node_music import NodeMusic, Reach
 from homejam.nodes import SAMPLE_RETENTION, NodeHub, Report, Storage, has_copy, last_runs, problems, speeds
 from homejam.schemas import ApiModel, UtcDateTime
-from homejam.security import new_node_token, require_admin
+from homejam.security import current_user, new_node_token, require_admin
 from homejam.sources import LoadState, Sources
 
 router = APIRouter(prefix="/api/nodes", tags=["nodes"])
@@ -316,6 +316,22 @@ def list_nodes(request: Request, _user: Admin, db: Db) -> NodesOut:
     return overview(request, db)
 
 
+class SongNodeOut(BaseModel):
+    id: int
+    name: str
+    # It can send songs right now.
+    ready: bool
+
+
+@router.get("/listening", response_model=list[SongNodeOut])
+def list_song_nodes(
+    request: Request, _user: Annotated[User, Depends(current_user)], db: Db
+) -> list[SongNodeOut]:
+    """For everybody: the nodes that a device can prefer. Nothing else about them, also not where they are."""
+    songs: NodeMusic = request.app.state.node_music
+    return [SongNodeOut(id=node.id, name=node.name, ready=ready) for node, ready in songs.choices(db)]
+
+
 @router.post("", status_code=201, response_model=NodeCreatedOut)
 def add_node(body: NodeIn, request: Request, user: Admin, db: Db) -> NodeCreatedOut:
     """The token is shown only here; the database has only its HMAC."""
@@ -346,6 +362,8 @@ def change_node(node_id: NodeId, body: NodePatch, request: Request, _user: Admin
     request.app.state.sources.adopt(node)
     request.app.state.node_music.wake()
     _hub(request).publish()
+    # Its name, and whether it sends songs, is something to choose for everybody.
+    _hub(request).tell_listeners()
     return overview(request, db)
 
 
@@ -377,6 +395,7 @@ def delete_node(node_id: NodeId, request: Request, _user: Admin, db: Db, lose_so
     request.app.state.sources.forget(node_id)
     request.app.state.node_music.forget(node_id)
     _hub(request).publish()
+    _hub(request).tell_listeners()
 
 
 @router.get("/{node_id}/samples", response_model=list[SampleOut])
