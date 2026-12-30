@@ -174,7 +174,7 @@ seek in it and check live updates in another tab. The health check only tests th
 
 ## Updates
 
-Before upgrading from a version older than 2026-12-29, make a [full backup](#backups). Keep a separate copy of any external
+Before the first update from SQLite (every version up to 2026-12-29), make a [full backup](#backups). Keep a separate copy of any external
 `LIBRARY_FOLDER` that your old backup script left out. The update changes both the database and [how audio files are stored](#files-with-readable-names).
 
 `./setup.sh update` loads the new Compose files and images and restarts what has changed. For the first manual upgrade from SQLite,
