@@ -21,8 +21,8 @@ android {
         applicationId = "app.homejam"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "2.11.0"
+        versionCode = 16
+        versionName = "2.12.0"
     }
 
     signingConfigs {
