@@ -245,7 +245,8 @@ An existing installation keeps its database settings. To replace an external lib
 and confirm the replacement. The previous library goes to `data/before-DATE-external.db`.
 
 All three methods include a portable SQLite snapshot of the library, even with an external PostgreSQL server. The live
-`postgres/` folder is excluded. Backups made before the switch to PostgreSQL can still be restored.
+`postgres/` folder is excluded, and so are the `before-YYYY-MM-DD-HHMMSS` folders that a restore sets aside in a separate
+`LIBRARY_FOLDER`. Backups made before the switch to PostgreSQL can still be restored.
 
 **Encrypted backups managed in the app.** Set up a [node](nodes.md) on another computer, store the backup key separately and
 confirm it in **Settings → Admin → Nodes and backups**. See [recovery from a node](nodes.md#bringing-it-back) for both restore methods.

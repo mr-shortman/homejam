@@ -288,7 +288,14 @@ def test_what_is_backed_up(tmp_path: Path) -> None:
         assert backups.sources() == (parts, [str(folder)])
         excluded = backups.excludes()
         assert f"{data}/homejam.db*" in excluded and f"{data}/audio" in excluded
-        assert f"{data}/transfer-library" in excluded
+        assert f"{data}/transfer-library" in excluded and f"{data}/postgres" in excluded
+        library = tmp_path / "library"
+        library.mkdir()
+        settings.library_folder = library
+        assert backups.sources() == ([*parts, library], [str(folder)])
+        old = library / "before-2026-12-30-102030"
+        assert any(old.match(pattern) for pattern in backups.excludes())
+        assert not any((library / "before-sunrise").match(pattern) for pattern in backups.excludes())
 
 
 # --- everything together --------------------------------------------------------------------------------
@@ -969,12 +976,19 @@ def test_a_folder_of_its_own_for_the_originals(tmp_path: Path) -> None:
     library = tmp_path / "library"
     (library / "Old").mkdir(parents=True)
     (library / "Old" / "1.flac").write_text("old")
-    (restore.folder / "data" / "music" / "New").mkdir(parents=True)
-    (restore.folder / "data" / "music" / "New" / "1.flac").write_text("new")
+    for artist in ("New", "postgres", "before-sunrise", "before-2025-01-01-120000"):
+        folder = restore.folder / "data" / "music" / artist
+        folder.mkdir(parents=True)
+        (folder / "1.flac").write_text("new")
     restore.settings = restore.settings.model_copy(update={"library_folder": library})
     before = restore.apply(NOW)
     assert before is not None
-    assert contents(library) == {"New/1.flac": b"new", f"{before.name}/Old/1.flac": b"old"}
+    assert contents(library) == {
+        "New/1.flac": b"new",
+        "postgres/1.flac": b"new",
+        "before-sunrise/1.flac": b"new",
+        f"{before.name}/Old/1.flac": b"old",
+    }
 
 
 def test_a_second_restore_keeps_the_first(tmp_path: Path) -> None:

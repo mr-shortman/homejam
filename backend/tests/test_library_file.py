@@ -29,6 +29,7 @@ from homejam.library_file import (
 from homejam.main import create_app
 from homejam.migrate import sqlite_config
 from homejam.models import Base, NodeSample, Track, TrackSearch, User, utcnow
+from homejam.restore import set_aside
 from tests.databases import new_database
 from tests.helpers import create_track, create_user
 
@@ -208,7 +209,7 @@ def test_a_second_library_replaces_nothing(empty: Settings, engine: Engine) -> N
         assert db.scalars(select(User.username)).all() == ["Ada"]
 
 
-@pytest.mark.parametrize("damage", ["newer", "broken", "strange", "orphan", "table", "column"])
+@pytest.mark.parametrize("damage", ["newer", "alias", "broken", "strange", "orphan", "table", "column"])
 def test_what_cannot_be_taken_over_leaves_everything_as_it_was(
     empty: Settings, engine: Engine, damage: str
 ) -> None:
@@ -219,6 +220,7 @@ def test_what_cannot_be_taken_over_leaves_everything_as_it_was(
     else:
         statement = {
             "newer": "UPDATE alembic_version SET version_num = '9999'",
+            "alias": "UPDATE alembic_version SET version_num = 'head'",
             "strange": "DROP TABLE alembic_version",
             "orphan": "UPDATE tracks SET artist_id = 77",
             "table": "DROP TABLE likes",
@@ -233,6 +235,34 @@ def test_what_cannot_be_taken_over_leaves_everything_as_it_was(
     assert file.read_bytes() == before
     assert [path.name for path in empty.data_dir.iterdir()] == ["homejam.db"]
     assert inspect(engine).get_table_names() == []
+
+
+def test_restore_checks_the_snapshot_before_emptying_an_external_database(
+    empty: Settings, engine: Engine
+) -> None:
+    prepare_database(engine, empty)
+    with Session(engine) as db:
+        create_user(db, "here")
+    empty.backups_dir.mkdir()
+    latest = empty.backups_dir / "latest.db"
+    old_library(latest)
+    with closing(sqlite3.connect(latest)) as file, file:
+        file.execute("UPDATE tracks SET artist_id = 77")
+    with pytest.raises(ConfigError, match="cannot be taken over"):
+        set_aside(empty, datetime.now())
+    with Session(engine) as db:
+        assert db.scalars(select(User.username)).all() == ["here"]
+
+    with closing(sqlite3.connect(latest)) as file, file:
+        file.execute("UPDATE tracks SET artist_id = 5")
+    saved = set_aside(empty, datetime.now())
+    assert saved is not None and inspect(engine).get_table_names() == []
+    with closing(sqlite3.connect(saved)) as file:
+        assert file.execute("SELECT username FROM users").fetchall() == [("here",)]
+    latest.rename(empty.library_file)
+    prepare_database(engine, empty)
+    with Session(engine) as db:
+        assert db.scalars(select(User.username)).all() == ["Ada"]
 
 
 def test_the_database_of_another_program(empty: Settings, engine: Engine) -> None:

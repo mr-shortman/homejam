@@ -34,6 +34,8 @@ def _server() -> str:
     given = os.environ.get("TEST_DATABASE_URL")
     if given:
         atexit.register(_drop, f"{_PREFIX}_template")
+        # Also clean up the demo server's database. Docker removes its databases with the container.
+        atexit.register(drop_databases)
         return given
     options = ["--rm", "--detach", "--env", "POSTGRES_PASSWORD=test", "--tmpfs", "/var/lib/postgresql"]
     fast = ["-c", "fsync=off", "-c", "full_page_writes=off", "-c", "max_connections=300"]

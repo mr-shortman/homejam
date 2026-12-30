@@ -415,6 +415,8 @@ in_folder() {
 
 # Where the songs have readable names, when that is a folder of its own.
 library_folder() { if has_part compose.library.yaml; then env_get LIBRARY_FOLDER; fi; }
+# Only the timestamped folders of a restore. An artist's name can also begin with "before-".
+OLD_LIBRARY='before-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'
 
 # The same with the data folder at /data, and the one of the audio at /media and /library when they are others.
 in_data() {
@@ -507,7 +509,7 @@ wait_for_server() {
   done
   dc logs --tail 5 --no-log-prefix homejam >&2 || true
   if ((SERVER_TRIES > 90)); then
-    warn "To go back, stop the containers, set the previous HOMEJAM_VERSION and use the original homejam.db (before-….db after conversion). See docs/server.md, Updates." "Zum Zurückgehen die Container stoppen, die vorige HOMEJAM_VERSION setzen und die ursprüngliche homejam.db verwenden (nach der Übernahme before-….db). Siehe docs/server.md, Updates."
+    warn "To go back, stop the containers, set the previous HOMEJAM_VERSION and restore the audio and original homejam.db (before-….db after conversion). See docs/server.md, Updates." "Zum Zurückgehen die Container stoppen, die vorige HOMEJAM_VERSION setzen und die Musik und die ursprüngliche homejam.db wiederherstellen (nach der Übernahme before-….db). Siehe docs/server.md, Updates."
   fi
   die "The server does not start. Its last lines are above, more with: ./setup.sh logs homejam" "Der Server startet nicht. Seine letzten Zeilen stehen oben, mehr mit: ./setup.sh logs homejam"
 }
@@ -2057,6 +2059,7 @@ backup_now() {
   if [[ -n $(library_folder) ]]; then
     mounts=("${mounts[@]}" -v "$(library_folder):/homejam/library:ro")
     names=("${names[@]}" library)
+    skip=("${skip[@]}" "--exclude=library/$OLD_LIBRARY")
   fi
   (
     umask 077
@@ -2274,7 +2277,7 @@ cmd_restore() {
   if [[ -n $library ]]; then
     names='s,^\(data\|media\)/music\(/\|$\),library\2,'
     if $move_library; then
-      in_folder "$library" 0:0 "mkdir $now && chown $APP_ID:$APP_ID $now && find . -mindepth 1 -maxdepth 1 ! -name 'before-*' -exec mv {} $now/ ';'" </dev/null ||
+      in_folder "$library" 0:0 "mkdir $now && chown $APP_ID:$APP_ID $now && find . -mindepth 1 -maxdepth 1 ! -name '$OLD_LIBRARY' -exec mv {} $now/ ';'" </dev/null ||
         die "The songs in $library cannot be set aside." "Die Songs in $library lassen sich nicht beiseitelegen."
     fi
   fi

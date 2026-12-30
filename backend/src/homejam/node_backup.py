@@ -63,6 +63,8 @@ DEFAULT_HOUR = 2
 # What a new installation needs besides the data folder, see `restore.py`.
 SETTINGS_FILE = "settings.json"
 CACHE_DIR = "restic-cache"
+# A restore sets the old songs aside in the library itself when it is a separate mount.
+OLD_LIBRARY = "before-????-??-??-??????".replace("?", "[0-9]")
 # On a snapshot that lacks files, for `restore.py`.
 INCOMPLETE_TAG = "incomplete"
 
@@ -565,6 +567,10 @@ class BackupManager:
 
     def excludes(self) -> list[str]:
         """Patterns of restic: `[` and the like have a meaning there, but not in the name of the folder."""
+
+        def escape(folder: Path) -> str:
+            return re.sub(r"([\\*?\[\]])", r"\\\1", str(folder))
+
         settings = self._settings
         data, media = settings.data_dir.resolve(), settings.media_root.resolve()
         inside = ["tmp", "transfer", "transfer-library", "restore", "before-*"]
@@ -572,8 +578,12 @@ class BackupManager:
         if media != data:
             # What is left there from before a move.
             inside += ["audio", "music", "uploads"]
-        folder = re.sub(r"([\\*?\[\]])", r"\\\1", str(data))
-        return [f"{folder}/{name}" for name in inside]
+        folder = escape(data)
+        patterns = [f"{folder}/{name}" for name in inside]
+        library = settings.library_dir.resolve()
+        if library != media / "music":
+            patterns.append(f"{escape(library)}/{OLD_LIBRARY}")
+        return patterns
 
     def _write_kept_by_nodes(self, node_id: int, target: Path) -> bool:
         """The files of songs that some node keeps in a form that can be played (`node_music.py`), when an

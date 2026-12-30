@@ -299,11 +299,14 @@ def _has(settings: Settings, files: Mapping[str, int], path: str) -> bool:
 
 
 def _is_playable(settings: Settings, files: Mapping[str, int], song: Track) -> bool:
-    """Of a lossless song from a music folder the original is enough (`copies.py`)."""
+    """Uncut AAC uploads and lossless songs can play from the original alone (`copies.py`)."""
     if _has(settings, files, paths.audio_rel_path(song.youtube_id)):
         return True
-    is_whole_flac = song.source_id is None and bool(song.source_audio and song.source_audio.get("flac"))
-    return is_whole_flac and _has(settings, files, paths.original_rel_path(song.youtube_id))
+    audio = song.source_audio
+    if song.source_id is not None or not audio:
+        return False
+    can_play = audio.get("flac") or (song.uploaded and audio.get("codec") == "aac")
+    return bool(can_play) and _has(settings, files, paths.original_rel_path(song.youtube_id))
 
 
 def compare(

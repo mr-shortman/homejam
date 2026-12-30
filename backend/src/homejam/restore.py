@@ -4,8 +4,8 @@
     python -m homejam.restore fetch SOURCE   SOURCE is the id of a node, or the folder with the backup itself
     python -m homejam.restore ready          whether there is something for `apply`
     python -m homejam.restore apply          put what was fetched in the place of the present data
-    python -m homejam.restore set-aside      empty the database, for another library in `homejam.db`; what was
-                                             in it goes to a file `before-….db` in the data folder
+    python -m homejam.restore set-aside      check `backups/latest.db`, save the previous library to
+                                             `before-….db` in the data folder and empty the external database
 
 `fetch` runs next to the server and changes nothing but the folder `restore`; the key comes from stdin.
 `apply` needs the server to be stopped. It only renames and moves: the present data goes to a folder
@@ -34,7 +34,7 @@ from homejam.config import ConfigError, Settings, get_settings
 from homejam.db import make_engine, wait_for_database
 from homejam.library_file import check_file, empty_database, has_library, try_file, write_file
 from homejam.models import Node, utcnow
-from homejam.node_backup import INCOMPLETE_TAG, SETTINGS_FILE, clean_key
+from homejam.node_backup import INCOMPLETE_TAG, OLD_LIBRARY, SETTINGS_FILE, clean_key
 from homejam.node_repository import repository_url
 
 FOLDER = "restore"
@@ -289,7 +289,7 @@ class Restore:
         if not state.get("set_aside"):
             places = [(data, _names(data)), (media, [*MEDIA_PARTS, "tmp"])]
             if own_library:
-                places.append((library, _names(library)))
+                places.append((library, _artists(library)))
             for root, names in places:
                 for name in names:
                     if (root / name).exists():
@@ -305,7 +305,7 @@ class Restore:
                     _delete(source / name)
                 elif name == "music" and own_library:
                     library.mkdir(parents=True, exist_ok=True)
-                    for entry in _names(source / name):
+                    for entry in _artists(source / name):
                         _move(source / name / entry, library / entry)
                 else:
                     _move(source / name, (media if name in MEDIA_PARTS else data) / name)
@@ -340,6 +340,17 @@ class Restore:
         new = self.folder / f"{MARK}.new"
         new.write_text(json.dumps(state))
         os.replace(new, self.folder / MARK)
+
+
+def _artists(folder: Path) -> list[str]:
+    """Names reserved in the data folder, such as postgres, can be artists here."""
+    if not folder.is_dir():
+        return []
+    return sorted(
+        entry.name
+        for entry in folder.iterdir()
+        if entry.name != "lost+found" and not entry.match(OLD_LIBRARY)
+    )
 
 
 def _names(folder: Path) -> list[str]:
@@ -393,6 +404,11 @@ def set_aside(settings: Settings, now: datetime) -> Path | None:
         wait_for_database(engine)
         if not has_library(engine):
             return None
+        # A tar archive can contain a broken or newer snapshot. Check that the server can import it
+        # before removing the library from the external database, just as for restores from a node.
+        latest = settings.backups_dir / "latest.db"
+        check_database(latest)
+        try_file(engine, latest)
         target = settings.data_dir / f"before-{now:%Y-%m-%d-%H%M%S}.db"
         write_file(engine, target)
         empty_database(engine)
@@ -442,7 +458,7 @@ def main() -> None:
         case ["set-aside"]:
             try:
                 saved = set_aside(settings, datetime.now())
-            except (ConfigError, OSError, SQLAlchemyError) as exc:
+            except (RestoreError, ConfigError, OSError, SQLAlchemyError) as exc:
                 sys.exit(str(exc))
             if saved is not None:
                 print(saved.name)

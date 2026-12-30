@@ -8,7 +8,6 @@ Then http://localhost:8000 (or `PORT`), user demo, password demodemo.
 """
 
 import asyncio
-import atexit
 import contextlib
 import os
 import shutil
@@ -26,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 import uvicorn
 from fastapi import FastAPI
 from sqlalchemy import select
-from tests.databases import drop_databases, new_database
+from tests.databases import new_database
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_user
 
@@ -460,7 +459,6 @@ def main() -> None:
     if data.exists() and any(data.iterdir()) and not (data / "audio" / ".homejam").exists():
         sys.exit(f"{data} is not the folder of an earlier demo, so it is not replaced")
     shutil.rmtree(data, ignore_errors=True)
-    atexit.register(drop_databases)
     # uvicorn ends itself with this signal, and then nobody would remove the database.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     port = int(os.environ.get("PORT", "8000"))

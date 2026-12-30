@@ -1,5 +1,5 @@
 # For an existing proxy on a Docker network. In .env, with the name of the network and the fixed address of the proxy:
-#   COMPOSE_FILE=compose.yaml:compose.proxy.yaml
+#   COMPOSE_FILE=compose.yaml:compose.postgres.yaml:compose.proxy.yaml
 services:
   homejam:
     ports: !reset []
