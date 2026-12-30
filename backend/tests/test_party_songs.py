@@ -17,7 +17,7 @@ from homejam.party_songs import PartySongs
 from homejam.ytmusic import YtmTrack
 from tests.conftest import ORIGIN
 from tests.fakes import FakeDownloader, fake_video
-from tests.helpers import create_track, db_session
+from tests.helpers import create_track, db_session, like_while
 from tests.player_helpers import Player
 from tests.test_party import Page, advance, code, start
 from tests.test_party import alice as alice
@@ -331,6 +331,19 @@ def test_nobody_keeps_the_songs_of_a_party(
         assert db.scalars(select(PlayHistory).where(PlayHistory.track_id == ids[0])).all() == []
     assert (songs.track(1), songs.track(3)) == (None, None)
     assert songs.track(2) is not None
+
+
+def test_a_like_just_before_the_clean_up_keeps_the_song(songs: Songs, alice: Page) -> None:
+    start(alice)
+    alice.speaker()
+    songs.add(alice, 1)
+    songs.work()
+    alice.http.delete("/api/party")
+    songs.songs.now = lambda: utcnow() + timedelta(hours=49)
+    track = songs.track(1)
+    assert track is not None
+    assert like_while(songs.client, 1, track.id, songs.songs.clean_up) == 0
+    assert songs.track(1) is not None
 
 
 def test_an_import_takes_over_the_song_of_a_party(songs: Songs, alice: Page, bob: Page) -> None:

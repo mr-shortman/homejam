@@ -1,5 +1,7 @@
 """Cuts a track that is already in the library, from the whole audio that stays on the server (`cuts.py`)."""
 
+from pathlib import Path
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,7 +25,8 @@ def cut_track(db: Session, copies: Copies, track: Track, cut: Cut) -> None:
         raise AppError(409, "track_not_ready", "Track is not ready yet")
     old_id = track.youtube_id
     source_id = track.source_id or old_id
-    source = copies.path(source_id)
+    whole = copies.audio(source_id)
+    source = whole if isinstance(whole, Path) else whole.path
     wanted = checked_cut(cut, media.duration_ms(source))
     new_id = cut_id(source_id, wanted)
     if new_id == old_id:
@@ -42,13 +45,18 @@ def cut_track(db: Session, copies: Copies, track: Track, cut: Cut) -> None:
     # The same cut of somebody else has the same files; they may be playing right now.
     is_shared = catalog.is_source_shared(db, new_id, {track.id})
     is_new = wanted is not None and not (is_shared and audio.is_file())
+    if wanted and track.source_audio and track.source_audio["flac"]:
+        # The AAC file is enough for the cut above, but not for the lossless one.
+        copies.bring_home(source_id)
     try:
         if wanted is not None and is_new:
             media.cut_audio(source, audio, wanted.start_ms, wanted.end_ms)
         if wanted and track.source_audio and track.source_audio["flac"]:
             originals.cut_flac(db, settings, source_id, new_id, wanted)
-        info = media.probe_audio(audio)
-        loudness = media.measure_loudness(audio)
+        # The whole audio may have no file of its own, only the original.
+        result = audio if wanted is not None else source
+        info = media.probe_audio(result)
+        loudness = media.measure_loudness(result)
     except media.MediaError as exc:
         if is_new:
             audio.unlink(missing_ok=True)
@@ -68,7 +76,7 @@ def cut_track(db: Session, copies: Copies, track: Track, cut: Cut) -> None:
     old_files = catalog.own_files(db, settings, [track])
     set_cut(track, source_id, wanted)
     track.file_path = audio_rel
-    track.file_size = info.size_bytes
+    track.file_size = info.size_bytes if wanted or isinstance(whole, Path) else whole.size
     track.codec = info.codec
     track.bitrate = info.bitrate_kbps
     track.duration_s = info.duration_s

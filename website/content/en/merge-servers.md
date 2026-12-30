@@ -29,7 +29,7 @@ Both can be used meanwhile, and you can close the page. A lost connection only d
 
 Check the message on both servers. After a lost connection or a full disk the transfer continues automatically once the problem is fixed. Current servers send large files in 4 MB parts. Allow requests of at least 5 MB through the receiving proxy without a separate login.
 
-For other errors, fix the cause, then press [[Try again]] on the sender if available. Reuse the code unless it has expired or the transfer was cancelled. A single unreadable song stays behind. Check the sender’s log and repeat the transfer after repairing the file.
+For other errors, fix the cause, then press [[Try again]] on the sender if available. Reuse the code unless it has expired or the transfer was cancelled. Songs that only lie on [nodes](nodes#space) are fetched from there. The transfer waits while such a node is away. To go on without its songs, remove the node on the sender. A single unreadable song stays behind. Check the sender’s log and repeat the transfer after repairing the file.
 
 ## Not taken over {#not-included}
 ::also what is missing after merge

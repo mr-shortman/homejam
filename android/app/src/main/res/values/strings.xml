@@ -542,6 +542,7 @@
     <string name="error_nothing_to_cancel">Nothing is loading any more.</string>
     <string name="error_job_active">This import is still running.</string>
     <string name="error_track_not_ready">This track is not ready yet.</string>
+    <string name="error_track_on_nodes">This song is only on a node that cannot be reached at the moment. Try again later.</string>
     <string name="error_track_busy">The track is being downloaded. Try again in a moment.</string>
     <string name="error_track_used_by_others">Others already have this track in their liked songs or playlists, so it can no longer become private.</string>
     <string name="error_order_mismatch">The playlist changed meanwhile. Please reload.</string>

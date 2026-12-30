@@ -2,7 +2,7 @@
 title: Unire due server
 description: Importa la libreria di un altro server Homejam con account, playlist e cronologia.
 also: unire librerie, trasferire libreria, fondere server, importare libreria
-source: 1b871ec20729
+source: 31094b2caa00
 ---
 Due server Homejam diventano uno solo, con account, brani, playlist, brani che ti piacciono e cronologia. Quello che c’è già resta e quello che hanno in comune compare una volta sola. L’altro server rimane invariato.
 
@@ -30,7 +30,7 @@ Nel frattempo puoi usare entrambi i server e chiudere la pagina. Se cade la conn
 
 Leggi il messaggio su entrambi i server. Se cade la connessione o il disco si riempie, il trasferimento riprende da solo appena risolvi il problema. I server aggiornati inviano i file grandi in parti da 4 MB. Il proxy di chi riceve deve accettare richieste di almeno 5 MB senza chiedere un altro accesso.
 
-Per gli altri errori, risolvi la causa e premi [[Try again]] (riprova) sul server che invia, se il pulsante è disponibile. Puoi riutilizzare il codice finché è valido e il trasferimento non viene annullato. I singoli brani illeggibili vengono saltati. Controlla il registro del mittente e ripeti il trasferimento dopo aver riparato il file.
+Per gli altri errori, risolvi la causa e premi [[Try again]] (riprova) sul server che invia, se il pulsante è disponibile. Puoi riutilizzare il codice finché è valido e il trasferimento non viene annullato. I brani che si trovano solo sui [nodi](nodes#space) vengono presi da lì. Se un nodo di questi non è raggiungibile, il trasferimento aspetta. Per proseguire senza i suoi brani, rimuovi il nodo sul server che invia. I singoli brani illeggibili vengono saltati. Controlla il registro del mittente e ripeti il trasferimento dopo aver riparato il file.
 
 ## Cosa resta escluso {#not-included}
 ::also cosa manca dopo l’unione

@@ -2,7 +2,7 @@
 title: Zwei Server zusammenführen
 description: Die Bibliothek eines anderen Homejam übernehmen, mit Konten, Playlists und Verlauf.
 also: bibliotheken vereinen, bibliothek übertragen, server verbinden, bibliothek übernehmen
-source: 1b871ec20729
+source: 31094b2caa00
 ---
 Aus zwei Homejam-Servern wird einer: Konten, Songs, Playlists, Lieblingssongs und Verlauf. Was da ist, bleibt, und was beide haben, steht nicht doppelt da. Der andere Server wird nicht verändert.
 
@@ -30,7 +30,7 @@ Beide sind solange benutzbar, und du kannst die Seite schließen. Eine verlorene
 
 Lies die Meldung auf beiden Servern. Nach einem Verbindungsabbruch oder bei voller Festplatte geht es automatisch weiter, sobald das Problem behoben ist. Aktuelle Server senden große Dateien in Teilen von 4 MB. Der Proxy auf der Empfangsseite muss Anfragen von mindestens 5 MB ohne zusätzliche Anmeldung durchlassen.
 
-Behebe andere Fehler und drücke auf dem sendenden Server [[Noch einmal versuchen]], wenn der Knopf erscheint. Du kannst denselben Code verwenden, solange er gültig ist und die Übertragung nicht abgebrochen wurde. Einzelne unlesbare Songs bleiben zurück. Schau ins Protokoll des Senders und wiederhole die Übertragung nach der Reparatur der Datei.
+Behebe andere Fehler und drücke auf dem sendenden Server [[Noch einmal versuchen]], wenn der Knopf erscheint. Du kannst denselben Code verwenden, solange er gültig ist und die Übertragung nicht abgebrochen wurde. Songs, die nur auf [Nodes](nodes#space) liegen, holt der Sender von dort. Ist eine solche Node nicht erreichbar, wartet die Übertragung. Um ohne ihre Songs weiterzumachen, entferne die Node auf dem Sender. Einzelne unlesbare Songs bleiben zurück. Schau ins Protokoll des Senders und wiederhole die Übertragung nach der Reparatur der Datei.
 
 ## Was nicht mitkommt {#not-included}
 ::also was fehlt nach dem zusammenführen

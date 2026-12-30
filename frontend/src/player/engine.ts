@@ -1,11 +1,12 @@
 import { useEffect } from "react";
+import { api } from "../lib/api";
 import { checkConnection, useConnection } from "../lib/connection";
 import { hasDataPlan, isIos } from "../lib/platform";
 import type { Track } from "../lib/types";
 import { isPlayable, nextPlayable, sourceUrl } from "../offline/playable";
 import { useOffline } from "../offline/store";
 import { crossfadeMs, fadeGains, useCrossfade } from "./crossfade";
-import { DIRECT_WAIT_MS, directFailed, directWorked, isDirect, resetDirect } from "./direct";
+import { DIRECT_WAIT_MS, directFailed, directWorked, isDirect, resetDirect, wayToNode, withoutNode } from "./direct";
 import { JOIN_AHEAD_MS, StartDelay } from "./gapless";
 import { effectiveVolume, useNormalization } from "./normalization";
 import type { PlayerStoreState } from "./store";
@@ -429,8 +430,14 @@ export class AudioEngine {
       const track = currentTrack(usePlayer.getState());
       if (!track || element !== this.current || !element.src.endsWith(url) || element.readyState > 0) return;
       if (!useConnection.getState().online) return;
-      directFailed(track.youtube_id);
+      // The server may be slow as well: it converts the song or fetches it from a node. It goes on with that for
+      // the second request. Only when it would send the player to a node, that one does not answer.
+      withoutNode(track.youtube_id);
       this.reload();
+      void api
+        .getFresh<{ url: string | null }>(wayToNode(track.id, url))
+        .then((way) => way.url !== null && directFailed(track.youtube_id))
+        .catch(() => undefined);
     }, DIRECT_WAIT_MS);
   }
 
@@ -559,14 +566,22 @@ export class AudioEngine {
   private handlePreloadError(): void {
     const next = nextPlayable(usePlayer.getState());
     const track = next === null ? undefined : usePlayer.getState().queue[next];
-    if (track && this.preload && isDirect(this.preload.src)) {
-      directFailed(track.youtube_id);
-      this.preloadRequestedFor = null;
-      return;
+    if (!track || !this.preload?.src.endsWith(this.url(track))) return;
+    if (this.hasOtherStream(track, this.preload.src)) this.preloadRequestedFor = null;
+  }
+
+  /** After an error of `src`: whether the song has another address now. The element does not say who answered. A FLAC may
+   * have failed because the line of the server is full or the browser cannot play it, so only when AAC does not come
+   * either, it was the node. Then FLAC gets another chance from the server. */
+  private hasOtherStream(track: Track, src: string): boolean {
+    if (src.includes("/stream.flac?") && !this.failedFlac.has(track.youtube_id)) {
+      this.failedFlac.add(track.youtube_id);
+      return true;
     }
-    if (!track || !this.preload?.src.includes("/stream.flac?") || !this.preload.src.endsWith(this.url(track))) return;
-    this.failedFlac.add(track.youtube_id);
-    this.preloadRequestedFor = null;
+    if (!isDirect(src)) return false;
+    directFailed(track.youtube_id);
+    this.failedFlac.delete(track.youtube_id);
+    return true;
   }
 
   private handleError = (event: Event): void => {
@@ -582,14 +597,7 @@ export class AudioEngine {
     const trackId = this.lastTrackId;
     const index = state.index;
     const track = currentTrack(state);
-    if (track && isDirect(this.current.src)) {
-      // The node is gone or out of reach. The server has the song as well.
-      directFailed(track.youtube_id);
-      this.reload();
-      return;
-    }
-    if (track && this.current.src.includes("/stream.flac?") && !this.failedFlac.has(track.youtube_id)) {
-      this.failedFlac.add(track.youtube_id);
+    if (track && this.hasOtherStream(track, this.current.src)) {
       this.reload();
       return;
     }

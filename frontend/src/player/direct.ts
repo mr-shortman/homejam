@@ -44,10 +44,17 @@ let available = false;
 const failed = new Set<string>();
 let inARow = 0;
 let restsUntil = 0;
+/** The page only allows the nodes that were there when it was loaded, and one from the cache of the service worker none at all.
+ * Nothing but loading it again changes that. */
+let blockedByPage = false;
+
+document.addEventListener("securitypolicyviolation", ({ effectiveDirective }) => {
+  if (effectiveDirective === "media-src" || effectiveDirective === "connect-src") blockedByPage = true;
+});
 
 /** The address of a stream, asking for a node unless that failed. */
 export function directUrl(url: string, songId: string): string {
-  if (!available || failed.has(songId) || Date.now() < restsUntil) return url;
+  if (!available || blockedByPage || failed.has(songId) || Date.now() < restsUntil) return url;
   const { source } = useSongSource.getState();
   return source === "auto" ? `${url}&direct=1` : `${url}&direct=1&prefer=${source}`;
 }
@@ -60,12 +67,23 @@ export function isDirect(url: string): boolean {
   return url.includes("/api/tracks/") && url.includes("&direct=1");
 }
 
+/** Where the server says to which node it sends a player that asks for the stream `url`, if to any. */
+export function wayToNode(trackId: number, url: string): string {
+  const prefer = /&prefer=(\w+)/.exec(url)?.[1];
+  return `/api/tracks/${trackId}/direct?lossless=${url.includes("/stream.flac?")}${prefer ? `&prefer=${prefer}` : ""}`;
+}
+
 export function directWorked(): void {
   inARow = 0;
 }
 
-export function directFailed(songId: string): void {
+/** From now on this song comes from the server. That says nothing about the nodes yet. */
+export function withoutNode(songId: string): void {
   failed.add(songId);
+}
+
+export function directFailed(songId: string): void {
+  withoutNode(songId);
   inARow += 1;
   if (inARow < FAILURES) return;
   restsUntil = Date.now() + REST_MS;

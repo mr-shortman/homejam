@@ -97,7 +97,8 @@ async function fetchSong(track: Track, signal?: AbortSignal): Promise<Response> 
   const first = directUrl(url, track.youtube_id);
   try {
     const response = await fetch(first, options);
-    if (response.ok || !isDirect(first)) return response;
+    // Without the way to a node it was the server itself that refused, and it would do so again.
+    if (response.ok || !response.redirected) return response;
   } catch (error) {
     if (signal?.aborted || !isDirect(first)) throw error;
   }

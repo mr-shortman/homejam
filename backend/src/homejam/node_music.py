@@ -39,7 +39,7 @@ from homejam.config import Settings
 from homejam.db import begin_write
 from homejam.downloader import DownloadResult, VideoInfo
 from homejam.file_view import FileView
-from homejam.models import Album, LibraryFile, Node, NodeSong, PlayHistory, Track, utcnow
+from homejam.models import Album, FolderFile, LibraryFile, Node, NodeSong, PlayHistory, Track, utcnow
 from homejam.node_loading import Body, NodeFailed, TooSlow
 from homejam.nodes import NodeError, NodeHub, Report
 from homejam.uplink import AAC_KBPS, Budget, Uplink, kbps
@@ -72,6 +72,9 @@ RECENT = timedelta(days=180)
 # Whoever is away for longer has no copies any more, as far as the others are concerned.
 AWAY = timedelta(days=7)
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# Held while a file goes because there is another copy of it, here or on a node: both sides look at the other
+# one before, and must not do it at the same time.
+DELETING = threading.Lock()
 
 # What a listener wants first on a device: the server, or the node with this id. None: as it fits best.
 Preferred = Literal["server"] | int | None
@@ -132,9 +135,11 @@ def plan(
     *,
     delivers: bool,
     takes: str,
+    is_spare: Callable[[Key], bool] = lambda _: True,
 ) -> tuple[list[Copy], list[Key]]:
     """What a node should get, the most important first, and what has to go for that. A copy only makes room
-    for a more important one: otherwise files would wander with every play. Only what is `ours` can go."""
+    for a more important one: otherwise files would wander with every play. Only what is `ours` can go, and
+    only while the server has the song itself (`is_spare`)."""
     nobody = Elsewhere()
     ranked = sorted(
         (
@@ -153,18 +158,18 @@ def plan(
     puts: list[Copy] = []
     drops: list[Key] = []
     for level, _, _, _, song in missing:
-        needed: list[Key] = []
+        needed = []
         room = free
-        for victim in reversed(droppable):
-            if room >= song.size or victim[0] <= level:
-                break
-            needed.append(victim[4].key)
-            room += held[victim[4].key]
+        while droppable and room < song.size and droppable[-1][0] > level:
+            victim = droppable.pop()
+            if is_spare(victim[4].key):
+                needed.append(victim)
+                room += held[victim[4].key]
         if room < song.size:
             # A smaller one may still fit.
+            droppable += reversed(needed)
             continue
-        droppable = droppable[: len(droppable) - len(needed)]
-        drops += needed
+        drops += [victim[4].key for victim in needed]
         free = room - song.size
         puts.append(song)
     return puts, drops
@@ -179,6 +184,8 @@ class _State:
 
     connection: object | None = None
     synced_at: float = float("-inf")
+    # Since when it says that its folder for songs is not there.
+    disk_gone_at: float | None = None
     # Ids that its folder of another server was asked for.
     asked: set[str] | None = None
     reach: Reach = "unknown"
@@ -284,15 +291,28 @@ class NodeMusic:
                 if state.connection is not connection:
                     state.synced_at = state.checked_at = float("-inf")
                     state.connection = connection
-                if self._clock() - state.synced_at > SYNC_S:
+                has_disk = _has_disk(report)
+                if not has_disk and state.disk_gone_at is None:
+                    state.disk_gone_at = self._clock()
+                elif has_disk and state.disk_gone_at is not None:
+                    state.disk_gone_at, state.synced_at = None, float("-inf")
+                # Its songs are most likely still on the disk. After some days they do not count any more, as
+                # those of a node that is away, until the disk is back.
+                waits = (
+                    state.disk_gone_at is not None
+                    and self._clock() - state.disk_gone_at <= AWAY.total_seconds()
+                )
+                if not waits and self._clock() - state.synced_at > SYNC_S:
                     self._sync(node, report)
                     state.asked = set()
                     state.synced_at = self._clock()
                 if report.music.library:
                     self._look_up(node, state)
                 self._check(node, report, state)
+                if report.music.storage is not None:
+                    more = self._withdraw(node) or more
                 if node.leaving:
-                    more = self._empty(node, state) or more
+                    more = (has_disk and self._empty(node, state)) or more
                 elif node.keeps_music and report.music.storage is not None and report.music.takes:
                     more = self._fill(node, report, state) or more
             except NodeError as exc:
@@ -357,7 +377,42 @@ class NodeMusic:
 
     # --- copies ---------------------------------------------------------------------------------------------
 
-    def _songs(self, db: Session) -> list[Copy]:
+    def _withdraw(self, node: Node) -> bool:
+        """What is private now must not stay with somebody else, whoever has put it there and whatever the
+        node keeps otherwise. An id that this server does not know may belong to another one. When only nodes
+        have the song, it comes back first. Whether there is more to do at once."""
+        with self._sessions() as db:
+            private: set[str | None] = set()
+            for ids in db.execute(
+                select(Track.youtube_id, Track.source_id).where(Track.private_to.is_not(None))
+            ):
+                private.update(ids)
+            private -= _shared_ids(db)
+            rows = db.execute(
+                select(NodeSong.audio_id, NodeSong.kind, NodeSong.size).where(
+                    NodeSong.node_id == node.id, ~NodeSong.foreign
+                )
+            )
+            # The lossless file first: the other one can be made of it.
+            leaving = sorted((row for row in rows if row[0] in private), key=lambda row: row[1] != "flac")
+        end = self._clock() + TURN_S
+        for audio_id, kind, size in leaving:
+            if self._stop.is_set() or self._report(node.id) is None:
+                return False
+            if self._clock() > end:
+                return True
+            if not self._keeps(audio_id, kind):
+                rel_path = paths.flac_rel_path if kind == "flac" else paths.audio_rel_path
+                target = paths.absolute(self.settings, rel_path(audio_id))
+                if not paths.has_space(self.settings, size) or not self.fetch(audio_id, kind, target):
+                    logger.warning("The private song %s is only on nodes and cannot be fetched", audio_id)
+                    continue
+            with DELETING:
+                if self._keeps(audio_id, kind):
+                    self._drop(node, (audio_id, kind), forget=True)
+        return False
+
+    def _songs(self, db: Session, here: Mapping[str, int]) -> list[Copy]:
         """Every file of a shared song that a node could have."""
         plays: Counter[int] = Counter()
         heard = (
@@ -367,7 +422,6 @@ class NodeMusic:
         )
         for track_id, count in db.execute(heard):
             plays[track_id] = count
-        here = _sizes(self.settings)
         rows = db.execute(
             _shared(
                 select(Track.id, Track.youtube_id, Track.uploaded, Track.source_audio, Track.file_size)
@@ -413,8 +467,9 @@ class NodeMusic:
         if self._clock() < state.rests_until:
             return False
         assert report.music is not None and report.music.storage is not None
+        here = _sizes(self.settings)
         with self._sessions() as db:
-            songs = self._songs(db)
+            songs = self._songs(db, here)
             rows = db.execute(
                 select(
                     NodeSong.audio_id, NodeSong.kind, NodeSong.size, NodeSong.foreign, NodeSong.sha256
@@ -430,34 +485,35 @@ class NodeMusic:
                 for audio_id, kind, _, foreign, sha256 in rows
                 if not foreign and sha256 is not None
             }
-            shared = set(
-                db.scalars(
-                    select(Track.youtube_id).where(
-                        Track.private_to.is_(None), Track.temporary_until.is_(None)
-                    )
-                )
-            )
+            shared = _shared_ids(db)
             if not shared:
                 # Rather a server that was set up anew than one without a single song.
                 return False
-            gone = [key for key in ours if key[0] not in shared]
+            # Those are the business of `_withdraw`, which may have to wait.
             private = set(db.scalars(select(Track.youtube_id).where(Track.private_to.is_not(None))))
+            private |= set(db.scalars(select(Track.source_id).where(Track.private_to.is_not(None))))
+            gone = [key for key in ours if key[0] not in shared and key[0] not in private]
         for key in gone:
-            self._drop(node, key, forget=key[0] in private)
+            self._drop(node, key, forget=False)
             held.pop(key)
             ours.discard(key)
-        puts, drops = plan(
-            songs,
-            {key: size for key, size in held.items() if key in wanted},
-            ours,
-            others,
-            self._free(node, report),
-            delivers=self._delivers(node),
-            takes=report.music.takes or "all",
-        )
+        free = self._free(node, report)
+        with self._sessions() as db:
+            puts, drops = plan(
+                songs,
+                {key: size for key, size in held.items() if key in wanted},
+                ours,
+                others,
+                free,
+                delivers=self._delivers(node),
+                takes=report.music.takes or "all",
+                is_spare=self._spares(db, here),
+            )
         state.waiting, state.waiting_bytes = len(puts), sum(song.size for song in puts)
         for key in drops:
-            self._drop(node, key, forget=True)
+            with DELETING:
+                if self._keeps(*key):
+                    self._drop(node, key, forget=True)
         end = self._clock() + TURN_S
         for song in puts:
             if self._stop.is_set() or self._report(node.id) is None:
@@ -476,15 +532,7 @@ class NodeMusic:
     def _empty(self, node: Node, state: _State) -> bool:
         """The node will be removed: what nobody else has comes back to the server first."""
         with self._sessions() as db:
-            others = self._others(db, node)
-            shared = set(db.scalars(_shared(select(Track.youtube_id))))
-            only_here = [
-                row
-                for row in db.scalars(select(NodeSong).where(NodeSong.node_id == node.id))
-                if row.audio_id in shared
-                and others.get((row.audio_id, row.kind), Elsewhere()).places == 0
-                and not self._is_here(db, row.audio_id)
-            ]
+            only_here = self._only_on(db, node)
         state.waiting, state.waiting_bytes = len(only_here), sum(row.size for row in only_here)
         end = self._clock() + TURN_S
         for row in only_here:
@@ -501,18 +549,19 @@ class NodeMusic:
 
     def only_copies(self, db: Session, node: Node) -> int:
         """How many songs would be lost with this node."""
+        return len({row.audio_id for row in self._only_on(db, node)})
+
+    def _only_on(self, db: Session, node: Node) -> list[NodeSong]:
+        """Also a song that became private and could not be brought back yet."""
         others = self._others(db, node)
-        shared = set(db.scalars(_shared(select(Track.youtube_id))))
-        rows = db.execute(select(NodeSong.audio_id, NodeSong.kind).where(NodeSong.node_id == node.id))
-        return len(
-            {
-                audio_id
-                for audio_id, kind in rows
-                if audio_id in shared
-                and others.get((audio_id, kind), Elsewhere()).places == 0
-                and not self._is_here(db, audio_id)
-            }
-        )
+        known = set(db.scalars(select(Track.youtube_id).where(Track.status == "ready")))
+        return [
+            row
+            for row in db.scalars(select(NodeSong).where(NodeSong.node_id == node.id))
+            if row.audio_id in known
+            and others.get((row.audio_id, row.kind), Elsewhere()).places == 0
+            and not self._has(db, row.audio_id, row.kind)
+        ]
 
     def _free(self, node: Node, report: Report) -> int:
         """What is free there now. The last report may be a minute old."""
@@ -587,6 +636,41 @@ class NodeMusic:
             or self._source(db, audio_id, "flac") is not None
         )
 
+    def _has(self, db: Session, audio_id: str, kind: str) -> bool:
+        """The server needs no node for this file. What was lossless does not count as here with AAC alone."""
+        if kind == "flac":
+            return self._source(db, audio_id, "flac") is not None
+        return self._is_here(db, audio_id)
+
+    def _keeps(self, audio_id: str, kind: str) -> bool:
+        with self._sessions() as db:
+            return self._has(db, audio_id, kind)
+
+    def _spares(self, db: Session, here: Mapping[str, int]) -> Callable[[Key], bool]:
+        """`_has` for thousands of songs: those that were moved to the nodes are found out without asking the
+        database for each."""
+        filed = {row.source_id: row.path for row in db.scalars(select(LibraryFile))}
+        in_folders = set(db.scalars(select(FolderFile.source_id).where(~FolderFile.missing)))
+
+        def is_spare(key: Key) -> bool:
+            audio_id, kind = key
+            if f"{audio_id}{SUFFIXES[kind]}" in here:
+                return True
+            maybe = (
+                f"{audio_id}.flac" in here
+                or f"{audio_id}.original" in here
+                or audio_id in in_folders
+                or (audio_id in filed and (self.settings.library_dir / filed[audio_id]).is_file())
+            )
+            return maybe and self._has(db, audio_id, kind)
+
+        return is_spare
+
+    def is_only_there(self, db: Session, audio_id: str, kind: str) -> bool:
+        """Nodes have this file and the server does not, also while they are away."""
+        rows = select(NodeSong.node_id).where(NodeSong.audio_id == audio_id, NodeSong.kind == kind)
+        return db.scalar(rows.limit(1)) is not None and not self._has(db, audio_id, kind)
+
     # --- back to the server ---------------------------------------------------------------------------------
 
     def _holders(self, db: Session, audio_id: str, kind: str) -> list[NodeSong]:
@@ -596,7 +680,12 @@ class NodeMusic:
             report = self._hub.report_of(row.node_id)
             return report.up_mbit or 0 if report is not None else 0
 
-        return sorted((row for row in rows if self._report(row.node_id) is not None), key=speed, reverse=True)
+        return sorted((row for row in rows if self._can_read(row)), key=speed, reverse=True)
+
+    def _can_read(self, row: NodeSong) -> bool:
+        """The node is there, and the disk with this song as well."""
+        report = self._report(row.node_id)
+        return report is not None and (row.foreign or _has_disk(report))
 
     def has(self, db: Session, audio_id: str, kind: str) -> bool:
         """Whether a node that is there now could bring it."""
@@ -722,13 +811,13 @@ class NodeMusic:
         """An address under which a listener gets the song from a node that has room for one more. `who` None:
         nobody listens, it is a download. `first`: the node that is asked before the others, or alone."""
         rows = db.execute(
-            select(Node)
+            select(Node, NodeSong)
             .join(NodeSong, NodeSong.node_id == Node.id)
             .where(NodeSong.audio_id == audio_id, NodeSong.kind == kind, Node.delivers)
-        ).scalars()
+        )
         ready = []
-        for node in rows:
-            if only_first and node.id != first:
+        for node, song in rows:
+            if (only_first and node.id != first) or not self._can_read(song):
                 continue
             report = self._report(node.id)
             if (
@@ -804,30 +893,39 @@ def _bytes() -> ColumnElement[int]:
     return cast_to(func.sum(NodeSong.size), BigInteger)
 
 
-def copies_by_place(db: Session) -> dict[Key, int]:
-    """In how many places away from the server a file is."""
-    rows = db.execute(
+def copies_by_place(db: Session, only: str | None = None) -> dict[Key, int]:
+    """In how many places away from the server a file is. `only`: of this song."""
+    statement = (
         _counting(select(NodeSong.audio_id, NodeSong.kind, func.lower(Node.place)))
         .join(Node, Node.id == NodeSong.node_id)
         .where(Node.place != "")
         .distinct()
     )
-    return Counter((audio_id, kind) for audio_id, kind, _ in rows)
+    if only is not None:
+        statement = statement.where(NodeSong.audio_id == only)
+    return Counter((audio_id, kind) for audio_id, kind, _ in db.execute(statement))
 
 
 def song_files(db: Session, settings: Settings) -> list[Path]:
-    """What the server has of shared songs that are in another place as well."""
+    """What the server has of shared songs that are in another place as well. The original only when the copy
+    there has the same audio, which an MP3 or Opus file has not: nodes get it as AAC."""
     copies = copies_by_place(db)
     taken = set(db.scalars(select(Track.youtube_id).where(Track.private_to.is_not(None))))
     taken |= set(db.scalars(select(Track.source_id).where(Track.source_id.is_not(None))))
     filed = {row.source_id: row.path for row in db.scalars(select(LibraryFile))}
     files = []
-    for audio_id, audio in db.execute(_shared(select(Track.youtube_id, Track.source_audio))):
+    for audio_id, audio, uploaded in db.execute(
+        _shared(select(Track.youtube_id, Track.source_audio, Track.uploaded))
+    ):
         kind = "flac" if audio and audio["flac"] else "aac"
         if audio_id in taken or not copies.get((audio_id, kind)):
             continue
-        for make in (paths.audio_rel_path, paths.flac_rel_path, paths.original_rel_path):
+        for make in (paths.audio_rel_path, paths.flac_rel_path):
             files.append(paths.absolute(settings, make(audio_id)))
+        # Without that knowledge a download from before is the AAC file itself.
+        if not (kind == "flac" or (audio["codec"] == "aac" if audio else not uploaded)):
+            continue
+        files.append(paths.absolute(settings, paths.original_rel_path(audio_id)))
         if audio_id in filed:
             files.append(settings.library_dir / filed[audio_id])
     return files
@@ -845,6 +943,18 @@ def _shared(statement: Any) -> Any:
     return statement.where(
         Track.private_to.is_(None), Track.temporary_until.is_(None), Track.status == "ready"
     )
+
+
+def _shared_ids(db: Session) -> set[str]:
+    """Also of songs that are being loaded again."""
+    shared = select(Track.youtube_id).where(Track.private_to.is_(None), Track.temporary_until.is_(None))
+    return set(db.scalars(shared))
+
+
+def _has_disk(report: Report) -> bool:
+    """False while a node that stores songs cannot get at them. What it reads from another server is not
+    meant."""
+    return report.music is not None and (report.music.storage is not None or not report.music.takes)
 
 
 def signature(key: str, text: str) -> str:
@@ -873,7 +983,7 @@ def _listing(data: bytes) -> dict[Key, int]:
 def _sizes(settings: Settings) -> dict[str, int]:
     """The files in the folder of the audio by their names."""
     found = {}
-    for file in settings.audio_dir.glob("*/*.m4a"):
+    for file in settings.audio_dir.glob("*/*.*"):
         try:
             found[file.name] = file.stat().st_size
         except OSError:

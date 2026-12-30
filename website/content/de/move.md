@@ -2,7 +2,7 @@
 title: Auf eine andere Platte oder einen anderen Rechner
 description: Datenbank auf die SSD, Musik auf die große Platte, oder alles auf einen neuen Server.
 also: umzug, migrieren, neuer server, rechner wechseln, server umziehen
-source: d0ef1bf33e5c
+source: d25d2f9915d4
 ---
 ## Zwei Platten {#two-disks}
 ::also ssd und hdd, zwei festplatten, musik auf andere platte verschieben, platte voll, homejam_media, datenbank und musik trennen, externe festplatte
@@ -17,7 +17,7 @@ Das Skript fragt nach je einem Ordner:
 
 | Ordner | Was darin ist |
 |---|---|
-| **Datenbank und Cover** (`HOMEJAM_DATA`), am besten auf einer SSD | lokales PostgreSQL, Cover, Datenbankabzüge, Modelle, `cookies.txt` |
+| **Datenbank und Cover** (`HOMEJAM_DATA`), am besten auf einer SSD | lokales PostgreSQL, Cover, Datenbankabzüge, Modelle, `cookies.txt`, `backup.key` |
 | **Musik** (`HOMEJAM_MEDIA`), auf der großen Platte | `music/` Songs mit lesbaren Namen, `audio/` private und geschnittene Songs sowie Kopien für die Wiedergabe, `uploads/` |
 
 - Homejam kopiert die Musik im laufenden Betrieb. Für die letzten Änderungen stoppt es den Server und das lokale PostgreSQL. Eine externe Datenbank bleibt an ihrem Ort.

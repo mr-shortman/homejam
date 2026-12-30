@@ -28,6 +28,7 @@ const messages = defineMessages({
     songsWaiting: "{count} to come ({size})",
     songsLeaving: "Is being emptied: {count} songs still come back.",
     songsEmpty: "Emptied. You can remove it now.",
+    keep: "Keep this node",
     songsLibrary: "from the folder of another server",
     songsRefused: "Keeps no songs that can be played: KEEP_MUSIC is not set on the node.",
     songsOff: "Gets no songs",
@@ -78,6 +79,7 @@ const messages = defineMessages({
     songsWaiting: "{count} kommen noch ({size})",
     songsLeaving: "Wird geleert: {count} Songs kommen noch zurück.",
     songsEmpty: "Geleert. Du kannst sie jetzt entfernen.",
+    keep: "Node behalten",
     songsLibrary: "aus dem Ordner eines anderen Servers",
     songsRefused: "Bewahrt keine abspielbaren Songs auf: Auf der Node ist KEEP_MUSIC nicht gesetzt.",
     songsOff: "Bekommt keine Songs",
@@ -125,10 +127,12 @@ interface NodeCardProps {
   onEdit: () => void;
   onRenew: () => void;
   onDelete: () => void;
+  /** It shall not be emptied and removed after all. */
+  onKeep: () => void;
   children?: ReactNode;
 }
 
-export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRenew, onDelete, children }: NodeCardProps) {
+export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRenew, onDelete, onKeep, children }: NodeCardProps) {
   const t = useT(messages);
   const tProblem = useT(problemMessages);
   const tBackup = useT(backupMessages);
@@ -173,6 +177,11 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
       </div>
       {node.online && <Load load={node.load} />}
       {node.online && <Songs node={node} />}
+      {node.leaving && (
+        <Button size="sm" className="pointer-coarse:min-h-11" disabled={busy} onClick={onKeep}>
+          {t("keep")}
+        </Button>
+      )}
 
       {node.problems.length > 0 && (
         <ul className="space-y-1 text-sm text-danger">

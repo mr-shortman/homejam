@@ -37,6 +37,7 @@ private fun errorId(code: String): Int = when (code) {
     "nothing_to_cancel" -> R.string.error_nothing_to_cancel
     "job_active" -> R.string.error_job_active
     "track_not_ready" -> R.string.error_track_not_ready
+    "track_on_nodes" -> R.string.error_track_on_nodes
     "track_busy" -> R.string.error_track_busy
     "track_used_by_others" -> R.string.error_track_used_by_others
     "order_mismatch" -> R.string.error_order_mismatch

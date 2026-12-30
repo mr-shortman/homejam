@@ -52,6 +52,7 @@ export const errorMessages = defineMessages({
     track_not_ready: "This track is not ready yet.",
     line_busy: "Too many are listening at the moment for a lossless song.",
     node_has_only_copies: "Some songs are only on this node. Empty it first.",
+    track_on_nodes: "This song is only on a node that cannot be reached at the moment. Try again later.",
     track_busy: "The track is being downloaded. Try again in a moment.",
     track_used_by_others:
       "Others already have this track in their liked songs or playlists, so it can no longer become private.",
@@ -131,6 +132,7 @@ export const errorMessages = defineMessages({
     transfer_receiver_full: "The other server has no space left. It goes on by itself as soon as there is some.",
     transfer_sender_storage: "This server cannot read its own library. Check the disk and the log. It keeps trying.",
     storage_failed: "The receiving server cannot write to its data folder. Check the disk and its log. The other server keeps trying.",
+    transfer_nodes_away: "Some songs are only on nodes that cannot be reached at the moment. It goes on by itself as soon as they are back. Remove such a node here to go on without its songs.",
     transfer_active: "A transfer is running already.",
     transfer_changed: "The transfer is at another step by now.",
     folder_not_found: "The server does not know this folder.",
@@ -202,6 +204,7 @@ export const errorMessages = defineMessages({
     track_not_ready: "Dieser Titel ist noch nicht bereit.",
     line_busy: "Gerade hören zu viele für einen verlustfreien Song.",
     node_has_only_copies: "Manche Songs liegen nur auf dieser Node. Leere sie zuerst.",
+    track_on_nodes: "Dieser Song liegt nur auf einer Node, die gerade nicht erreichbar ist. Versuch es später noch einmal.",
     track_busy: "Der Titel wird gerade heruntergeladen. Versuch es gleich noch einmal.",
     track_used_by_others:
       "Andere haben diesen Titel schon in ihren Lieblingssongs oder Playlists, deshalb kann er nicht mehr privat werden.",
@@ -281,6 +284,7 @@ export const errorMessages = defineMessages({
     transfer_receiver_full: "Auf dem anderen Server ist kein Platz mehr. Es geht von selbst weiter, sobald wieder welcher da ist.",
     transfer_sender_storage: "Dieser Server kann seine eigene Bibliothek nicht lesen. Prüfe die Festplatte und das Log. Er versucht es weiter.",
     storage_failed: "Der empfangende Server kann nicht in seinen Datenordner schreiben. Prüfe die Festplatte und sein Log. Der andere Server versucht es weiter.",
+    transfer_nodes_away: "Manche Songs liegen nur auf Nodes, die gerade nicht erreichbar sind. Es geht von selbst weiter, sobald sie wieder da sind. Entferne eine solche Node hier, um ohne ihre Songs weiterzumachen.",
     transfer_active: "Es läuft schon eine Übertragung.",
     transfer_changed: "Die Übertragung ist inzwischen bei einem anderen Schritt.",
     folder_not_found: "Der Server kennt diesen Ordner nicht.",

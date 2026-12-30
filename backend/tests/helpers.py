@@ -1,15 +1,20 @@
 """Shared test helpers."""
 
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import cast
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from homejam import catalog, media, paths
 from homejam.config import Settings
-from homejam.models import Track, User, utcnow
+from homejam.db import begin_write
+from homejam.models import Like, Track, User, utcnow
 from homejam.security import hash_password
 from tests.media_helpers import make_image, make_tone
 
@@ -83,3 +88,22 @@ def create_track(
     catalog.reindex_tracks(db, [track.id])
     db.commit()
     return track
+
+
+def like_while(client: TestClient, user_id: int, track_id: int, work: Callable[[], int]) -> int:
+    """What `work` returns when somebody likes a borrowed song while it waits for its turn to write."""
+    with db_session(client) as db, db_session(client) as other, ThreadPoolExecutor(1) as pool:
+        begin_write(db)
+        running = pool.submit(work)
+        waiting = text(
+            "SELECT count(*) FROM pg_locks JOIN pg_database ON pg_database.oid = database "
+            "WHERE locktype = 'advisory' AND NOT granted AND datname = current_database()"
+        )
+        deadline = time.monotonic() + 5
+        while not other.scalar(waiting):
+            assert time.monotonic() < deadline, "It does not wait"
+            time.sleep(0.01)
+        db.add(Like(user_id=user_id, track_id=track_id, created_at=utcnow()))
+        db.get_one(Track, track_id).temporary_until = None
+        db.commit()
+        return running.result(timeout=10)

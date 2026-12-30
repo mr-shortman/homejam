@@ -754,8 +754,11 @@ def set_track_visibility(
         return track_out(db, track, user)
     before = track.private_to
     youtube_id = track.youtube_id
-    settings = _settings(request)
-    result = make_private(db, settings, track, user) if body.private else make_shared(db, settings, track)
+    if body.private:
+        result = make_private(db, request.app.state.copies, track, user)
+        request.app.state.node_music.wake()
+    else:
+        result = make_shared(db, _settings(request), track)
 
     bus: EventBus = request.app.state.events
     player: PlayerHub = request.app.state.player

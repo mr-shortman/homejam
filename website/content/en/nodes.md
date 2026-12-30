@@ -44,20 +44,20 @@ The node can see what it looks up, without your account name or the server's coo
 ## Keep playable copies {#copies}
 ::also keep music, plain files, own uploads, existing_music, second library
 
-With [[Keeps songs that can be played]] and `KEEP_MUSIC=all`, the node saves ordinary audio files under `music/` next to the encrypted backup. **Anyone with access to those files can listen.** Private songs are excluded. Use `own` for user-supplied files only.
+With [[Keeps songs that can be played]] and `KEEP_MUSIC=all`, the node saves ordinary audio files under `music/` next to the encrypted backup. **Anyone with access to those files can listen.** Private songs are excluded: when you make a song private, the server fetches it back if needed and deletes the copies. Use `own` for user-supplied files only.
 
-The server can recover missing audio from a node. Turning off [[Songs also in the encrypted backup]] can save space, but restoring those songs then depends on the playable copies.
+The server can recover missing audio from a node. Turning off [[Songs also in the encrypted backup]] can save space, but restoring those songs then depends on the playable copies. Uploads that a node only has in another format, such as MP3 files, always stay in the backup.
 
 ## Free up the server disk {#space}
 ::also move rarely played songs, offload, storage limit, remove node, empty a node
 
 :::warning Protect the originals before moving songs
-Moving songs can delete the original uploads on the server. A playable copy can have a different format and may lack the original tags.
+Moving songs can delete the original uploads on the server. The copies on the nodes have the same sound but lack the original tags. Uploads in lossy formats other than AAC, such as MP3, keep their original on the server.
 :::
 
 Under [[Line and space of the server]], enable [[Move rarely played songs to nodes]] and choose how many GB to keep. This is off by default. It deletes local files for the least played songs first, once copies exist in two other locations for uploads or one for other songs. It leaves [music folders](folders) untouched. Playing a song brings it back. Files used in the past hour stay on the server, so the limit can be exceeded temporarily.
 
-When removing a node with the only copy of a song, choose [[Empty it first]]. Wait for the songs to return before removing it. Backups stay on the node.
+When removing a node with the only copy of a song, choose [[Empty it first]]. Wait for the songs to return before removing it. If you change your mind, press [[Keep this node]]. Backups stay on the node.
 
 ## Stream directly to listeners {#delivery}
 ::also direct streaming, slow upload, public ipv4, domain, caddy, node port, line busy

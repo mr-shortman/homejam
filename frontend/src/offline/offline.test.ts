@@ -206,6 +206,21 @@ describe("offline files", () => {
     expect(asked.map((url) => url.replace(/^.*\?v=[^&]*/, ""))).toEqual(["&offline=1&direct=1", "&offline=1"]);
   });
 
+  it("does not blame the node for an answer of the server", async () => {
+    installFakeCaches();
+    resetDirect();
+    setDirectAvailable(true);
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+      if (input.includes("/stream")) asked.push(input);
+      return new Response(null, { status: 503 });
+    }));
+    for (const id of [1, 2, 3, 4]) await expect(saveTrack(track(id))).rejects.toThrow();
+    setDirectAvailable(false);
+    expect(asked).toHaveLength(4);
+    expect(asked.every((url) => url.includes("direct=1"))).toBe(true);
+  });
+
   it("throws ApiError with unknown_error when the stream is not ok", async () => {
     installFakeCaches();
     stubFetch({ "GET /api/tracks/1/stream": () => errorResponse(404, "track_not_found") });

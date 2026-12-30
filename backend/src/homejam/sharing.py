@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, aliased
 
 from homejam import catalog
 from homejam.config import Settings
+from homejam.copies import Copies
 from homejam.errors import AppError
 from homejam.models import (
     ImportJob,
@@ -46,15 +47,24 @@ def make_shared(db: Session, settings: Settings, track: Track) -> Track:
     return move(db, settings, track, None)
 
 
-def make_private(db: Session, settings: Settings, track: Track, user: User) -> Track:
+def make_private(db: Session, copies: Copies, track: Track, user: User) -> Track:
     """Only `user` sees the shared `track` from now on. That must not take it away from anybody: it has to be
     their own import, and nobody else may have it in their likes or playlists. Commits; returns the private
-    track, which is another one when the user already had the same source in private."""
-    if track.added_by != user.id or track.temporary_until is not None:
-        raise AppError(403, "forbidden", "Only the importer can make this track private")
-    if _is_used_by_others(db, track, user):
-        raise AppError(409, "track_used_by_others", "Others have this track in their likes or playlists")
-    _require_idle(db, track)
+    track, which is another one when the user already had the same source in private.
+
+    A private song leaves the nodes, so what only they have is fetched before, which may take a while."""
+    _require_own(db, track, user)
+    track_id, audio_id = track.id, track.youtube_id
+    # Nobody needs the connection meanwhile.
+    db.commit()
+    copies.bring_home(audio_id)
+    found = db.get(Track, track_id, populate_existing=True)
+    if found is None:
+        raise AppError(404, "track_not_found", "Track not found")
+    track = found
+    if track.youtube_id != audio_id or track.private_to is not None:
+        raise AppError(409, "track_busy", "Track was changed meanwhile")
+    _require_own(db, track, user)
     # The imports of others forget it, so they neither show it nor load it again.
     foreign_jobs = select(ImportJob.id).where(ImportJob.user_id != user.id)
     db.execute(
@@ -62,7 +72,15 @@ def make_private(db: Session, settings: Settings, track: Track, user: User) -> T
         .where(ImportJobItem.track_id == track.id, ImportJobItem.job_id.in_(foreign_jobs))
         .values(track_id=None)
     )
-    return move(db, settings, track, user.id)
+    return move(db, copies.settings, track, user.id)
+
+
+def _require_own(db: Session, track: Track, user: User) -> None:
+    if track.added_by != user.id or track.temporary_until is not None:
+        raise AppError(403, "forbidden", "Only the importer can make this track private")
+    if _is_used_by_others(db, track, user):
+        raise AppError(409, "track_used_by_others", "Others have this track in their likes or playlists")
+    _require_idle(db, track)
 
 
 def _is_used_by_others(db: Session, track: Track, user: User) -> bool:
