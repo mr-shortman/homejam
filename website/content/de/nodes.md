@@ -2,7 +2,7 @@
 title: Eine Node einrichten
 description: Sichere deine Musik an einem anderen Ort, verteile Downloads oder streame über eine zweite Leitung.
 also: nodes und backups, zweiter rechner, außer haus, homejam-node, zusätzliche festplatte
-source: 66fe66a1d0b1
+source: 65295e41f72e
 ---
 Eine Node ist ein Programm auf einem weiteren Rechner. Sie verbindet sich mit deinem Server. Konten, Zugriffsrechte und Playlists verwaltet weiter der Server. Für Backups eignet sich ein Rechner in einem anderen Gebäude, der immer an sein kann. Er braucht Platz auf der Platte und Zugang zu deinem Server. Einen offenen Port braucht er nur für [direktes Streaming](#delivery).
 
@@ -48,6 +48,28 @@ Die Node sieht, wonach sie sucht, ohne deinen Kontonamen oder die Cookies des Se
 Mit [[Bewahrt abspielbare Songs auf]] und `KEEP_MUSIC=all` speichert die Node normale Audiodateien unter `music/` neben dem verschlüsselten Backup. **Wer Zugriff auf diese Dateien hat, kann sie anhören.** Private Songs bleiben ausgeschlossen: Machst du einen Song privat, holt der Server ihn bei Bedarf zurück und löscht die Kopien. Mit `own` beschränkst du die Kopien auf selbst mitgebrachte Dateien.
 
 Der Server kann fehlende Audiodateien von einer Node zurückholen. Schaltest du [[Songs auch im verschlüsselten Backup]] aus, sparst du Platz. Für die Wiederherstellung dieser Songs brauchst du dann die abspielbaren Kopien. Uploads, die eine Node nur in einem anderen Format hat, etwa MP3-Dateien, bleiben immer im Backup.
+
+## Die erste Kopie auf einer Platte {#disk}
+::also node befüllen, externe festplatte, usb platte, erste kopie dauert tage, langsamer upload, turnschuhnetzwerk, disk-for-node, fill-node
+
+Eine große Sammlung braucht übers Internet Tage. Mit einer externen Platte geht es schneller:
+
+1. **Auf dem Server:** Häng die Platte ein und starte `./setup.sh disk-for-node /mnt/disk`. Wähle die Node, dann bleibt weg, was sie schon hat.
+2. **Auf der Node:** Schließ die Platte an und starte `./setup.sh fill-node /mnt/disk`. Jeder Song wird geprüft. Danach schickt der Server nur noch, was fehlt.
+
+Beides kannst du anhalten und mit demselben Befehl fortsetzen, es macht dort weiter, wo es war. Ist die Platte zu klein, bring sie zur Node und hol danach den Rest. Der Benutzer 1000 muss auf die Platte schreiben dürfen: Häng exFAT und NTFS mit `uid=1000` ein.
+
+Soll der Server solange nichts schicken, schalte [[Bewahrt abspielbare Songs auf]] aus, bis die Platte angekommen ist.
+
+:::details Ohne setup.sh
+Im Ordner des Servers, danach in dem der Node:
+
+```sh
+docker compose run --rm --no-deps --entrypoint python -v /mnt/disk:/disk homejam -m homejam.node_disk write /disk
+docker compose -f compose.node.yaml run --rm --no-deps -v /mnt/disk:/disk:ro node python -m homejam_node fill /disk
+docker compose -f compose.node.yaml restart node
+```
+:::
 
 ## Platz auf dem Server schaffen {#space}
 ::also selten gehörte songs auslagern, speicher begrenzen, node entfernen, node leeren

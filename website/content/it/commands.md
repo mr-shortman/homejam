@@ -2,7 +2,7 @@
 title: Tutti i comandi
 description: Tutto quello che puoi fare con ./setup.sh.
 also: setup.sh, riga di comando, cli, terminale, comandi dello script
-source: eefa7fd1ea90
+source: b75516649e00
 ---
 Eseguili nella cartella di Homejam, di solito `~/homejam`. Senza comandi si apre un menu.
 
@@ -28,6 +28,8 @@ Eseguili nella cartella di Homejam, di solito `~/homejam`. Senza comandi si apre
 | `./setup.sh restore FILE` | [Ripristina un backup](backup#restore) |
 | `./setup.sh restore node` | [Ripristina via rete](backup#restore-node). Per il ripristino locale sostituisci `node` con il percorso della cartella montata del backup |
 | `./setup.sh restore-apply` | Completa un ripristino interrotto quando lo chiede lo script |
+| `./setup.sh disk-for-node CARTELLA` | Scrive i brani per un nodo [su un disco esterno](nodes#disk) |
+| `./setup.sh fill-node CARTELLA` | Li copia da quel disco nel nodo di questo computer |
 | `./setup.sh remove` | Rimuove i container. La musica resta |
 
 ## Opzioni {#options}

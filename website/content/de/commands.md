@@ -2,7 +2,7 @@
 title: Alle Befehle
 description: Alles, was ./setup.sh kann.
 also: setup.sh, kommandozeile, cli, terminal, skript befehle
-source: eefa7fd1ea90
+source: b75516649e00
 ---
 Starte sie im Ordner von Homejam, meist `~/homejam`. Ohne Befehl gibt es ein Menü.
 
@@ -28,6 +28,8 @@ Starte sie im Ordner von Homejam, meist `~/homejam`. Ohne Befehl gibt es ein Men
 | `./setup.sh restore DATEI` | [Ein Backup zurückholen](backup#restore) |
 | `./setup.sh restore node` | [Über das Netz wiederherstellen](backup#restore-node). Für eine lokale Wiederherstellung ersetze `node` durch den Pfad zum eingebundenen Backup-Ordner |
 | `./setup.sh restore-apply` | Eine unterbrochene Wiederherstellung abschließen, wenn das Skript dazu auffordert |
+| `./setup.sh disk-for-node ORDNER` | Songs für eine Node [auf eine externe Platte](nodes#disk) schreiben |
+| `./setup.sh fill-node ORDNER` | Sie von dieser Platte in die Node hier übernehmen |
 | `./setup.sh remove` | Container entfernen. Die Musik bleibt |
 
 ## Optionen {#options}

@@ -97,6 +97,31 @@ Homejam server can use the same folder.
   server gets those songs from the nodes. Originals stay in the backup when the node has them only in another format: of an MP3 or Opus file it gets an
   AAC copy. Of FLAC and AAC files the audio is the same there, but not the tags. One copy is enough for this, and it may lie on the same disk as the backup.
 
+### The first copy on a disk
+
+A large collection takes days over the line of a home. An external disk is faster:
+
+1. **On the server:** mount the disk and run `./setup.sh disk-for-node /mnt/disk`. Choose the node, then songs it has already are left out. The script writes
+   the songs into `music/` on the disk, uploads and what is played most first, and says how long it takes. Private songs are not among them.
+2. **On the node:** connect the disk and run `./setup.sh fill-node /mnt/disk`. Every song is compared with its checksum. The node goes on
+   meanwhile and starts again at the end. Then it tells the server what it has, and only the rest comes over the internet.
+
+Both can be stopped and go on where they were, also when the disk was too small for everything. Nothing is deleted on the server or on the disk.
+
+- **The disk may keep what is on it.** exFAT and NTFS work when the user 1000 may write: mount them with `uid=1000`.
+- **The disk can stay at the node:** enter it as the folder of the node in `./setup.sh node`. Then there is nothing to copy.
+- **Untick "Keeps songs that can be played"** in the admin area until the disk has arrived, when the server should not begin to send meanwhile.
+- **Whoever has the disk can listen to the songs.** They are ordinary files, like those on the node.
+
+Without `setup.sh`, in the folders of the server and of the node:
+
+```sh
+docker compose run --rm --no-deps --entrypoint python -v /mnt/disk:/disk homejam -m homejam.node_disk write /disk
+docker compose run --rm --no-deps -v /mnt/disk:/disk:ro node python -m homejam_node fill /disk && docker compose restart node
+```
+
+`node_disk nodes` instead of `write /disk` lists the nodes; the number of one behind `/disk` leaves out what it has.
+
 **To save server space**, enable **Move rarely played songs to nodes** and choose how much music to keep. This is off by default.
 For uploads the server requires copies in two other places, for other eligible songs in one. It can then delete local files,
 **including the originals**. Keep separate backups of originals if the tags matter. Playable copies preserve the stream. Of uploaded MP3 or Opus files nodes

@@ -50,6 +50,12 @@ class Song:
 Key = tuple[str, str]
 
 
+def id_of(path: Path) -> str | None:
+    """The id in the name of a song, None for every other file."""
+    named = _NAMED.fullmatch(path.stem)
+    return named[1] if named else None
+
+
 def safe_name(text: str) -> str:
     """One part of a path that also Windows and network drives accept."""
     name = _FORBIDDEN.sub("_", text).strip().rstrip(".") or "_"
@@ -68,7 +74,11 @@ class MusicStore:
         keep_deleted_days: int = 30,
         library: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
+        *,
+        tidies: bool = True,
     ) -> None:
+        # False beside a running node: what looks left over may be what that one receives right now.
+        self._tidies = tidies
         # None: there is only the folder of another server. Otherwise the songs lie next to the backups, whose
         # store knows whether the disk is there and how long this program has run.
         self._store = store
@@ -99,15 +109,15 @@ class MusicStore:
             for path, size in _files(self.root):
                 parts = path.relative_to(self.root).parts
                 if parts[0] == UNFINISHED:
-                    if path not in self._writers:
+                    if self._tidies and path not in self._writers:
                         path.unlink(missing_ok=True)
                     continue
                 if parts[0] == DELETED:
                     deleted += size
                     continue
-                named, kind = _NAMED.fullmatch(path.stem), KINDS.get(path.suffix)
-                if named and kind is not None:
-                    own[named[1], kind] = Song(path, size)
+                audio_id, kind = id_of(path), KINDS.get(path.suffix)
+                if audio_id is not None and kind is not None:
+                    own[audio_id, kind] = Song(path, size)
         if self.problem() is not None:
             # It went away in the middle, so this is only a part.
             return
@@ -217,7 +227,7 @@ class MusicStore:
 
     # --- changes --------------------------------------------------------------------------------------------
 
-    def writer(self, audio_id: str, kind: str, path: str, size: int, sha256: str) -> "SongWriter":
+    def writer(self, audio_id: str, kind: str, path: str, size: int, sha256: str | None) -> "SongWriter":
         if self.root is None or self.problem() is not None:
             raise StoreError(503, "No folder for music")
         if not _ID.fullmatch(audio_id) or kind not in SUFFIXES or size < 1:
@@ -293,7 +303,7 @@ class SongWriter:
     """A new song. It gets its name only when it is complete and what the server announced."""
 
     def __init__(
-        self, store: MusicStore, audio_id: str, kind: str, target: Path, size: int, sha256: str
+        self, store: MusicStore, audio_id: str, kind: str, target: Path, size: int, sha256: str | None
     ) -> None:
         assert store.root is not None
         self._store, self._id, self._kind, self._target = store, audio_id, kind, target
@@ -322,7 +332,8 @@ class SongWriter:
         self._hash.update(chunk)
 
     def finish(self) -> None:
-        if self._size != self._expected or self._hash.hexdigest() != self._sha256:
+        is_wrong = self._sha256 is not None and self._hash.hexdigest() != self._sha256
+        if self._size != self._expected or is_wrong:
             raise StoreError(422, "The song did not arrive complete")
         try:
             self._file.flush()

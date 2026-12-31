@@ -2,7 +2,7 @@
 title: Guida alle impostazioni
 description: Tutte le opzioni dell’app nell’ordine in cui le trovi.
 also: impostazioni, opzioni, preferenze, interruttori
-source: 2c5ff9a03959
+source: cbd6f8c565d3
 ---
 Il pulsante rotondo con la tua iniziale in alto a destra apre le impostazioni. Quelle dell’account valgono su tutti i dispositivi, quelle del singolo dispositivo valgono solo lì.
 
@@ -46,6 +46,11 @@ Il pulsante rotondo con la tua iniziale in alto a destra apre le impostazioni. Q
 | [[Downloads on this device]] | Mostra cosa hai scaricato e quanto spazio occupa |
 | [[Download only over Wi-Fi]] | Nelle app per telefono risparmi dati mobili |
 | [[Android app]], [[Install app]] | [Installa le app](apps) |
+
+## Importare ed esportare {#exchange}
+::also impostazione importazione, impostazione esportazione, esportare i dati
+
+Prendi musica e playlist da altre app, oppure [porta con te le tue](import-export).
 
 ## Account {#account}
 ::also uscire, cambiare server, impostare password, opzione privato, token

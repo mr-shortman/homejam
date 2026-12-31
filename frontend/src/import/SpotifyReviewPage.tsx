@@ -15,6 +15,7 @@ import { Spinner } from "../ui/Spinner";
 import { useGrowingCount } from "../ui/useGrowingCount";
 import { PrivateSwitch, usePrivateImport } from "./PrivateSwitch";
 import { ProgressBar } from "./ProgressBar";
+import { SOURCES } from "./SpotifyImportRow";
 import { SpotifyCandidatePanel } from "./SpotifyCandidatePanel";
 import { SpotifyTrackRow, selectedCandidate } from "./SpotifyTrackRow";
 
@@ -22,13 +23,14 @@ const messages = defineMessages({
   en: {
     sourceLink: "Spotify link",
     sourceCsv: "CSV file",
+    sourceFile: "From a file",
     searching: "Searching on YouTube Music… {searched} of {total}",
     readyForReview: "Ready for review",
     imported: "Imported",
     openPlaylist: "Open playlist",
     truncated: "Only the first 500 tracks are used. A CSV file has no limit.",
     delete: "Delete",
-    deleteTitle: "Delete this Spotify import?",
+    deleteTitle: "Delete this import?",
     deleteMessage: "Playlists and tracks that were already imported stay.",
     summary: "{good} good · {check} to check · {none} without match",
     filter: "Filter",
@@ -39,13 +41,14 @@ const messages = defineMessages({
   de: {
     sourceLink: "Spotify-Link",
     sourceCsv: "CSV-Datei",
+    sourceFile: "Aus einer Datei",
     searching: "Suche auf YouTube Music… {searched} von {total}",
     readyForReview: "Bereit zur Prüfung",
     imported: "Importiert",
     openPlaylist: "Playlist öffnen",
     truncated: "Nur die ersten 500 Titel werden verwendet. Bei einer CSV-Datei gibt es keine Grenze.",
     delete: "Löschen",
-    deleteTitle: "Diesen Spotify-Import löschen?",
+    deleteTitle: "Diesen Import löschen?",
     deleteMessage: "Bereits importierte Playlists und Titel bleiben erhalten.",
     summary: "{good} gut · {check} zu prüfen · {none} ohne Treffer",
     filter: "Filter",
@@ -148,7 +151,7 @@ export function SpotifyReviewPage() {
             </div>
           )
         }
-        kind={detail.source === "link" ? t("sourceLink") : t("sourceCsv")}
+        kind={t(SOURCES[detail.source])}
         title={detail.name}
       >
         <div className="space-y-2">

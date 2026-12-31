@@ -41,7 +41,7 @@ VISIBILITIES = ("private", "shared", "collaborative")
 JOB_TYPES = ("video", "playlist")
 JOB_STATUSES = ("queued", "running", "done", "failed")
 ITEM_STATUSES = ("queued", "downloading", "processing", "done", "reused", "failed", "skipped")
-SPOTIFY_SOURCES = ("link", "csv")
+SPOTIFY_SOURCES = ("link", "csv", "file")
 SPOTIFY_IMPORT_STATUSES = ("searching", "review", "imported")
 SEARCH_STATUSES = ("pending", "done", "failed")
 RADIO_RESULTS = ("heard", "skipped", "kept")
@@ -854,6 +854,9 @@ class SpotifyImport(Base):
     truncated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     job_id: Mapped[int | None] = mapped_column(ForeignKey("import_jobs.id", ondelete="SET NULL"))
     playlist_id: Mapped[int | None] = mapped_column(ForeignKey("playlists.id", ondelete="SET NULL"))
+    # Only for songs from a file of another app (`exchange/review.py`): where they go once they are confirmed.
+    # Without it they become a new playlist. Can be large, so lists of imports do not load it.
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), deferred=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
     user: Mapped[User] = relationship()

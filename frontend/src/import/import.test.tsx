@@ -115,6 +115,7 @@ function renderImportWithProbe(route = "/import") {
         }
       />
       <Route path="/import/spotify/:id" element={<LocationProbe />} />
+      <Route path="/settings/exchange" element={<LocationProbe />} />
     </Routes>,
     { route },
   );
@@ -449,53 +450,16 @@ describe("ImportPage", () => {
     expect(screen.getByTestId("location").textContent).toBe("/import");
   });
 
-  it("uploads a Spotify CSV file and navigates to the review page", async () => {
-    let uploadInit: RequestInit | undefined;
+  it("leads to the import of files from other apps", async () => {
     mockFetch({
       "GET /api/import/jobs": () => [],
       "GET /api/spotify-imports": () => [],
       "GET /api/playlists": () => [],
-      "POST /api/spotify-imports/csv": (init) => {
-        uploadInit = init;
-        return spotifyImport({ id: 12, source: "csv", url: "" });
-      },
     });
     renderImportWithProbe();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    const file = new File(["Title,Artist\nSong A,Artist A\n"], "playlist.csv", {
-      type: "text/csv",
-    });
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    expect(input.accept).toBe(".csv,text/csv");
-    Object.defineProperty(input, "files", { value: [file], configurable: true });
-    fireEvent.change(input);
-
-    await waitFor(() => expect(uploadInit?.method).toBe("POST"));
-    const form = uploadInit?.body as FormData;
-    expect(form).toBeInstanceOf(FormData);
-    expect((form.get("file") as File).name).toBe("playlist.csv");
-    await waitFor(() =>
-      expect(screen.getByTestId("location").textContent).toBe("/import/spotify/12"),
-    );
-  });
-
-  it("shows the translated invalid_csv error for a CSV upload", async () => {
-    mockFetch({
-      "GET /api/import/jobs": () => [],
-      "GET /api/spotify-imports": () => [],
-      "GET /api/playlists": () => [],
-      "POST /api/spotify-imports/csv": () =>
-        errorResponse(400, "invalid_csv", "bad columns"),
-    });
-    renderImportWithProbe();
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    const file = new File(["foo,bar\n1,2\n"], "bad.csv", { type: "text/csv" });
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    Object.defineProperty(input, "files", { value: [file], configurable: true });
-    fireEvent.change(input);
-
-    await screen.findByText("This CSV file has no title and artist columns.");
-    expect(screen.getByTestId("location").textContent).toBe("/import");
+    fireEvent.click(screen.getByRole("button", { name: /Import from another app/ }));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/settings/exchange"));
   });
 
   it("lists Spotify imports with status, open link and delete confirmation", async () => {
@@ -518,7 +482,7 @@ describe("ImportPage", () => {
     expect(open.getAttribute("href")).toBe("/import/spotify/5");
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    const dialog = screen.getByRole("dialog", { name: "Delete this Spotify import?" });
+    const dialog = screen.getByRole("dialog", { name: "Delete this import?" });
     expect(
       within(dialog).getByText("Playlists and tracks that were already imported stay."),
     ).toBeTruthy();
@@ -541,10 +505,10 @@ describe("ImportPage", () => {
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Hinzufügen" }));
     const add = screen.getByRole("dialog", { name: "Neu" });
-    expect(within(add).getByRole("button", { name: /Spotify-CSV hochladen/ })).toBeTruthy();
+    expect(within(add).getByRole("button", { name: /Aus einer anderen App importieren/ })).toBeTruthy();
     expect(
       within(add).getByText(
-        "Für private Playlists und Lieblingssongs, exportiert zum Beispiel mit Exportify",
+        "Playlists, Lieblingssongs und Hörverlauf: Spotify-Daten, CSV, M3U, rekordbox, Homejam und mehr",
       ),
     ).toBeTruthy();
     fireEvent.click(within(add).getByRole("button", { name: "Schließen" }));
@@ -562,7 +526,7 @@ describe("ImportPage", () => {
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Löschen" }));
-    const dialog = screen.getByRole("dialog", { name: "Diesen Spotify-Import löschen?" });
+    const dialog = screen.getByRole("dialog", { name: "Diesen Import löschen?" });
     expect(
       within(dialog).getByText("Bereits importierte Playlists und Titel bleiben erhalten."),
     ).toBeTruthy();

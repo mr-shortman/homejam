@@ -2,7 +2,7 @@
 title: Configurare un nodo
 description: Conserva un backup cifrato altrove, distribuisci i download o trasmetti musica da un’altra connessione.
 also: nodi e backup, secondo computer, fuori casa, homejam-node, disco aggiuntivo
-source: 66fe66a1d0b1
+source: 65295e41f72e
 ---
 Un nodo è un programma su un altro computer. Si collega al tuo server, che continua a gestire account, permessi e playlist. Per i backup scegli un computer in un altro edificio che possa restare acceso. Servono spazio su disco e accesso al server. Occorre aprire porte in ingresso solo per lo [streaming diretto](#delivery).
 
@@ -48,6 +48,28 @@ Il nodo vede cosa cerca, senza il nome del tuo account né i cookie del server. 
 Con [[Keeps songs that can be played]] e `KEEP_MUSIC=all` il nodo salva normali file audio in `music/` accanto al backup cifrato. **Chiunque abbia accesso ai file può ascoltarli.** I brani privati sono esclusi: quando rendi privato un brano, il server, se serve, lo riprende dal nodo e poi elimina le copie. Con `own` conservi solo i file forniti dagli utenti.
 
 Il server può recuperare da un nodo i file audio mancanti. Disattivando [[Songs also in the encrypted backup]] puoi risparmiare spazio, ma per ripristinare quei brani serviranno le copie riproducibili. I file caricati che un nodo ha solo in un altro formato, per esempio gli MP3, restano sempre nel backup.
+
+## La prima copia su un disco {#disk}
+::also riempire un nodo, disco esterno, disco usb, la prima copia dura giorni, upload lento, disk-for-node, fill-node
+
+Una raccolta grande impiega giorni via Internet. Con un disco esterno si fa prima:
+
+1. **Sul server:** monta il disco ed esegui `./setup.sh disk-for-node /mnt/disk`. Scegli il nodo: i brani che ha già vengono saltati.
+2. **Sul nodo:** collega il disco ed esegui `./setup.sh fill-node /mnt/disk`. Ogni brano viene controllato. Poi il server invia solo quello che manca.
+
+Puoi interrompere entrambi e ripetere lo stesso comando: riprende da dove era arrivato. Se il disco è troppo piccolo, portalo al nodo e torna a prendere il resto. L’utente 1000 deve poter scrivere sul disco: monta exFAT e NTFS con `uid=1000`.
+
+Se nel frattempo il server non deve inviare nulla, disattiva [[Keeps songs that can be played]] finché il disco non è arrivato.
+
+:::details Senza setup.sh
+Nella cartella del server, poi in quella del nodo:
+
+```sh
+docker compose run --rm --no-deps --entrypoint python -v /mnt/disk:/disk homejam -m homejam.node_disk write /disk
+docker compose -f compose.node.yaml run --rm --no-deps -v /mnt/disk:/disk:ro node python -m homejam_node fill /disk
+docker compose -f compose.node.yaml restart node
+```
+:::
 
 ## Liberare spazio sul server {#space}
 ::also spostare brani ascoltati di rado, limite spazio, rimuovere nodo, svuotare nodo

@@ -2,7 +2,7 @@
 title: Playlist
 description: Creale, condividile e aggiungi brani insieme agli altri.
 also: playlist, creare playlist, compilation, mixtape
-source: f41a264012bd
+source: eeb6cfb44e92
 ---
 ![Una playlist con i suoi brani](playlist)
 
@@ -43,6 +43,11 @@ Solo tu vedi i [brani privati](private) in una playlist condivisa. Gli altri ved
 | [[Merge playlists]] | Unisci più playlist in una nuova o in quella attuale. Le originali restano e non si creano doppioni |
 
 I brani copiati conservano la data in cui sono stati aggiunti.
+
+## Portarla con sé {#export}
+::also esportare playlist, playlist come file, m3u, copia di una playlist
+
+[[Export]] nel menu di una playlist crea un file per [altre app o un altro Homejam](import-export#export), con o senza i brani.
 
 ## Nome, immagine ed eliminazione {#edit}
 ::also copertina playlist, rinominare playlist, descrizione, eliminare playlist
