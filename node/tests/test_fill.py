@@ -218,3 +218,42 @@ def test_links_on_the_disk(store: Store, disk: Path, tmp_path: Path) -> None:
     (linked / "music").symlink_to(disk / "music")
     with pytest.raises(FillError, match="link"):
         fill(MusicStore(store, tidies=False), linked, quiet)
+
+
+def test_a_disk_that_knows_no_upper_case(store: Store) -> None:
+    """On exFAT both names are the same folder; here a link does that."""
+    node, ours = MusicStore(store), MusicStore(store, tidies=False)
+    node.scan()
+    put(ours, "Abba/Song", b"disk", replaces=False)
+    (store.root / "music/ABBA").symlink_to(store.root / "music/Abba")
+    put(node, "ABBA/Song", b"server")
+    assert (store.root / "music/Abba/Song [own].flac").read_bytes() == b"server"
+    assert node.find("own", "flac").read_bytes() == b"server"
+
+
+def test_a_torn_note(store: Store) -> None:
+    node, ours = MusicStore(store), MusicStore(store, tidies=False)
+    node.scan()
+    ours.scan()
+    (store.root / "music/.arrived").write_bytes(b"D/Hal")
+    put(node, "D/Of the server", b"server")
+    with pytest.raises(StoreError):
+        put(ours, "D/Of the disk", b"disk", replaces=False)
+
+
+def test_a_copy_that_cannot_be_deleted(store: Store) -> None:
+    paths = [store.root / "music" / name for name in ("A/One [own].flac", "B/Two [own].flac")]
+    for path in paths:
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"fLaC")
+    music = MusicStore(store)
+    music.scan()
+    for path in paths:
+        path.parent.chmod(0o500)
+    with pytest.raises(StoreError) as error:
+        music.delete("own", "flac", forget=True)
+    assert error.value.status == 500
+    for path in paths:
+        path.parent.chmod(0o700)
+    music.delete("own", "flac", forget=True)
+    assert not list(store.root.rglob("*own*"))

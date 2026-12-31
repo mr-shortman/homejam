@@ -319,10 +319,27 @@ def test_a_disk_that_knows_no_upper_case(
     """On exFAT a song of "ABBA" lies in the folder of "Abba"."""
     fill(admin_client, settings, tmp_path)
     write(admin_client, settings, disk)
+    # A link, so that both names are the same here, too.
     (disk / "music/AC_DC").rename(disk / "music/Ac_Dc")
+    (disk / "music/AC_DC").symlink_to(disk / "music/Ac_Dc")
     assert write(admin_client, settings, disk, check=True) == Result(there=2)
     with db_session(admin_client) as db:
         db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one().private_to = 1
         db.commit()
     assert write(admin_client, settings, disk) == Result(there=1, removed=1)
     assert not (disk / "music/Ac_Dc").exists()
+
+
+def test_names_that_only_differ_in_upper_case(
+    admin_client: TestClient, settings: Settings, disk: Path, tmp_path: Path
+) -> None:
+    fill(admin_client, settings, tmp_path)
+    write(admin_client, settings, disk)
+    song = next(disk.rglob(f"*{VIDEO}*"))
+    mine = song.with_name(song.name.replace("One", "ONE"))
+    mine.write_bytes(b"mine")
+    with db_session(admin_client) as db:
+        db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one().private_to = 1
+        db.commit()
+    assert write(admin_client, settings, disk) == Result(there=1, removed=1)
+    assert mine.read_bytes() == b"mine" and not song.exists()

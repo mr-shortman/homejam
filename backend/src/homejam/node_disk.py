@@ -157,7 +157,7 @@ class Disk:
                 listed.setdefault(song.key, []).append(line)
                 # It had another name before.
                 for path in here.get(song.key, ()):
-                    if _folded(path.relative_to(self._root).as_posix()) != _folded(line.path):
+                    if not self._is_at(path, line.path):
                         self._remove(path)
                 result.written += 1
                 new += size
@@ -210,7 +210,8 @@ class Disk:
         with self._sessions() as db:
             shared = shared_ids(db)
         hidden = {audio_id for audio_id, _ in listed if audio_id not in shared}
-        ours = {_folded(line.path): key for key, lines in listed.items() for line in lines}
+        exact = {line.path: key for key, lines in listed.items() for line in lines}
+        alike = {_folded(path): path for path in exact}
         here: dict[Key, list[Path]] = {}
         # A folder that cannot be read may have one of them: then their lines have to stay.
         places = os.walk(root, onerror=_raise, followlinks=False) if root.exists() else ()
@@ -218,7 +219,10 @@ class Disk:
             folders.sort()
             for name in names:
                 path = Path(folder, name)
-                key = ours.get(_folded(path.relative_to(self._root).as_posix()))
+                place = path.relative_to(self._root).as_posix()
+                if place not in exact and self._is_at(path, other := alike.get(_folded(place), "")):
+                    place = other
+                key = exact.get(place)
                 if key is None or path.is_symlink():
                     continue
                 if key[0] in hidden:
@@ -257,11 +261,21 @@ class Disk:
             file.flush()
             os.fsync(file.fileno())
 
+    def _is_at(self, path: Path, place: str) -> bool:
+        """Whether the file `path` is the one that the list has at `place`. exFAT knows no difference between
+        "Abba" and "ABBA": the second one lies in the folder of the first. On other disks these are two."""
+        name = path.relative_to(self._root).as_posix()
+        if name == place:
+            return True
+        with contextlib.suppress(OSError):
+            return _folded(name) == _folded(place) and path.samefile(self._root / place)
+        return False
+
     def _is_there(self, line: Line | None, here: Collection[Path], size: int) -> bool:
         if line is None or line.size != size:
             return False
         for path in here:
-            if _folded(path.relative_to(self._root).as_posix()) == _folded(line.path):
+            if self._is_at(path, line.path):
                 return path.stat().st_size == size and (not self._check or _is_same(path, line))
         return False
 
@@ -277,8 +291,8 @@ class Disk:
             if folder.is_symlink() or not folder.is_dir():
                 raise DiskError(f"{folder.relative_to(self._root)} on the disk is no folder")
         target = self._root / path
-        ours = {_folded(line.path) for line in self._lines.get(song.key, ())}
-        is_strange = target.exists(follow_symlinks=False) and _folded(path.as_posix()) not in ours
+        is_ours = any(self._is_at(target, line.path) for line in self._lines.get(song.key, ()))
+        is_strange = target.exists(follow_symlinks=False) and not is_ours
         part = folder / f".{song.audio_id}.part"
         digest = hashlib.sha256()
         written = 0
@@ -330,7 +344,6 @@ def _disk_errors(result: Result) -> Iterator[None]:
 
 
 def _folded(path: str) -> str:
-    """exFAT knows no difference between "Abba" and "ABBA": the second one lies in the folder of the first."""
     return unicodedata.normalize("NFC", path).casefold()
 
 

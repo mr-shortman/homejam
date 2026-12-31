@@ -860,6 +860,7 @@ def test_a_song_that_came_another_way_leaves_the_review(
         create_track(db, settings, VIDEO, "One", "A", with_file=False)
     second = add(anna, send(anna, data.getvalue(), "x.homejam"), lists=[0], plays=True)
     assert (second["review_id"], second["review"]) == (first["review_id"], 1)
+    assert (second["likes"], second["plays"]) == (1, 1)
     # It was liked in the first import, which waited for it.
     assert [track["title"] for track in anna.get("/api/likes").json()] == ["One"]
     search_finds(client, "Two", OTHER_VIDEO)

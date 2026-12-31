@@ -162,9 +162,16 @@ class MusicStore:
                     self._songs[audio_id, kind] = Song(path, path.stat().st_size)
 
     def _note(self, path: Path) -> None:
+        """Before the song has its name: a line without a song means nothing, a song without a line is one
+        that nobody else knows."""
         assert self.root is not None
-        with contextlib.suppress(OSError), (self.root / ARRIVED).open("ab") as file:
-            file.write(f"{path.relative_to(self.root).as_posix()}\n".encode())
+        with (self.root / ARRIVED).open("a+b") as file:
+            size = file.tell()
+            if size:
+                file.seek(size - 1)
+            # The last line may be only half there.
+            begin = b"\n" if size and file.read(1) != b"\n" else b""
+            file.write(begin + f"{path.relative_to(self.root).as_posix()}\n".encode())
 
     def _scan_library(self) -> None:
         foreign = {}
@@ -298,11 +305,12 @@ class MusicStore:
             is_there = before is not None and before.path.exists()
             if not replaces and (is_there or song.path.exists()):
                 raise StoreError(409, "There is one already")
+            self._note(song.path)
             file.replace(song.path)
             self._songs[audio_id, kind] = song
-            self._note(song.path)
-        if before is not None and before.path != song.path:
-            before.path.unlink(missing_ok=True)
+            # exFAT knows no upper case, so another name can be the same file.
+            if before is not None and before.path.exists() and not before.path.samefile(song.path):
+                before.path.unlink()
 
     def delete(self, audio_id: str, kind: str, *, forget: bool) -> None:
         """It waits for some weeks, because the server may be wrong or in strange hands. `forget`: it became
@@ -315,10 +323,11 @@ class MusicStore:
             song = self._songs.pop((audio_id, kind), None)
             if song is None:
                 raise StoreError(404, "Not found")
-            for twin in self._twins.pop((audio_id, kind), []):
-                twin.unlink(missing_ok=True)
             assert self.root is not None and self._store is not None
             try:
+                for twin in self._twins.get((audio_id, kind), []):
+                    twin.unlink(missing_ok=True)
+                self._twins.pop((audio_id, kind), None)
                 if forget or self._keep_s == 0:
                     song.path.unlink(missing_ok=True)
                 else:

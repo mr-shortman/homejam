@@ -912,8 +912,10 @@ class Importer:
 
     def _settle(self, db: Session, songs: list[Song], file: str) -> None:
         known = {review.identity(**_row(song)): self.known[song] for song in songs if song in self.known}
-        self._extended = set(review.settle(db, self.user_id, file, known))
-        self.added.result.extended = len(self._extended)
+        placed = review.settle(db, self.user_id, file, known)
+        self._extended = set(placed.playlists)
+        result = self.added.result
+        result.extended, result.likes, result.plays = len(self._extended), placed.likes, placed.plays
 
     def _add_review(self, db: Session, waiting: list[Song], plan: dict[str, Any], file: str) -> None:
         rows = [_row(song) for song in waiting]

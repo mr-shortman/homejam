@@ -6,6 +6,7 @@
 whole list of the file, with the id of a track that is there already or `[row, date]`."""
 
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from homejam.models import (
     FILE_JOB_URL,
+    Base,
     Like,
     PlayHistory,
     Playlist,
@@ -27,6 +29,14 @@ from homejam.models import (
 from homejam.visibility import ID_CHUNK
 
 _CHUNK = 1000
+
+
+@dataclass
+class Placed:
+    # The ids of the playlists that changed.
+    playlists: list[int] = field(default_factory=list)
+    likes: int = 0
+    plays: int = 0
 
 
 def _open(db: Session, user_id: int, file: str) -> SpotifyImport | None:
@@ -51,24 +61,24 @@ def _places(db: Session, found: SpotifyImport) -> dict[tuple[object, ...], int]:
     return {identity(**row._mapping): row.position for row in rows}
 
 
-def settle(db: Session, user_id: int, file: str, known: Mapping[tuple[object, ...], int]) -> list[int]:
+def settle(db: Session, user_id: int, file: str, known: Mapping[tuple[object, ...], int]) -> Placed:
     """Songs that waited in the review of this `file` and are in the library now, by `identity`: they go to
     their places and leave the review. Comes before anything else of an import, because only the plan knows
-    the places. Returns the playlists that changed. The caller has the write lock and commits."""
+    the places. The caller has the write lock and commits."""
     found = _open(db, user_id, file)
     if found is None:
-        return []
+        return Placed()
     places, plan = _places(db, found), found.plan or {}
     settled = {row: known[one] for one, row in places.items() if one in known}
     if not settled:
-        return []
+        return Placed()
     by_id: dict[int, Track] = {}
     ids, gone = list(set(settled.values())), list(settled)
     for start in range(0, len(ids), ID_CHUNK):
         tracks = db.scalars(select(Track).where(Track.id.in_(ids[start : start + ID_CHUNK])))
         by_id |= {track.id: track for track in tracks}
     by_row = {row: by_id[track_id] for row, track_id in settled.items() if track_id in by_id}
-    changed = place(db, user_id, plan, by_row)
+    placed = place(db, user_id, plan, by_row)
     for start in range(0, len(gone), ID_CHUNK):
         db.execute(
             delete(SpotifyImportTrack).where(
@@ -78,7 +88,7 @@ def settle(db: Session, user_id: int, file: str, known: Mapping[tuple[object, ..
         )
     if len(settled) == len(places):
         db.execute(delete(SpotifyImport).where(SpotifyImport.id == found.id))
-        return changed
+        return placed
     lists = [
         {
             **item,
@@ -92,7 +102,7 @@ def settle(db: Session, user_id: int, file: str, known: Mapping[tuple[object, ..
         "plays": [one for one in plan["plays"] if one[0] not in settled],
     }
     _keep(db, found, file, left)
-    return changed
+    return placed
 
 
 def join(
@@ -188,10 +198,10 @@ def _joined(before: Mapping[str, Any], plan: Mapping[str, Any], places: Sequence
     }
 
 
-def place(db: Session, user_id: int, plan: Mapping[str, Any], tracks: Mapping[int, Track]) -> list[int]:
-    """`tracks` by their rows; rows without one were left out by the user. Returns the ids of the playlists
-    that changed. The caller has the write lock and commits."""
-    changed = []
+def place(db: Session, user_id: int, plan: Mapping[str, Any], tracks: Mapping[int, Track]) -> Placed:
+    """`tracks` by their rows; rows without one were left out by the user. The caller has the
+    write lock and commits."""
+    result = Placed()
     for item in plan.get("lists", ()):
         playlist = db.get(Playlist, item["playlist_id"])
         # Deleted or given to nobody else meanwhile.
@@ -200,7 +210,7 @@ def place(db: Session, user_id: int, plan: Mapping[str, Any], tracks: Mapping[in
             and playlist.owner_id == user_id
             and _place(db, playlist, item["order"], tracks)
         ):
-            changed.append(playlist.id)
+            result.playlists.append(playlist.id)
     likes = {
         tracks[row].id: {
             "user_id": user_id,
@@ -223,10 +233,19 @@ def place(db: Session, user_id: int, plan: Mapping[str, Any], tracks: Mapping[in
         for row, date, played_ms, playlist_id in plan.get("plays", ())
         if row in tracks and (tracks[row].id, date) not in done
     }
-    for model, rows in ((Like, list(likes.values())), (PlayHistory, list(plays.values()))):
-        for start in range(0, len(rows), _CHUNK):
-            db.execute(insert(model).values(rows[start : start + _CHUNK]).on_conflict_do_nothing())
-    return changed
+    result.likes = _insert(db, Like, list(likes.values()))
+    result.plays = _insert(db, PlayHistory, list(plays.values()))
+    return result
+
+
+def _insert(db: Session, model: type[Base], rows: list[dict[str, Any]]) -> int:
+    """What is here already stays; returns how many rows are new."""
+    added = 0
+    for start in range(0, len(rows), _CHUNK):
+        statement = insert(model).values(rows[start : start + _CHUNK]).on_conflict_do_nothing()
+        options = {"preserve_rowcount": True}
+        added += db.connection().execute(statement, execution_options=options).rowcount
+    return added
 
 
 def _heard(db: Session, user_id: int, track_ids: Collection[int]) -> set[tuple[int, str]]:
