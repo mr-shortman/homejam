@@ -29,7 +29,7 @@ from homejam.errors import AppError
 from homejam.events import EventBus, Topic, changed
 from homejam.exchange.archive import Archive, open_archive
 from homejam.exchange.importing import Added, Choice, Importer, Preview, Result, preview
-from homejam.exchange.model import Collection, Format, text
+from homejam.exchange.model import Format, text
 from homejam.exchange.reading import read_file
 from homejam.importer import job_event
 from homejam.models import ImportJob, Playlist
@@ -67,7 +67,6 @@ class _Incoming:
     user_id: int
     out: IncomingOut
     folder: Path
-    found: Collection | None = None
     used_at: float = field(default_factory=time.monotonic)
     # Only one piece is written at a time.
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -147,23 +146,23 @@ class ExchangeHub:
         with self._lock:
             self._forget_old()
 
-    def _own(self, user_id: int, key: str, status: Status) -> _Incoming:
-        with self._lock:
-            incoming = self._incoming.get(user_id)
-            if incoming is None or incoming.out.id != key:
-                raise AppError(404, "exchange_not_found", "The server does not have this file any more")
-            if incoming.out.status != status:
-                raise AppError(409, "exchange_busy", "The file is not waiting for that")
-            incoming.used_at = time.monotonic()
-            return incoming
+    def _own(self, user_id: int, key: str) -> _Incoming:
+        """The caller has the lock."""
+        incoming = self._incoming.get(user_id)
+        if incoming is None or incoming.out.id != key:
+            raise AppError(404, "exchange_not_found", "The server does not have this file any more")
+        incoming.used_at = time.monotonic()
+        return incoming
 
     def expects(self, user_id: int, key: str) -> None:
-        self._own(user_id, key, "receiving")
+        with self._lock:
+            self._own(user_id, key)
 
     def take_part(self, user_id: int, key: str, offset: int, part: Path) -> IncomingOut:
         """Puts a piece behind the others. One that came before, because its answer got lost, changes
-        nothing: the answer says where to go on."""
-        incoming = self._own(user_id, key, "receiving")
+        nothing: the answer says where to go on. That can also be the last one."""
+        with self._lock:
+            incoming = self._own(user_id, key)
         with incoming.lock:
             out = incoming.out
             size = part.stat().st_size
@@ -185,8 +184,10 @@ class ExchangeHub:
             return out.model_copy()
 
     def add(self, user_id: int, key: str, choice: Choice) -> IncomingOut:
-        incoming = self._own(user_id, key, "ready")
         with self._lock:
+            incoming = self._own(user_id, key)
+            if incoming.out.status != "ready":
+                raise AppError(409, "exchange_busy", "The file is not waiting for that")
             incoming.out.status = "adding"
             self._pool.submit(self._run, incoming, lambda one: self._add(one, choice))
             return incoming.out.model_copy()
@@ -206,7 +207,6 @@ class ExchangeHub:
             logger.exception("An import from a file failed")
         except Exception:
             logger.exception("An import from a file failed")
-        incoming.found = None
         incoming.out.error_code = code
         incoming.out.status = "failed"
         shutil.rmtree(incoming.folder, ignore_errors=True)
@@ -215,13 +215,12 @@ class ExchangeHub:
         found = read_file(incoming.file, incoming.out.name)
         with self._sessions() as db:
             incoming.out.preview = preview(db, incoming.user_id, found)
-        incoming.found = found
+        # Nobody knows whether the user goes on, so it is read again then instead of waiting in the memory.
         incoming.out.format = found.format
         incoming.out.status = "ready"
 
     def _add(self, incoming: _Incoming, choice: Choice) -> None:
-        assert incoming.found is not None
-        found = incoming.found
+        found = read_file(incoming.file, incoming.out.name)
 
         def progress(done: int, total: int) -> None:
             if self._stopping:
@@ -229,7 +228,7 @@ class ExchangeHub:
             incoming.out.done, incoming.out.total = done, total
 
         def add(archive: Archive | None) -> Added:
-            return Importer(
+            importer = Importer(
                 self._settings,
                 self._sessions,
                 self._downloader(),
@@ -240,16 +239,19 @@ class ExchangeHub:
                 choice,
                 archive,
                 progress,
-            ).run()
+            )
+            try:
+                return importer.run()
+            finally:
+                # Also what is there when it did not get to its end.
+                self._publish(incoming.user_id, importer.added)
 
         if found.format == "homejam":
             with open_archive(incoming.file) as archive:
                 added = add(archive)
         else:
             added = add(None)
-        self._publish(incoming.user_id, added)
         incoming.out.result = added.result
-        incoming.found = None
         incoming.out.status = "done"
         shutil.rmtree(incoming.folder, ignore_errors=True)
 

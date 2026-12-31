@@ -18,6 +18,10 @@ from homejam.youtube_url import UrlError, parse_youtube_url
 MAX_NAME = 200
 MAX_LIST_NAME = 100
 MAX_DESCRIPTION = 1000
+_MAX_ARTISTS = 50
+# What a file may bring, so that a small one cannot fill the memory of a small server: about 200 MB.
+MAX_SONGS = 200_000
+MAX_RECORDS = 1_000_000
 
 Format = Literal[
     "homejam",
@@ -126,9 +130,17 @@ class Collection:
     settings: dict[str, Any] = field(default_factory=dict)
     radio: list[dict[str, Any]] = field(default_factory=list)
     _known: dict[object, Song] = field(default_factory=dict, repr=False)
+    _records: int = field(default=0, repr=False)
+
+    def count(self, records: int = 1) -> None:
+        """Songs, their places in lists and plays, before they are kept."""
+        self._records += records
+        if self._records > MAX_RECORDS or len(self.songs) > MAX_SONGS:
+            raise AppError(413, "too_large", "There is too much in the file")
 
     def add(self, song: Song) -> Song:
         """The same song in several lists is one: it is searched and loaded only once."""
+        self.count()
         for key in _keys(song):
             known = self._known.get(key)
             if known is not None:
@@ -153,7 +165,7 @@ def _keys(song: Song) -> list[object]:
     if song.youtube_id is not None:
         sources.append(("youtube", song.youtube_id, song.cut))
     if song.soundcloud_url is not None:
-        sources.append(("soundcloud", song.soundcloud_url))
+        sources.append(("soundcloud", song.soundcloud_url, song.cut))
     if song.spotify_id is not None:
         sources.append(("spotify", song.spotify_id))
     if song.audio is not None:
@@ -192,7 +204,7 @@ def text(value: object, limit: int = MAX_NAME) -> str:
 
 
 def names(values: Iterable[object]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(name for value in values if (name := text(value))))
+    return tuple(dict.fromkeys(name for value in values if (name := text(value))))[:_MAX_ARTISTS]
 
 
 def split_artists(value: str) -> tuple[str, ...]:
@@ -294,6 +306,19 @@ def links_of(song: Song) -> Sequence[str]:
     if song.recording_id is not None:
         links.append(f"https://musicbrainz.org/recording/{song.recording_id}")
     return links
+
+
+# What a spreadsheet would run as a formula. "+44" and "- Intro" are only names.
+_FORMULA = re.compile(r"'*(?:[=@\t\r]|[+-].*[(|!=])", re.DOTALL)
+
+
+def safe_cell(value: object) -> object:
+    """For tables: titles come from strangers. `plain_cell` takes the sign away again."""
+    return f"'{value}" if isinstance(value, str) and _FORMULA.match(value) else value
+
+
+def plain_cell(value: str) -> str:
+    return value[1:] if value.startswith("'") and _FORMULA.match(value, 1) else value
 
 
 def list_name(value: object, otherwise: str = "Playlist") -> str:

@@ -15,7 +15,7 @@ import { ProgressBar } from "./ProgressBar";
 import { jobStatusLabel, shownStatus } from "./statusLabels";
 import { isActive, needsAttention } from "./useImportActivity";
 import { useJobActions } from "./useJobActions";
-import { UPLOAD_JOB_URL } from "./useUploads";
+import { FILE_JOB_URL, UPLOAD_JOB_URL } from "./useUploads";
 
 const messages = defineMessages({
   en: {
@@ -199,7 +199,7 @@ export function JobRow({ job, scope }: { job: Job; scope: "mine" | "all" }) {
             ? t("deleteEntry")
             : [
                 t("deleteMissing", { count: job.unresolved }),
-                ...(job.type === "playlist" && job.playlist_id !== null && job.done === 0 ? [t("deletePlaylist")] : []),
+                ...(job.type === "playlist" && job.playlist_id !== null && job.done === 0 && job.url !== FILE_JOB_URL ? [t("deletePlaylist")] : []),
                 ...(isUpload ? [t("uploadAgain")] : []),
               ].join(" ")
         }

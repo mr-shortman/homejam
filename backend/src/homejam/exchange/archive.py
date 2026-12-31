@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import struct
 import zipfile
 import zlib
 from collections.abc import Callable, Iterable, Iterator
@@ -48,10 +50,14 @@ _PLAYS = "plays.jsonl"
 _SETTINGS = "settings.json"
 _RADIO = "radio.json"
 
-# Texts are read as a whole. All of an archive together, because a small one can unpack to anything.
-MAX_TEXT = 128 * 1024**2
+# Texts of other apps are read as a whole. All of an archive together, because a small one can unpack to
+# anything.
+MAX_TEXT = 96 * 1024**2
 _MAX_TEXTS = 512 * 1024**2
+_MAX_LINE = 256 * 1024
 _MAX_MEMBERS = 300_000
+# The list of the files, which Python reads into the memory before anybody can count them.
+_MAX_DIRECTORY = 64 * 1024**2
 _BLOCK = 256 * 1024
 # What Python raises for archives that are damaged, encrypted or packed in a way it does not know.
 _BROKEN = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError)
@@ -79,6 +85,18 @@ class Archive:
             raise AppError(413, "too_large", "A list in the archive is too large")
         self._left -= len(data)
         return data
+
+    def lines_of(self, name: str) -> Iterator[bytes]:
+        """The same line by line, for the texts of Homejam, which grow with the library."""
+        info = self.members.get(name)
+        if info is None:
+            return
+        with self._broken_is_invalid(), self._file.open(info) as member:
+            while line := member.readline(_MAX_LINE):
+                self._left -= len(line)
+                if self._left < 0:
+                    raise AppError(413, "too_large", "A list in the archive is too large")
+                yield line
 
     def picture(self, name: str, limit: int) -> bytes | None:
         """None when it is larger."""
@@ -114,9 +132,31 @@ class Archive:
             raise invalid_file("The archive is damaged or encrypted") from exc
 
 
+def _directory_bytes(path: Path) -> int:
+    """How long the list of the files is, as the end of the archive says."""
+    with path.open("rb") as file:
+        size = file.seek(0, os.SEEK_END)
+        # The end has up to 64 KB of comment behind it, and before it the longer one for large archives.
+        file.seek(max(0, size - 66_000))
+        tail = file.read()
+        end = tail.rfind(b"PK\5\6")
+        if end < 0 or len(tail) < end + 22:
+            raise invalid_file("The archive is damaged")
+        length: int = struct.unpack_from("<L", tail, end + 12)[0]
+        if end >= 20 and tail.startswith(b"PK\6\7", end - 20):
+            file.seek(struct.unpack_from("<Q", tail, end - 12)[0])
+            large = file.read(56)
+            if len(large) < 56 or not large.startswith(b"PK\6\6"):
+                raise invalid_file("The archive is damaged")
+            length = max(length if length != 0xFFFFFFFF else 0, struct.unpack_from("<Q", large, 40)[0])
+        return length
+
+
 @contextmanager
 def open_archive(path: Path) -> Iterator[Archive]:
     try:
+        if _directory_bytes(path) > _MAX_DIRECTORY:
+            raise invalid_file("The archive has too many files")
         file = zipfile.ZipFile(path)
     except _BROKEN as exc:
         raise invalid_file("The archive is damaged") from exc
@@ -307,9 +347,9 @@ def read_json(data: bytes) -> Any:
         raise invalid_file("The file has broken JSON in it") from exc
 
 
-def json_lines(data: bytes) -> Iterator[dict[str, Any]]:
+def json_lines(lines: Iterable[bytes]) -> Iterator[dict[str, Any]]:
     """A broken line only costs itself."""
-    for line in data.splitlines():
+    for line in lines:
         if not line.strip():
             continue
         try:
@@ -373,16 +413,18 @@ def read_homejam(archive: Archive) -> Collection:
 
     found = Collection("homejam")
     songs: dict[object, Song] = {}
-    for line in json_lines(archive.text_of(_SONGS)):
+    for line in json_lines(archive.lines_of(_SONGS)):
         song = _read_song(archive, line)
         number = line.get("id")
         if isinstance(number, int) and ((song.title and song.artists) or song.is_link):
             songs[number] = found.add(song)
 
     def entries(value: object) -> list[Entry]:
+        items = dicts(value)
+        found.count(len(items) + 1)
         return [
             Entry(song, moment(item.get("added_at")))
-            for item in dicts(value)
+            for item in items
             if (song := _song_of(songs, item)) is not None
         ]
 
@@ -406,9 +448,11 @@ def read_homejam(archive: Archive) -> Collection:
     if isinstance(favorites, dict):
         found.albums = _named(favorites.get("albums"), lambda item: (item.get("artist"), item.get("title")))
         found.artists = _named(favorites.get("artists"), lambda item: (item.get("name"), None))
-    for line in json_lines(archive.text_of(_PLAYS)):
+        found.count(len(found.albums) + len(found.artists))
+    for line in json_lines(archive.lines_of(_PLAYS)):
         played, played_at = _song_of(songs, line), moment(line.get("played_at"))
         if played is not None and played_at is not None:
+            found.count()
             key = line.get("playlist")
             found.plays.append(
                 Play(played, played_at, whole(line.get("played_ms")), key if isinstance(key, str) else None)

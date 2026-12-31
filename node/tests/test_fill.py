@@ -8,7 +8,7 @@ import pytest
 
 from homejam_node.fill import LIST, FillError, Result, fill
 from homejam_node.music import MusicStore
-from homejam_node.store import Store
+from homejam_node.store import Store, StoreError
 
 
 @pytest.fixture
@@ -37,6 +37,7 @@ def add(disk: Path, name: str, content: bytes, sha256: str | None = None) -> Non
         "size": len(content),
         "sha256": sha256 or hashlib.sha256(content).hexdigest(),
         "path": f"music/{name}",
+        "own": name.endswith("flac"),
     }
     with (disk / LIST).open("a") as names:
         names.write(json.dumps(line) + "\n")
@@ -90,3 +91,41 @@ def test_no_room_and_no_songs(store: Store, disk: Path, tmp_path: Path) -> None:
     empty.mkdir()
     with pytest.raises(FillError, match="no songs"):
         fill(MusicStore(store, tidies=False), empty, quiet)
+
+
+def test_songs_of_the_node_stay_as_they_are(store: Store, disk: Path) -> None:
+    good = store.root / "music/D/Singles/Own [own].flac"
+    good.parent.mkdir(parents=True)
+    good.write_bytes(b"fLaC the good one")
+    # The list was torn, and the file as well.
+    first = (disk / LIST).read_bytes().splitlines(keepends=True)[0]
+    (disk / LIST).write_bytes(first + '{"id": "ö'.encode()[:-1])
+    (disk / "music/D/Singles/Own [own].flac").write_bytes(b"fL")
+    assert fill(MusicStore(store, tidies=False), disk, quiet) == Result(copied=1, there=1)
+    assert good.read_bytes() == b"fLaC the good one"
+    # Without the song nobody can say whether the file is right.
+    good.unlink()
+    assert fill(MusicStore(store, tidies=False), disk, quiet) == Result(there=1, damaged=1)
+    assert not good.exists()
+
+
+def test_a_song_that_arrives_meanwhile_stays(store: Store, disk: Path) -> None:
+    music = MusicStore(store, tidies=False)
+    writer = music.writer("own", "flac", "D/Singles/Own", 8, None, replaces=False)
+    writer.write(b"fLaC own")
+    good = store.root / "music/D/Singles/Own [own].flac"
+    good.parent.mkdir(parents=True)
+    good.write_bytes(b"of the server")
+    with pytest.raises(StoreError):
+        writer.finish()
+    writer.discard()
+    assert good.read_bytes() == b"of the server"
+
+
+def test_a_node_that_only_keeps_uploads(store: Store, disk: Path) -> None:
+    result = fill(MusicStore(store, tidies=False), disk, quiet, only_own=True)
+    assert result == Result(copied=1, left_out=1)
+    assert [audio_id for audio_id, *_ in MusicStore(store).listing()] == ["own"]
+    (disk / LIST).unlink()
+    with pytest.raises(FillError, match="only keeps"):
+        fill(MusicStore(store, tidies=False), disk, quiet, only_own=True)

@@ -711,6 +711,10 @@ class Upload(Base):
 CANCELLED = "cancelled"
 # `url` of the jobs that load songs for a radio. No list of imports shows them.
 RADIO_JOB_URL = "radio:"
+# The same for songs from a file of another app or server. Never the name of the file, which could be one of
+# these. Its playlists may be older than the job, so nothing deletes them with it.
+FILE_JOB_URL = "file:"
+CSV_JOB_URL = "csv:"
 # How the links of imports begin that keep a whole radio. The player waits for these songs, so they come
 # before those of other lists.
 KEPT_RADIO_URL = "https://music.youtube.com/watch?list=RDAMVM"

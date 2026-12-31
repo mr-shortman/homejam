@@ -16,6 +16,9 @@ from homejam_node.loading import Loader
 from homejam_node.music import MusicStore
 from homejam_node.store import DELETED, Store
 
+# `setup.sh` knows by this that the rest is there.
+DAMAGED = 3
+
 
 def undelete() -> None:
     """After somebody deleted the backups through the server."""
@@ -37,12 +40,22 @@ def fill_from(folder: str) -> None:
     store = Store(config.backup_folder, config.max_bytes, config.keep_deleted_days)
     music = MusicStore(store, config.music_max_bytes, config.keep_deleted_days, tidies=False)
     try:
-        result = fill(music, Path(folder), lambda text: print(text, flush=True))
+        result = fill(
+            music,
+            Path(folder),
+            lambda text: print(text, flush=True),
+            only_own=config.keep_music == "own",
+        )
     except FillError as error:
         sys.exit(str(error))
     except KeyboardInterrupt:
         sys.exit("Stopped. The same command goes on from here")
-    print(f"Done: {result.copied} new, {result.there} were there before, {result.damaged} are damaged")
+    print(f"Done: {result.copied} new, {result.there} were there before")
+    if result.left_out:
+        print(f"{result.left_out} were left out: this node only keeps songs that somebody uploaded")
+    if result.damaged:
+        print(f"{result.damaged} are damaged on the disk and were left out")
+        sys.exit(DAMAGED)
 
 
 async def serve() -> None:

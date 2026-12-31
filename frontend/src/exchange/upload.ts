@@ -69,7 +69,7 @@ export const useExchangeUpload = create<ExchangeUpload>((set) => {
     },
     cancel: () => {
       round += 1;
-      set({ name: null, error: null });
+      set({ name: null, sent: 0, size: 0, error: null });
     },
   };
 });

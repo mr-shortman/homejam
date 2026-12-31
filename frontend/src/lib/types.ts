@@ -1182,7 +1182,8 @@ export interface ExchangeList {
   name: string;
   songs: number;
   /** The user has a playlist with this name. */
-  exists: boolean;
+  /** The playlist here that gets the songs, unless the user wants a new one. */
+  target: string | null;
   ways: ExchangeWays;
 }
 

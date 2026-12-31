@@ -1,7 +1,9 @@
 """Finds out what a file is, by its content: names say little, and Google translates them."""
 
+import itertools
 import re
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import Any
 from xml.etree import ElementTree
@@ -57,22 +59,24 @@ def _read_archive(archive: Archive) -> Collection:
     if MANIFEST in archive.members:
         return read_homejam(archive)
     found = Collection("mixed")
-    if any(services.is_spotify(name) for name in archive.members):
-        found.format = "spotify"
-        services.read_spotify(found, archive)
-        return found
     kinds: set[Format] = set()
+    # What Spotify calls its files says what they are. The rest of the archive may be something else.
+    spotify = {name for name in archive.members if services.is_spotify(name)}
+    if spotify and services.read_spotify(found, archive, spotify):
+        kinds.add("spotify")
     recordings: dict[str, Song] = {}
     # The likes of ListenBrainz only have ids that the listens explain.
     for name in sorted(archive.members, key=lambda name: (name.endswith("feedback.jsonl"), name)):
         file = PurePosixPath(name)
+        if name in spotify and "spotify" in kinds:
+            continue
         if file.suffix.lower() not in _PLAYLIST_SUFFIXES or file.name.startswith("."):
             continue
         try:
             kind = _read_text(found, archive.text_of(name), file.name, recordings)
         except AppError as exc:
             # One broken file in a large archive. Limits and damaged archives count for all of it.
-            if exc.status != 400 or len(archive.members) == 1:
+            if exc.code != "exchange_unreadable" or len(archive.members) == 1:
                 raise
             continue
         if kind is not None:
@@ -81,7 +85,7 @@ def _read_archive(archive: Archive) -> Collection:
         raise AppError(400, "exchange_unknown_format", "No app that Homejam knows writes such an archive")
     if len(kinds) == 1:
         found.format = kinds.pop()
-    elif "takeout" in kinds:
+    elif "takeout" in kinds and "spotify" not in kinds:
         found.format = "takeout"
     return found
 
@@ -100,7 +104,7 @@ def _read_text(found: Collection, data: bytes, file_name: str, recordings: dict[
     if begin.startswith(b"<"):
         return _read_xml(found, data, name)
     if suffix == ".jsonl":
-        lines = list(json_lines(data))
+        lines = list(json_lines(data.splitlines()))
         if file_name == "feedback.jsonl":
             listens.read_feedback(found, lines, recordings)
             return "listenbrainz"
@@ -145,20 +149,23 @@ def _read_json(found: Collection, content: Any, name: str, recordings: dict[str,
 
 
 def _read_table(found: Collection, data: bytes, name: str) -> Format | None:
-    rows = playlist_files.table(data)
-    if not rows:
+    rest = playlist_files.table(data)
+    first = list(itertools.islice(rest, 200))
+    if not first:
         return None
-    columns = playlist_files.columns_of(rows[0])
+    rows: Iterator[list[str]] = itertools.chain(first, rest)
+    columns = playlist_files.columns_of(first[0])
     if "title" in columns and "artist" in columns:
-        if "uts" in (cell.strip().casefold() for cell in rows[0]):
+        if "uts" in (cell.strip().casefold() for cell in first[0]):
             listens.read_scrobble_rows(found, rows, columns, name)
             return "lastfm"
-        playlist_files.read_csv(found, rows[1:], columns, name)
+        next(rows)
+        playlist_files.read_csv(found, rows, columns, name)
         return "csv"
-    if services.is_takeout_rows(rows):
+    if services.is_takeout_rows(first):
         services.read_takeout_rows(found, rows, name)
         return "takeout"
-    if listens.is_bare_scrobbles(rows):
+    if listens.is_bare_scrobbles(first):
         listens.read_bare_scrobbles(found, rows)
         return "lastfm"
     return None

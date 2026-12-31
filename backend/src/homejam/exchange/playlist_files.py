@@ -2,9 +2,10 @@
 
 import csv
 import io
+import itertools
 import json
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
@@ -27,6 +28,8 @@ from homejam.exchange.model import (
     list_name,
     moment,
     names,
+    plain_cell,
+    safe_cell,
     set_links,
     split_artists,
     text,
@@ -48,14 +51,19 @@ def is_liked(name: str) -> bool:
     return " ".join(re.split(r"[\s_-]+", name.casefold())).strip() in LIKED_NAMES
 
 
-def decode(data: bytes) -> str:
+def _encoding(data: bytes) -> str:
     """UTF-8, or what Windows wrote before."""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return data.decode("utf-16", "replace")
+        return "utf-16"
     try:
-        return data.decode("utf-8-sig")
+        data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return data.decode("cp1252", "replace")
+        return "cp1252"
+    return "utf-8-sig"
+
+
+def decode(data: bytes) -> str:
+    return data.decode(_encoding(data), "replace")
 
 
 def add_list(found: Collection, name: str, entries: list[Entry]) -> None:
@@ -162,14 +170,18 @@ _COLUMNS: dict[str, tuple[str, ...]] = {
 }
 
 
-def table(data: bytes) -> list[list[str]]:
+def table(data: bytes) -> Iterator[list[str]]:
     """The rows of a CSV file with whatever separator it has."""
-    lines = decode(data).replace("\0", "")
-    head = lines.lstrip().split("\n", 1)[0]
+    # Line by line, because a text takes up to four times as much memory as the file.
+    text_file = io.TextIOWrapper(io.BytesIO(data), _encoding(data), "replace", newline="")
+    lines = (line.replace("\0", "") for line in text_file)
+    head = next((line for line in lines if line.strip()), "")
     separator = max(",;\t", key=head.count)
     csv.field_size_limit(1024**2)
     try:
-        return [row for row in csv.reader(io.StringIO(lines), delimiter=separator) if any(row)]
+        yield from (
+            row for row in csv.reader(itertools.chain((head,), lines), delimiter=separator) if any(row)
+        )
     except csv.Error as exc:
         raise invalid_file("The CSV file cannot be read") from exc
 
@@ -198,7 +210,7 @@ def _seconds(value: str) -> int | None:
 def song_of_row(row: Sequence[str], columns: dict[str, int]) -> Song:
     def cell(name: str) -> str:
         place = columns.get(name)
-        return row[place].strip() if place is not None and place < len(row) else ""
+        return plain_cell(row[place].strip()) if place is not None and place < len(row) else ""
 
     artist = cell("artist")
     seconds = _seconds(cell("duration"))
@@ -221,13 +233,13 @@ def song_of_row(row: Sequence[str], columns: dict[str, int]) -> Song:
     return song
 
 
-def read_csv(found: Collection, rows: list[list[str]], columns: dict[str, int], name: str) -> None:
+def read_csv(found: Collection, rows: Iterable[list[str]], columns: dict[str, int], name: str) -> None:
     """One playlist, or several with their names in a column (TuneMyMusic)."""
     lists: dict[str, list[Entry]] = {}
 
     def cell(row: list[str], column: str) -> str:
         place = columns.get(column)
-        return text(row[place]) if place is not None and place < len(row) else ""
+        return text(plain_cell(row[place])) if place is not None and place < len(row) else ""
 
     for row in rows:
         song = song_of_row(row, columns)
@@ -263,7 +275,8 @@ _HEADER = (
 def write_csv(item: SongList, _path_of: PathOf) -> Iterator[bytes]:
     def line(values: Sequence[object]) -> bytes:
         file = io.StringIO()
-        csv.writer(file, lineterminator="\n").writerow(["" if value is None else value for value in values])
+        cells = ["" if value is None else safe_cell(value) for value in values]
+        csv.writer(file, lineterminator="\n").writerow(cells)
         return file.getvalue().encode()
 
     yield line(_HEADER)

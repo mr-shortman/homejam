@@ -387,7 +387,7 @@ class NodeMusic:
                 select(Track.youtube_id, Track.source_id).where(Track.private_to.is_not(None))
             ):
                 private.update(ids)
-            private -= _shared_ids(db)
+            private -= shared_ids(db)
             rows = db.execute(
                 select(NodeSong.audio_id, NodeSong.kind, NodeSong.size).where(
                     NodeSong.node_id == node.id, ~NodeSong.foreign
@@ -456,7 +456,7 @@ class NodeMusic:
                 for audio_id, kind, _, foreign, sha256 in rows
                 if not foreign and sha256 is not None
             }
-            shared = _shared_ids(db)
+            shared = shared_ids(db)
             if not shared:
                 # Rather a server that was set up anew than one without a single song.
                 return False
@@ -912,7 +912,7 @@ def _shared(statement: Any) -> Any:
     )
 
 
-def _shared_ids(db: Session) -> set[str]:
+def shared_ids(db: Session) -> set[str]:
     """Also of songs that are being loaded again."""
     shared = select(Track.youtube_id).where(Track.private_to.is_(None), Track.temporary_until.is_(None))
     return set(db.scalars(shared))

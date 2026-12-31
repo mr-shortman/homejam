@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from homejam.catalog import get_or_create_album, get_or_create_artist, reindex_tracks, set_guests
+from homejam.db import begin_write
 from homejam.downloader import Downloader, DownloadError, VideoInfo
 from homejam.errors import AppError
 from homejam.events import Event, EventPublisher
@@ -23,6 +24,8 @@ from homejam.matching import (
 )
 from homejam.metadata import title_with_guests
 from homejam.models import (
+    CSV_JOB_URL,
+    FILE_JOB_URL,
     ImportJob,
     ImportJobItem,
     Playlist,
@@ -460,6 +463,9 @@ def confirm_spotify_import(
     ones created as pending tracks with Spotify metadata. Confirmed picks with a Spotify id are remembered for
     everybody, unless the track is private.
     Commits; returns the job and the tracks that were created or reset (for track events)."""
+    # Another tab may have confirmed it, or the same file brought more songs.
+    begin_write(db)
+    db.expire(imp)
     if imp.status == "imported":
         raise AppError(409, "spotify_import_done", "Spotify import was already imported")
     if imp.status == "searching":
@@ -490,7 +496,8 @@ def confirm_spotify_import(
         imp.playlist_id = playlist.id
     job = ImportJob(
         user_id=user.id,
-        url=imp.url,
+        # Of a file it would be a name that somebody else chose.
+        url=imp.url if imp.source == "link" else FILE_JOB_URL if plan is not None else CSV_JOB_URL,
         type="playlist",
         title=imp.name,
         status="queued",
@@ -527,7 +534,7 @@ def confirm_spotify_import(
                 source_title=candidate["title"],
                 source_channel=candidate["channel"],
                 added_by=user.id,
-                added_at=utcnow(),
+                added_at=min(row.source_added_at or now, now) if plan is not None else now,
                 private_to=user.id if private else None,
             )
             db.add(track)

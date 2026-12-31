@@ -2,7 +2,7 @@
 title: Eine Node einrichten
 description: Sichere deine Musik an einem anderen Ort, verteile Downloads oder streame über eine zweite Leitung.
 also: nodes und backups, zweiter rechner, außer haus, homejam-node, zusätzliche festplatte
-source: 65295e41f72e
+source: 9c34222ca28e
 ---
 Eine Node ist ein Programm auf einem weiteren Rechner. Sie verbindet sich mit deinem Server. Konten, Zugriffsrechte und Playlists verwaltet weiter der Server. Für Backups eignet sich ein Rechner in einem anderen Gebäude, der immer an sein kann. Er braucht Platz auf der Platte und Zugang zu deinem Server. Einen offenen Port braucht er nur für [direktes Streaming](#delivery).
 
@@ -58,6 +58,8 @@ Eine große Sammlung braucht übers Internet Tage. Mit einer externen Platte geh
 2. **Auf der Node:** Schließ die Platte an und starte `./setup.sh fill-node /mnt/disk`. Jeder Song wird geprüft. Danach schickt der Server nur noch, was fehlt.
 
 Beides kannst du anhalten und mit demselben Befehl fortsetzen, es macht dort weiter, wo es war. Ist die Platte zu klein, bring sie zur Node und hol danach den Rest. Der Benutzer 1000 muss auf die Platte schreiben dürfen: Häng exFAT und NTFS mit `uid=1000` ein.
+
+Songs, die auf der Platte beschädigt sind, bleiben weg, und der Server schickt sie übers Internet. Sollen sie stattdessen neu auf die Platte, starte `disk-for-node` noch einmal und lass die Songs vergleichen.
 
 Soll der Server solange nichts schicken, schalte [[Bewahrt abspielbare Songs auf]] aus, bis die Platte angekommen ist.
 

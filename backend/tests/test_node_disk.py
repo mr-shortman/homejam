@@ -28,10 +28,12 @@ def disk(tmp_path: Path) -> Path:
     return folder
 
 
-def write(client: TestClient, settings: Settings, disk: Path, node_id: int | None = None) -> Result:
+def write(
+    client: TestClient, settings: Settings, disk: Path, node_id: int | None = None, *, check: bool = False
+) -> Result:
     with db_session(client) as db:
         songs = songs_for(db, settings, node_id)
-    return Disk(settings, app_for(client).state.sessionmaker, disk).write(songs, lambda _: None)
+    return Disk(settings, app_for(client).state.sessionmaker, disk, check=check).write(songs, lambda _: None)
 
 
 def fill(client: TestClient, settings: Settings, tmp_path: Path) -> None:
@@ -89,6 +91,8 @@ def test_goes_on_where_it_was(
     # The disk was pulled out while the last line was written.
     with (disk / LIST).open("a") as names:
         names.write('{"id": "x", "ki')
+    with (disk / LIST).open("ab") as torn:
+        torn.write("ö".encode()[:1])
     assert write(admin_client, settings, disk) == Result(written=1, there=1)
     assert song.read_bytes() == before
     assert write(admin_client, settings, disk) == Result(there=2)
@@ -136,7 +140,7 @@ def test_full_disk(
 
     def full(number: int) -> None:
         nonlocal calls
-        calls += 1
+        calls += Path(f"/proc/self/fd/{number}").is_file()
         if calls == 2:
             raise OSError(28, "No space left on device")
         real(number)
@@ -147,3 +151,75 @@ def test_full_disk(
     monkeypatch.undo()
     assert not list(disk.rglob("*.part"))
     assert write(admin_client, settings, disk) == Result(written=1, there=1)
+
+
+def test_damaged_songs_are_written_again(
+    admin_client: TestClient, settings: Settings, disk: Path, tmp_path: Path
+) -> None:
+    fill(admin_client, settings, tmp_path)
+    write(admin_client, settings, disk)
+    song = next(disk.rglob(f"*{VIDEO}*"))
+    before = song.read_bytes()
+    song.write_bytes(bytes(len(before)))
+    assert write(admin_client, settings, disk) == Result(there=2)
+    assert write(admin_client, settings, disk, check=True) == Result(written=1, there=1)
+    assert song.read_bytes() == before
+
+
+def test_songs_that_became_private_leave_the_disk(
+    admin_client: TestClient, settings: Settings, disk: Path, tmp_path: Path
+) -> None:
+    fill(admin_client, settings, tmp_path)
+    write(admin_client, settings, disk)
+    # Of another server or somebody else.
+    foreign = disk / "music/X/Y [notfromhere].m4a"
+    foreign.parent.mkdir(parents=True)
+    foreign.write_bytes(b"x")
+    with db_session(admin_client) as db:
+        db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one().private_to = 1
+        db.commit()
+    assert write(admin_client, settings, disk) == Result(there=1, removed=1)
+    assert not list(disk.rglob(f"*{VIDEO}*"))
+    assert foreign.exists()
+
+
+def test_a_song_with_a_new_name_is_there_once(
+    admin_client: TestClient, settings: Settings, disk: Path, tmp_path: Path
+) -> None:
+    fill(admin_client, settings, tmp_path)
+    write(admin_client, settings, disk)
+    next(disk.rglob(f"*{VIDEO}*")).write_bytes(b"half")
+    with db_session(admin_client) as db:
+        db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one().title = "Two"
+        db.commit()
+    assert write(admin_client, settings, disk) == Result(written=1, there=1)
+    assert [path.name for path in disk.rglob(f"*{VIDEO}*")] == [f"03 - Two [{VIDEO}].m4a"]
+
+
+@pytest.mark.parametrize("name", [LIST, "music", "music/AC_DC"])
+def test_links_on_the_disk_lead_nowhere(
+    admin_client: TestClient, settings: Settings, disk: Path, tmp_path: Path, name: str
+) -> None:
+    fill(admin_client, settings, tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "file").write_bytes(b"mine")
+    (disk / name).parent.mkdir(exist_ok=True)
+    (disk / name).symlink_to(outside / "file" if name == LIST else outside)
+    with pytest.raises(DiskError):
+        write(admin_client, settings, disk)
+    assert files(outside) == ["file"]
+    assert (outside / "file").read_bytes() == b"mine"
+
+
+def test_a_link_in_the_place_of_the_new_file(
+    admin_client: TestClient, settings: Settings, disk: Path, tmp_path: Path
+) -> None:
+    fill(admin_client, settings, tmp_path)
+    mine = tmp_path / "mine"
+    mine.write_bytes(b"mine")
+    folder = disk / "music/AC_DC/Album"
+    folder.mkdir(parents=True)
+    (folder / f".{VIDEO}.part").symlink_to(mine)
+    assert write(admin_client, settings, disk) == Result(written=2)
+    assert mine.read_bytes() == b"mine"

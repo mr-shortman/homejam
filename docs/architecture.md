@@ -265,16 +265,21 @@ merged or backed up instead. In the web and the desktop app only.
   writer. What a file is follows from its content: names say little, and Google translates names and columns.
 - **The format of Homejam is open** ([homejam-format.md](homejam-format.md)): JSON in a ZIP archive. It is not a copy of the database, because it
   has to be readable by other versions and must not contain what belongs to others.
-- **Only what players get gets out:** of a private song of somebody else nothing, and no tags or pictures of uploaded files. In exports for other programs the
+- **Only what players get gets out:** of a private song of somebody else nothing, and no tags, pictures or names of uploaded files. In exports for other programs the
   files have the tags of the library, because these programs know a song by them.
 - **An export is made while it is sent** (`exporting.py`) and needs no space, whatever its size. The address of the download only stands for the
-  choice, so a browser may ask twice.
+  choice, so a browser may ask twice. It can take hours, so it looks again before each song whether the user still sees it.
 - **A file from a user is not trusted.** Audio in it is an own file like an upload, with the id of its content, never with the id that the file claims:
-  otherwise somebody could put another song under a video for everybody. Links are loaded from their source.
+  otherwise somebody could put another song under a video for everybody. Only a failed download of the same user gets the audio. Links are loaded from their
+  source, and the name of the file is only shown (`FILE_JOB_URL`).
+- **An import writes in short parts** (`Importer._part`), because nobody else can write meanwhile. Each one looks again which songs the user sees, and an
+  import that stops in the middle goes on when the file is imported again.
+- **The preview names the playlist that gets the songs** (`find_lists`, the same for preview and import): a list from another Homejam is recognized by the
+  moment it was made, whatever it is called now.
 - **Known songs are found, not doubled:** by the source, the ids of the recording, then title, artist and length as for uploads. So the same file can be imported
   again, for example when songs that were missing are there now, and only adds what is new.
 - **What nobody knows is searched for and reviewed** like a Spotify import (`SpotifyImport.source` is `file`). All lists of a file share one review, because a song
-  in five playlists should be checked once. The rest is there at once; `SpotifyImport.plan` remembers where the others go, and `review.py`
+  in five playlists should be checked once, and the same file again joins the review that is still open (`review.add`). The rest is there at once; `SpotifyImport.plan` remembers where the others go, and `review.py`
   puts each one behind the song before it, also when the user changed the playlist meanwhile.
 - **Plays of unknown songs are left out,** not searched for: a history has thousands of songs that somebody heard once.
 - **Hearts of artists count from the import on.** They are subscriptions (§1), and an old date would load the releases of years.
@@ -899,6 +904,7 @@ listeners. Moving the server to a faster line was no option.
   protocol. The disk has the files a node keeps, and a node says what it has with every new connection. So a disk can also become the folder of a node.
   The checksums in `homejam-songs.jsonl` are compared while copying, because nobody notices a damaged song later. For the server these files are like
   those of another server: it uses them, but does not delete them when it no longer has the song. Songs that became private go at the next connection.
+  The disk may have been in strange hands: nothing follows a link on it, and `fill.py` never replaces a song that the node has.
 - **A disk that is away is no empty disk.** The node then answers with an error instead of an empty list, and the server keeps what it knows about the
   songs there for as long as those of a node that is away.
 - **Moving songs away from the server is opt-in** (`Copies.make_room`). Uploads need copies in two other places, other songs in one.

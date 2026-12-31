@@ -30,10 +30,17 @@ left out.
 
 - `title` and `artists` are needed, except when the source is a link. The first artist is the one the song is sorted under.
 - `album_artist` only when it is not the first artist, `disc` only from the second one on. `recording_id` is the id on MusicBrainz.
-- `source.type` is `youtube` (`id`), `soundcloud` (`url`) or `file` for songs somebody uploaded. `source.cut_ms` is `[start, end]` when only a
+- `source.type` is `youtube` (`id`), `soundcloud` (`url`) or `file` for songs somebody uploaded. The name of an uploaded file is not in the export.
+  `source.cut_ms` is `[start, end]` when only a
   part of the audio is the song; the end is null when it goes on until the end. Audio in the archive is cut already.
 - `collected` is false for a song that is only there because it was heard. It is not added to a library.
 - `audio` and `cover` name files of the archive, below `audio/` and `covers/`.
+
+## Limits
+
+A server takes up to 200,000 songs from one file, and 1,000,000 songs, places in playlists and plays together. A line has at most 256 KB, each of the
+other JSON files 96 MB. What a file says about a song is not trusted: audio from an archive only becomes the user's own new song, or replaces a failed
+download of the same user.
 
 ## Other versions
 

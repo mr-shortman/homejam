@@ -17,6 +17,8 @@ from homejam.exchange.model import (
     clean_recording,
     links_of,
     moment,
+    plain_cell,
+    safe_cell,
     set_links,
     text,
     whole,
@@ -108,12 +110,14 @@ def write_listens(plays: Sequence[Play]) -> Iterator[tuple[str, Iterator[bytes]]
 # --- Last.fm ----------------------------------------------------------------------------------------------
 
 
-def read_scrobble_rows(found: Collection, rows: list[list[str]], columns: dict[str, int], name: str) -> None:
+def read_scrobble_rows(
+    found: Collection, rows: Iterator[list[str]], columns: dict[str, int], name: str
+) -> None:
     """The table with `uts` that the exporters for Last.fm write; loved songs come in the same one."""
-    header = [cell.strip().casefold() for cell in rows[0]]
+    header = [cell.strip().casefold() for cell in next(rows)]
     place = header.index("uts")
     is_loved = name.casefold().startswith("lovedtracks")
-    for row in rows[1:]:
+    for row in rows:
         song = song_of_row(row, columns)
         when = moment(row[place]) if place < len(row) else None
         if not song.title or not song.artists or when is None:
@@ -130,11 +134,12 @@ def is_bare_scrobbles(rows: list[list[str]]) -> bool:
     return all(len(row) == 4 and moment(row[3]) is not None for row in rows[:20])
 
 
-def read_bare_scrobbles(found: Collection, rows: list[list[str]]) -> None:
+def read_bare_scrobbles(found: Collection, rows: Iterable[list[str]]) -> None:
     for row in rows:
         if len(row) != 4:
             continue
-        artist, album, title, when = text(row[0]), text(row[1]), text(row[2]), moment(row[3])
+        artist, album, title = (text(plain_cell(cell)) for cell in row[:3])
+        when = moment(row[3])
         if artist and title and when is not None:
             found.plays.append(Play(found.add(Song(title, (artist,), album or None)), when))
 
@@ -168,7 +173,8 @@ def write_scrobbles(plays: Sequence[Play]) -> Iterator[bytes]:
 
     def line(values: Sequence[object]) -> bytes:
         file = io.StringIO()
-        csv.writer(file, lineterminator="\r\n").writerow(["" if value is None else value for value in values])
+        cells = ["" if value is None else safe_cell(value) for value in values]
+        csv.writer(file, lineterminator="\r\n").writerow(cells)
         return file.getvalue().encode()
 
     yield line(("uts", "utc_time", "artist", "artist_mbid", "album", "album_mbid", "track", "track_mbid"))

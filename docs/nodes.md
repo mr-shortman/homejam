@@ -106,7 +106,12 @@ A large collection takes days over the line of a home. An external disk is faste
 2. **On the node:** connect the disk and run `./setup.sh fill-node /mnt/disk`. Every song is compared with its checksum. The node goes on
    meanwhile and starts again at the end. Then it tells the server what it has, and only the rest comes over the internet.
 
-Both can be stopped and go on where they were, also when the disk was too small for everything. Nothing is deleted on the server or on the disk.
+Both can be stopped and go on where they were, also when the disk was too small for everything. Nothing is deleted on the server or on the node, and a song
+the node has already stays as it is. From the disk only songs of this server disappear that became private or were deleted since they were written.
+
+- **Damaged songs** are not taken over. The server sends them over the internet, or `disk-for-node` writes them again: it asks whether it should compare
+  what is on the disk already.
+- **A node that only keeps uploaded songs** (`KEEP_MUSIC=own`) takes only those from the disk.
 
 - **The disk may keep what is on it.** exFAT and NTFS work when the user 1000 may write: mount them with `uid=1000`.
 - **The disk can stay at the node:** enter it as the folder of the node in `./setup.sh node`. Then there is nothing to copy.
@@ -120,7 +125,8 @@ docker compose run --rm --no-deps --entrypoint python -v /mnt/disk:/disk homejam
 docker compose run --rm --no-deps -v /mnt/disk:/disk:ro node python -m homejam_node fill /disk && docker compose restart node
 ```
 
-`node_disk nodes` instead of `write /disk` lists the nodes; the number of one behind `/disk` leaves out what it has.
+`node_disk nodes` instead of `write /disk` lists the nodes; the number of one behind `/disk` leaves out what it has. `check /disk` compares what is on the
+disk already.
 
 **To save server space**, enable **Move rarely played songs to nodes** and choose how much music to keep. This is off by default.
 For uploads the server requires copies in two other places, for other eligible songs in one. It can then delete local files,

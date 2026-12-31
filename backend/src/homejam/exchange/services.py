@@ -1,6 +1,7 @@
 """What Spotify and Google give people who ask for their data. Both are archives with many files."""
 
 import re
+from collections.abc import Iterable
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -127,7 +128,7 @@ def is_takeout_rows(rows: list[list[str]]) -> bool:
     return bool(videos) and len(videos) >= (len(rows) - 1) * 0.5
 
 
-def read_takeout_rows(found: Collection, rows: list[list[str]], name: str) -> None:
+def read_takeout_rows(found: Collection, rows: Iterable[list[str]], name: str) -> None:
     entries = []
     is_library = False
     for row in rows:
@@ -167,8 +168,8 @@ def read_watch_history(found: Collection, content: object) -> bool:
     return True
 
 
-def read_spotify(found: Collection, archive: Archive) -> None:
+def read_spotify(found: Collection, archive: Archive, files: Iterable[str]) -> bool:
+    """False when none of the files has anything of Spotify in it."""
     # The lists first: they say more about a song than the plays.
-    for name in sorted(archive.members, key=lambda name: ("history" in name.lower(), name)):
-        if is_spotify(name):
-            read_spotify_json(found, read_json(archive.text_of(name)))
+    names = sorted(files, key=lambda name: ("history" in name.lower(), name))
+    return any([read_spotify_json(found, read_json(archive.text_of(name))) for name in names])

@@ -58,6 +58,8 @@ A large collection takes days over the internet. With an external disk it is fas
 
 You can stop both and run the same command again, it goes on where it was. When the disk is too small, take it to the node and come back for the rest. The user 1000 has to be allowed to write on the disk: mount exFAT and NTFS with `uid=1000`.
 
+Songs that are damaged on the disk are left out, and the server sends them over the internet. To write them again instead, run `disk-for-node` once more and let it compare the songs.
+
 If the server should not send anything meanwhile, turn off [[Keeps songs that can be played]] until the disk has arrived.
 
 :::details Without setup.sh

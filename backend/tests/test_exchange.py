@@ -17,7 +17,9 @@ from sqlalchemy import func, select
 
 from homejam import media, paths
 from homejam.config import Settings
-from homejam.exchange import hub
+from homejam.errors import AppError
+from homejam.exchange import hub, importing
+from homejam.exchange.exporting import ExportChoice, Exporter, collect
 from homejam.models import (
     AlbumFavorite,
     Artist,
@@ -31,6 +33,7 @@ from homejam.models import (
     User,
     utcnow,
 )
+from homejam.spotify_import import confirm_spotify_import
 from tests.fakes import FakeDownloader, fake_video
 from tests.helpers import create_track, db_session
 from tests.media_helpers import make_tone
@@ -140,7 +143,7 @@ def test_known_songs_are_added_at_once_and_the_others_after_the_review(
     assert out["format"] == "csv"
     assert out["preview"]["lists"] == [
         # "Three" is another version: its length differs.
-        {"index": 0, "name": "Party", "songs": 5, "exists": False, "ways": {"search": 4, "known": 1}}
+        {"index": 0, "name": "Party", "songs": 5, "target": None, "ways": {"search": 4, "known": 1}}
     ]
     result = add(anna, out, lists=[0], private=False)
     assert (result["playlists"], result["review"], result["songs"], result["lost"]) == (1, 4, 0, 0)
@@ -257,7 +260,7 @@ def test_playlists_with_the_same_name(
     playlist = new_playlist(anna, "Party", ids[2])
     content = b"#EXTM3U\n#EXTINF:-1,A - Song 0\nx\n#EXTINF:-1,A - Song 2\ny\n#EXTINF:-1,A - Song 1\nz\n"
     out = send(anna, content, "party.m3u8")
-    assert out["preview"]["lists"][0]["exists"] is True
+    assert out["preview"]["lists"][0]["target"] == "Party"
     result = add(anna, out, lists=[0])
     assert (result["playlists"], result["extended"], result["playlist_id"]) == (0, 1, playlist)
     assert titles(anna, playlist) == ["Song 2", "Song 0", "Song 1"]
@@ -369,7 +372,7 @@ def test_whole_archive_with_audio_on_another_server(
         "index": 0,
         "name": "Mix",
         "songs": 3,
-        "exists": True,
+        "target": "Mix",
         "ways": {"known": 3},
     }
     result = add(ben, out, **everything(out))
@@ -566,7 +569,10 @@ def test_pieces_can_be_repeated(client: TestClient, client_factory: Clients) -> 
     assert anna.put(path, params={"offset": 0}, content=data[:10]).json()["received"] == 10
     assert anna.put(path, params={"offset": 20}, content=data[20:]).json()["received"] == 10
     assert anna.put(path, params={"offset": 10}, content=data).status_code == 413
-    assert anna.put(path, params={"offset": 10}, content=data[10:]).json()["received"] == len(data)
+    for _ in range(2):
+        # Also the last one, after which the server reads the file.
+        last = anna.put(path, params={"offset": 10}, content=data[10:])
+        assert last.json()["received"] == len(data)
     assert wait(anna, "ready")["preview"]["lists"][0]["name"] == "a"
     assert ben.get("/api/exchange/import").json() is None
     assert anna.delete("/api/exchange/import").status_code == 204
@@ -646,3 +652,242 @@ def test_order_of_a_list_after_the_user_changed_it(
     assert "".join(titles(anna, playlist)) == "DEABC"
     with db_session(client) as db:
         assert db.scalars(select(SpotifyImport.status)).one() == "imported"
+
+
+# --- what files of strangers and several people at once must not do -----------------------------------------
+
+
+def archive_of(songs: list[dict[str, Any]], **files: Any) -> bytes:
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as file:
+        file.writestr("homejam.json", json.dumps({"format": "homejam", "version": 1}))
+        file.writestr("songs.jsonl", "\n".join(map(json.dumps, songs)))
+        for name, content in files.items():
+            file.writestr(f"{name}.json", json.dumps(content))
+    return packed.getvalue()
+
+
+def video_song(number: int, video: str, title: str, **fields: Any) -> dict[str, Any]:
+    source = {"type": "youtube", "id": video}
+    return {"id": number, "title": title, "artists": ["A"], "source": source, **fields}
+
+
+def csv_of(*titles: str) -> bytes:
+    return ("Track Name,Artist Name(s)\n" + "".join(f"{title},A\n" for title in titles)).encode()
+
+
+def search_finds(client: TestClient, title: str, video: str) -> None:
+    found = fake_video(video, title=title, channel="A - Topic", duration_s=200, artist="A", track=title)
+    downloader(client).searches[f"A - {title}"] = [found]
+
+
+def test_names_of_uploaded_files_stay_here(
+    client: TestClient, client_factory: Clients, tmp_path: Path
+) -> None:
+    anna, ben = client_factory("anna"), client_factory("ben")
+    data = make_file(tmp_path / "own.flac", title="Own", artist="D").read_bytes()
+    anna.post("/api/uploads", params={"file_name": "for my secret love.flac"}, content=data)
+    anna.post("/api/uploads/import", json={"private": False})
+    run_worker(client)
+    _, exported = export(ben, format="homejam", songs="all")
+    packed = zipfile.ZipFile(io.BytesIO(exported))
+    songs = packed.read("songs.jsonl")
+    assert b"Own" in songs and b"secret" not in songs
+
+
+def test_audio_of_a_file_never_becomes_the_song_of_somebody_else(
+    client: TestClient, client_factory: Clients, settings: Settings, tmp_path: Path
+) -> None:
+    anna, ben = client_factory("anna"), client_factory("ben")
+    with db_session(client) as db:
+        track = create_track(db, settings, VIDEO, "Theirs", "A", with_file=False, added_by=me(anna))
+        track.status, track_id = "failed", track.id
+        db.commit()
+    packed = io.BytesIO(archive_of([video_song(1, VIDEO, "Mine", audio="audio/1.flac")]))
+    with zipfile.ZipFile(packed, "a") as file:
+        file.write(make_file(tmp_path / "x.flac", title="x", artist="y"), "audio/1.flac")
+    result = add(ben, send(ben, packed.getvalue(), "x.homejam"), others=True, private=False)
+    assert result["songs"] == 1
+    run_worker(client)
+    with db_session(client) as db:
+        assert db.get_one(Track, track_id).status == "failed"
+        mine = db.scalars(select(Track).where(Track.title == "Mine")).one()
+        assert (mine.status, mine.uploaded, mine.youtube_id != VIDEO) == ("ready", True, True)
+
+
+def test_a_playlist_that_was_there_survives_a_cancelled_import(
+    client: TestClient, client_factory: Clients
+) -> None:
+    anna = client_factory("anna")
+    playlist = new_playlist(anna, "Party")
+    result = add(anna, send(anna, csv_of("One"), "Party.csv"), lists=[0], private=False)
+    assert result["playlist_id"] == playlist
+    search_finds(client, "One", VIDEO)
+    run_matcher(client)
+    job = anna.post(f"/api/spotify-imports/{result['review_id']}/confirm", json={"private": False}).json()
+    assert titles(anna, playlist) == ["One"]
+    assert anna.post(f"/api/import/jobs/{job['id']}/cancel").status_code == 200
+    assert titles(anna, playlist) == []
+
+
+@pytest.mark.parametrize("name", ["upload:", "radio:"])
+def test_the_name_of_a_file_is_only_a_name(client: TestClient, client_factory: Clients, name: str) -> None:
+    anna = client_factory("anna")
+    for video in (VIDEO, OTHER_VIDEO):
+        downloader(client).videos[video] = fake_video(video, title="Loaded")
+    result = add(anna, send(anna, archive_of([video_song(1, VIDEO, "One")]), name), others=True)
+    assert result["songs"] == 1
+    assert [job["title"] for job in anna.get("/api/import/jobs").json()] == [name]
+    run_worker(client)
+    result = add(anna, send(anna, csv_of("Two"), name), lists=[0])
+    search_finds(client, "Two", OTHER_VIDEO)
+    run_matcher(client)
+    confirmed = anna.post(f"/api/spotify-imports/{result['review_id']}/confirm", json={})
+    assert confirmed.status_code == 201
+    run_worker(client)
+    with db_session(client) as db:
+        assert set(db.scalars(select(Track.status))) == {"ready"}
+
+
+def test_a_song_that_becomes_private_during_the_import(
+    client: TestClient, client_factory: Clients, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    anna, ben = client_factory("anna"), client_factory("ben")
+    with db_session(client) as db:
+        track_id = create_track(db, settings, VIDEO, "One", "A", with_file=False).id
+    real = importing.find_lists
+
+    def hide(*args: Any) -> Any:
+        with db_session(client) as db:
+            db.get_one(Track, track_id).private_to = me(anna)
+            db.commit()
+        return real(*args)
+
+    out = send(ben, csv_of("One"), "Party.csv")
+    monkeypatch.setattr(importing, "find_lists", hide)
+    result = add(ben, out, lists=[0])
+    assert (result["review"], result["lost"]) == (0, 0)
+    assert titles(ben, result["playlist_id"]) == []
+
+
+def test_a_song_that_becomes_private_during_an_export(
+    client: TestClient, client_factory: Clients, settings: Settings
+) -> None:
+    anna, ben = client_factory("anna"), client_factory("ben")
+    with db_session(client) as db:
+        for video, title in ((VIDEO, "One"), (OTHER_VIDEO, "Two")):
+            create_track(db, settings, video, title, "A", added_by=me(anna))
+        user = db.get_one(User, me(ben))
+        choice = ExportChoice(format="homejam", songs="all", audio="aac")
+        found = collect(db, user, choice)
+        db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one().private_to = me(anna)
+        db.commit()
+    state = app_for(client).state
+    data = b"".join(Exporter(settings, state.sessionmaker, state.copies).write(found))
+    names = zipfile.ZipFile(io.BytesIO(data)).namelist()
+    assert [name for name in names if name.startswith("audio/")] == ["audio/A/Two.m4a"]
+
+
+def test_the_preview_says_which_playlist_gets_the_songs(client: TestClient, client_factory: Clients) -> None:
+    anna = client_factory("anna")
+    playlist = new_playlist(anna, "My list")
+    with db_session(client) as db:
+        db.get_one(Playlist, playlist).created_at = DATE
+        db.commit()
+    lists = [{"name": "Elsewhere", "created_at": f"{DATE.isoformat()}Z", "songs": [{"song": 1}]}]
+    data = archive_of([{"id": 1, "title": "One", "artists": ["A"]}], playlists=lists)
+    out = send(anna, data, "x.homejam")
+    assert out["preview"]["lists"][0]["target"] == "My list"
+    assert add(anna, out, lists=[0])["playlist_id"] == playlist
+
+
+def test_names_of_playlists_are_compared_as_people_do(client: TestClient, client_factory: Clients) -> None:
+    anna = client_factory("anna")
+    first = add(anna, send(anna, csv_of("One"), "Über.csv"), lists=[0])
+    for name in ("über.csv", "U\u0308BER.csv"):
+        out = send(anna, csv_of("One"), name)
+        assert out["preview"]["lists"][0]["target"] == "Über"
+        assert add(anna, out, lists=[0])["playlist_id"] == first["playlist_id"]
+
+
+def test_the_same_file_again_joins_the_open_review(client: TestClient, client_factory: Clients) -> None:
+    anna = client_factory("anna")
+    header = "Track Name,Artist Name(s),Playlist Name\n"
+    both = f"{header}One,A,Left\nTwo,A,Left\nTwo,A,Right\nThree,A,Right\n".encode()
+    first = add(anna, send(anna, both, "x.csv"), lists=[0])
+    for name in ("x.csv", "x (1).csv"):
+        again = add(anna, send(anna, both, name), lists=[0])
+        assert (again["review_id"], again["review"]) == (first["review_id"], 2)
+    for title, video in (("One", VIDEO), ("Two", OTHER_VIDEO), ("Three", THIRD_VIDEO)):
+        search_finds(client, title, video)
+    run_matcher(client)
+    # The second list brings one song more, and what was searched stays.
+    more = add(anna, send(anna, both, "x.csv"), lists=[1])
+    assert more["review_id"] == first["review_id"]
+    review = anna.get(f"/api/spotify-imports/{first['review_id']}").json()
+    assert (review["status"], review["total"], review["searched"]) == ("searching", 3, 2)
+    run_matcher(client)
+    assert len(anna.get("/api/spotify-imports").json()) == 1
+    confirmed = anna.post(f"/api/spotify-imports/{first['review_id']}/confirm", json={})
+    assert confirmed.status_code == 201, confirmed.text
+    assert titles(anna, first["playlist_id"]) == ["One", "Two"]
+    assert titles(anna, more["playlist_id"]) == ["Two", "Three"]
+
+
+def test_two_tabs_confirm_a_review_once(client: TestClient, client_factory: Clients) -> None:
+    anna = client_factory("anna")
+    result = add(anna, send(anna, csv_of("One"), "x.csv"), lists=[0])
+    search_finds(client, "One", VIDEO)
+    run_matcher(client)
+    with db_session(client) as first, db_session(client) as second:
+        user = me(anna)
+        reviews = [db.get_one(SpotifyImport, result["review_id"]) for db in (first, second)]
+        assert {review.status for review in reviews} == {"review"}
+        confirm_spotify_import(first, first.get_one(User, user), reviews[0], False)
+        with pytest.raises(AppError) as error:
+            confirm_spotify_import(second, second.get_one(User, user), reviews[1], False)
+        assert error.value.code == "spotify_import_done"
+
+
+def test_reviewed_songs_keep_their_dates_and_where_they_were_heard(
+    client: TestClient, client_factory: Clients
+) -> None:
+    anna = client_factory("anna")
+    songs = [{"id": 1, "title": "One", "artists": ["A"], "added_at": "2020-01-02T03:04:05Z"}]
+    data = io.BytesIO(archive_of(songs, playlists=[{"id": "7", "name": "Mix", "songs": [{"song": 1}]}]))
+    with zipfile.ZipFile(data, "a") as file:
+        play = {"song": 1, "played_at": f"{DATE.isoformat()}Z", "played_ms": 5000, "playlist": "7"}
+        file.writestr("plays.jsonl", json.dumps(play))
+    result = add(anna, send(anna, data.getvalue(), "x.homejam"), lists=[0], plays=True)
+    search_finds(client, "One", VIDEO)
+    run_matcher(client)
+    assert anna.post(f"/api/spotify-imports/{result['review_id']}/confirm", json={}).status_code == 201
+    with db_session(client) as db:
+        heard = db.scalars(select(PlayHistory)).one()
+        assert (heard.played_at, heard.context_type, heard.context_id) == (
+            DATE,
+            "playlist",
+            result["playlist_id"],
+        )
+        assert db.scalars(select(Track.added_at)).one() == datetime(2020, 1, 2, 3, 4, 5)
+
+
+def test_cuts_of_soundcloud_are_known_by_their_times(
+    client: TestClient, client_factory: Clients, settings: Settings
+) -> None:
+    anna = client_factory("anna")
+    url = "https://soundcloud.com/a/mix"
+    with db_session(client) as db:
+        for number, end in enumerate((60_000, 90_000)):
+            track = create_track(db, settings, f"cut{number}", f"Part {number}", "A", with_file=False)
+            track.soundcloud_url, track.source_id = url, "sc-1"
+            track.cut_start_ms, track.cut_end_ms = 1000, end
+        db.commit()
+    songs = [
+        {"id": number, "title": f"P{number}", "artists": ["B"], "source": source}
+        for number, end in enumerate((90_000, 60_000, 70_000))
+        if (source := {"type": "soundcloud", "url": url, "cut_ms": [1000, end]})
+    ]
+    lists = [{"name": "Mix", "songs": [{"song": number} for number in range(3)]}]
+    out = send(anna, archive_of(songs, playlists=lists), "x.homejam")
+    assert out["preview"]["lists"][0]["ways"] == {"known": 2, "load": 1}

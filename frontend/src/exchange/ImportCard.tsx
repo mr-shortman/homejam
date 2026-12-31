@@ -35,6 +35,7 @@ const messages = defineMessages({
     all: "All",
     none: "None",
     exists: "goes into your playlist",
+    goesInto: "goes into your playlist “{name}”",
     songs: "{count} songs",
     oneSong: "1 song",
     known: "{count} in the library",
@@ -54,7 +55,7 @@ const messages = defineMessages({
     settings: "Settings",
     settingsHint: "Colors, language and playback. They replace the ones you have now",
     radio: "What your radios have learned",
-    sameName: "Playlists with the same name",
+    sameName: "Playlists you have already",
     merge: "Add the songs to them",
     separate: "Make new ones",
     searchHint: "Songs that Homejam looks for on YouTube Music: {count}. You check the matches before they are downloaded.",
@@ -99,6 +100,7 @@ const messages = defineMessages({
     all: "Alle",
     none: "Keine",
     exists: "kommt in deine Playlist",
+    goesInto: "kommt in deine Playlist „{name}“",
     songs: "{count} Songs",
     oneSong: "1 Song",
     known: "{count} in der Bibliothek",
@@ -118,7 +120,7 @@ const messages = defineMessages({
     settings: "Einstellungen",
     settingsHint: "Farben, Sprache und Wiedergabe. Sie ersetzen deine jetzigen",
     radio: "Was deine Radios gelernt haben",
-    sameName: "Playlists mit gleichem Namen",
+    sameName: "Playlists, die du schon hast",
     merge: "Songs dort hinzufügen",
     separate: "Neue anlegen",
     searchHint: "Songs, die Homejam auf YouTube Music sucht: {count}. Du prüfst die Treffer, bevor sie geladen werden.",
@@ -398,7 +400,9 @@ function Choices({
                 label={item.name}
                 hint={[
                   songCount(t, item.songs),
-                  ...(item.exists && sameName === "merge" ? [t("exists")] : []),
+                  ...(item.target !== null && sameName === "merge"
+                    ? [item.target === item.name ? t("exists") : t("goesInto", { name: item.target })]
+                    : []),
                   waysText(t, item.ways),
                 ].join(" · ")}
                 checked={lists.has(item.index)}
@@ -413,7 +417,7 @@ function Choices({
           </div>
         </div>
       )}
-      {chosen.some((item) => item.exists) && (
+      {chosen.some((item) => item.target !== null) && (
         <fieldset>
           <legend className="text-sm text-text-muted">{t("sameName")}</legend>
           {(["merge", "new"] as const).map((value) => (

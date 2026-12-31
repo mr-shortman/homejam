@@ -2,7 +2,7 @@
 title: Configurare un nodo
 description: Conserva un backup cifrato altrove, distribuisci i download o trasmetti musica da un’altra connessione.
 also: nodi e backup, secondo computer, fuori casa, homejam-node, disco aggiuntivo
-source: 65295e41f72e
+source: 9c34222ca28e
 ---
 Un nodo è un programma su un altro computer. Si collega al tuo server, che continua a gestire account, permessi e playlist. Per i backup scegli un computer in un altro edificio che possa restare acceso. Servono spazio su disco e accesso al server. Occorre aprire porte in ingresso solo per lo [streaming diretto](#delivery).
 
@@ -58,6 +58,8 @@ Una raccolta grande impiega giorni via Internet. Con un disco esterno si fa prim
 2. **Sul nodo:** collega il disco ed esegui `./setup.sh fill-node /mnt/disk`. Ogni brano viene controllato. Poi il server invia solo quello che manca.
 
 Puoi interrompere entrambi e ripetere lo stesso comando: riprende da dove era arrivato. Se il disco è troppo piccolo, portalo al nodo e torna a prendere il resto. L’utente 1000 deve poter scrivere sul disco: monta exFAT e NTFS con `uid=1000`.
+
+I brani danneggiati sul disco vengono saltati e il server li invia via Internet. Se invece vuoi riscriverli, esegui di nuovo `disk-for-node` e fagli confrontare i brani.
 
 Se nel frattempo il server non deve inviare nulla, disattiva [[Keeps songs that can be played]] finché il disco non è arrivato.
 

@@ -54,6 +54,7 @@ const messages = defineMessages({
     export: "Export",
     started: "{name} is being downloaded, about {size}.",
     again: "Download again",
+    retry: "Try again",
   },
   de: {
     title: "Exportieren",
@@ -96,6 +97,7 @@ const messages = defineMessages({
     export: "Exportieren",
     started: "{name} wird heruntergeladen, etwa {size}.",
     again: "Noch einmal herunterladen",
+    retry: "Erneut versuchen",
   },
 });
 
@@ -178,6 +180,8 @@ export function ExportCard({ playlistId }: { playlistId: number | null }) {
       ),
     onSuccess: download,
   });
+  // Without them the file would lack playlists, and nobody would notice.
+  const isWaiting = !isPlays && (library.data === undefined || (isMissing && looked.data === undefined));
   const isNothing =
     !isPlays && ids.length === 0 && !likes && songs === "lists" && !(isHomejam && (plays || favorites || settings));
 
@@ -202,7 +206,22 @@ export function ExportCard({ playlistId }: { playlistId: number | null }) {
                 </Button>
               )}
             </div>
-            {library.isPending && <Spinner className="h-5 w-5" />}
+            {(library.isPending || (isMissing && looked.isPending)) && <Spinner className="h-5 w-5" />}
+            {[library, looked].map(
+              (query, index) =>
+                query.isError && (
+                  <p key={index} role="alert" className="text-sm text-danger">
+                    {errorMessage(query.error, locale)}{" "}
+                    <button
+                      type="button"
+                      className="font-medium text-accent hover:underline"
+                      onClick={() => void query.refetch()}
+                    >
+                      {t("retry")}
+                    </button>
+                  </p>
+                ),
+            )}
             {library.data !== undefined && playlists.length === 0 && (
               <p className="text-sm text-text-muted">{t("noPlaylists")}</p>
             )}
@@ -277,7 +296,7 @@ export function ExportCard({ playlistId }: { playlistId: number | null }) {
           )}
         </>
       )}
-      <Button variant="primary" disabled={make.isPending || isNothing} onClick={() => make.mutate()}>
+      <Button variant="primary" disabled={make.isPending || isWaiting || isNothing} onClick={() => make.mutate()}>
         <FileDown size={18} aria-hidden="true" />
         {t("export")}
       </Button>

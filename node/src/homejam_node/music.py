@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from homejam_node.store import CHUNK, RESERVE_BYTES, Store, StoreError, Usage
+from homejam_node.store import CHUNK, RESERVE_BYTES, Store, StoreError, Usage, sync_folder
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +227,10 @@ class MusicStore:
 
     # --- changes --------------------------------------------------------------------------------------------
 
-    def writer(self, audio_id: str, kind: str, path: str, size: int, sha256: str | None) -> "SongWriter":
+    def writer(
+        self, audio_id: str, kind: str, path: str, size: int, sha256: str | None, *, replaces: bool = True
+    ) -> "SongWriter":
+        """Without `replaces` a file that is there stays."""
         if self.root is None or self.problem() is not None:
             raise StoreError(503, "No folder for music")
         if not _ID.fullmatch(audio_id) or kind not in SUFFIXES or size < 1:
@@ -238,7 +241,7 @@ class MusicStore:
             if size > usage.free_bytes:
                 raise StoreError(507, "No space left for music")
             self._reserved += size
-        return SongWriter(self, audio_id, kind, self._place(path, audio_id, kind), size, sha256)
+        return SongWriter(self, audio_id, kind, self._place(path, audio_id, kind), size, sha256, replaces)
 
     def _place(self, path: str, audio_id: str, kind: str) -> Path:
         assert self.root is not None
@@ -303,11 +306,18 @@ class SongWriter:
     """A new song. It gets its name only when it is complete and what the server announced."""
 
     def __init__(
-        self, store: MusicStore, audio_id: str, kind: str, target: Path, size: int, sha256: str | None
+        self,
+        store: MusicStore,
+        audio_id: str,
+        kind: str,
+        target: Path,
+        size: int,
+        sha256: str | None,
+        replaces: bool,
     ) -> None:
         assert store.root is not None
         self._store, self._id, self._kind, self._target = store, audio_id, kind, target
-        self._expected, self._sha256 = size, sha256
+        self._expected, self._sha256, self._replaces = size, sha256, replaces
         self._hash = hashlib.sha256()
         self._size = 0
         self._path = store.root / UNFINISHED / secrets.token_hex(16)
@@ -340,7 +350,10 @@ class SongWriter:
             os.fsync(self._file.fileno())
             self._file.close()
             self._target.parent.mkdir(parents=True, exist_ok=True)
+            if not self._replaces and self._target.exists():
+                raise StoreError(409, "There is one already")
             self._path.replace(self._target)
+            sync_folder(self._target.parent)
         except OSError as exc:
             raise StoreError(500, f"The file cannot be written: {exc.strerror}") from exc
         self._store._added(self._id, self._kind, Song(self._target, self._size))

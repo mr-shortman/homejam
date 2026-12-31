@@ -8,8 +8,8 @@ import { useExchangeUpload } from "./upload";
 
 const PREVIEW: ExchangePreview = {
   lists: [
-    { index: 0, name: "Party", songs: 5, exists: true, ways: { known: 3, search: 2 } },
-    { index: 1, name: "Chill", songs: 1, exists: false, ways: { load: 1 } },
+    { index: 0, name: "Party", songs: 5, target: "Party", ways: { known: 3, search: 2 } },
+    { index: 1, name: "Chill", songs: 1, target: null, ways: { load: 1 } },
   ],
   likes: 4,
   likes_ways: { search: 4 },
@@ -111,6 +111,31 @@ describe("import", () => {
     expect(sent).toEqual({ lists: [0], likes: true, plays: true, private: false, same_name: "new" });
   });
 
+  it("names the playlist that gets the songs when it is called something else", async () => {
+    const lists = [{ index: 0, name: "Party", songs: 5, target: "My list", ways: { known: 5 } }];
+    mockFetch({
+      ...base,
+      "GET /api/exchange/import": () => incoming({ preview: { ...PREVIEW, lists } }),
+    });
+    renderSection();
+    await screen.findByText("5 songs · goes into your playlist “My list” · 5 in the library");
+  });
+
+  it("forgets the upload of whoever logs out", async () => {
+    let answer: (state: ExchangeImport) => void = () => undefined;
+    mockFetch({
+      ...base,
+      "POST /api/exchange/import": () => new Promise((resolve) => (answer = resolve)),
+    });
+    const seen = vi.fn();
+    const sending = useExchangeUpload.getState().start(new File(["0123"], "secret.m3u"), seen);
+    useExchangeUpload.getState().cancel();
+    await waitFor(() => answer(incoming({ received: 4, size: 4 })));
+    await sending;
+    expect(seen).not.toHaveBeenCalled();
+    expect(useExchangeUpload.getState()).toMatchObject({ name: null, sent: 0, size: 0, error: null });
+  });
+
   it("says what was added and leads to the review", async () => {
     const result = {
       songs: 3,
@@ -186,6 +211,32 @@ describe("export", () => {
       },
     ]);
     expect(recorded.clicked).toEqual(["/api/exchange/export/1 x.homejam"]);
+  });
+
+  it("waits for the playlists instead of leaving them out", async () => {
+    const recorded = recordExport();
+    let fails = true;
+    mockFetch({
+      ...base,
+      "GET /api/playlists": () => {
+        if (fails) return new Response(JSON.stringify({ code: "forbidden", message: "" }), { status: 403 });
+        return [playlist(1, "Morning")];
+      },
+    });
+    renderSection();
+    const button = screen.getByRole("button", { name: "Export" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const retry = await screen.findByRole("button", { name: "Try again" }, { timeout: 5000 });
+    expect(button.disabled).toBe(true);
+    // What was heard needs no playlists.
+    fireEvent.click(screen.getByRole("button", { name: "ListenBrainz" }));
+    expect(button.disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Homejam" }));
+    fails = false;
+    fireEvent.click(retry.isConnected ? retry : screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("checkbox", { name: /Morning/ });
+    expect(button.disabled).toBe(false);
+    expect(recorded.sent).toEqual([]);
   });
 
   it("asks for the folder only where the format needs it", async () => {

@@ -1,8 +1,9 @@
 """Makes files of what a user has, in the formats of `exchange`.
 
 An export is made while it is sent, so it needs no space on the server, whatever it contains. What goes into
-it is read before the first byte, the audio one song after another. Only what the user sees gets out, and of
-the audio only what players get: never the tags of a file somebody uploaded."""
+it is read before the first byte, the audio one song after another. Only what the user sees gets out, also
+when that changes meanwhile, and of the audio only what players get: never the tags or the name of a file
+somebody uploaded."""
 
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload, sessionmaker
 
 from homejam import filing, media, originals, paths
@@ -35,6 +36,7 @@ from homejam.models import (
     ArtistFavorite,
     Like,
     PlayHistory,
+    Playlist,
     PlaylistTrack,
     RadioFeedback,
     Track,
@@ -59,6 +61,7 @@ _LISTS: dict[str, tuple[str, Callable[[SongList, playlist_files.PathOf], Iterato
 _LIBRARIES = {"rekordbox": dj.write_rekordbox, "itunes": dj.write_itunes}
 _PLAYS = ("listenbrainz", "lastfm", "scrobbler")
 _BLOCK = 256 * 1024
+_COVERS = 100
 # The folder for songs in archives for other programs.
 _MUSIC = "Music"
 
@@ -88,6 +91,7 @@ class ExportChoice(BaseModel):
 class _Audio:
     """What is needed to open the audio of a song after the database connection is gone."""
 
+    track_id: int
     audio_id: str
     flac: bool
     song: filing.Song
@@ -102,6 +106,8 @@ class Export:
     found: Collection
     # The songs that have audio here.
     audio: dict[Song, _Audio] = field(default_factory=dict)
+    # The ids of the tracks.
+    ids: dict[Song, int] = field(default_factory=dict)
     # Songs or plays that are in it.
     count: int = 0
     # About how large it becomes.
@@ -156,8 +162,9 @@ class _Collector:
             isrc=track.isrc,
             recording_id=track.recording_id,
             soundcloud_url=track.soundcloud_url,
-            source_title=track.source_title,
-            source_channel=track.source_channel,
+            # Of an own file it is what the user called it.
+            source_title=track.source_title if not track.uploaded else None,
+            source_channel=track.source_channel if not track.uploaded else None,
             added_at=track.added_at,
             collected=collected,
         )
@@ -173,7 +180,7 @@ class _Collector:
         if track.status == "ready":
             source = track.source_audio or {}
             flac = bool(source.get("flac")) and self.choice.audio == "best"
-            self.audio[song] = _Audio(track.youtube_id, flac, filing.song_of(track))
+            self.audio[song] = _Audio(track.id, track.youtube_id, flac, filing.song_of(track))
             kbps = track.bitrate or COPY_KBPS
             whole = track.file_size
             if flac:
@@ -310,7 +317,8 @@ def collect(db: Session, user: User, choice: ExportChoice) -> Export:
         suffix, kind = _LISTS[choice.format][0], "application/octet-stream"
     else:
         suffix, kind = ".xml", "application/xml"
-    export = Export(user.id, choice, safe_name(title) + suffix, kind, found, audio, len(found.songs))
+    ids = {song: track_id for track_id, song in collector.songs.items()}
+    export = Export(user.id, choice, safe_name(title) + suffix, kind, found, audio, ids, len(found.songs))
     # Texts and covers.
     export.bytes = len(found.songs) * 600 + (collector.bytes if audio else 0)
     return export
@@ -361,8 +369,13 @@ class Exporter:
         stream = ZipStream()
         covers: dict[str, bool] = {}
         pictured: list[Song | SongList] = [*export.found.songs, *export.found.lists]
-        for item in pictured:
+        for number, item in enumerate(pictured):
+            if number % _COVERS == 0:
+                hidden = self._hidden(export, pictured[number : number + _COVERS])
             if item.cover is None:
+                continue
+            if item in hidden:
+                item.cover = None
                 continue
             if item.cover not in covers:
                 data = self._cover(item.cover)
@@ -372,7 +385,7 @@ class Exporter:
             if not covers[item.cover]:
                 item.cover = None
         for song, audio in export.audio.items():
-            opened = self._open(audio)
+            opened = self._open(export.user_id, audio)
             if opened is None:
                 continue
             file, suffix = opened
@@ -380,6 +393,24 @@ class Exporter:
             yield from stream.add(song.audio, _blocks(file), pack=False)
         yield from write_texts(stream, export.found, utcnow())
         yield from stream.close()
+
+    def _hidden(self, export: Export, items: Sequence[Song | SongList]) -> set[Song | SongList]:
+        """Those that somebody made private since the export began."""
+        ids = {export.ids[item]: item for item in items if isinstance(item, Song)}
+        lists = {int(item.key): item for item in items if isinstance(item, SongList) and item.key}
+        with self._sessions() as db:
+            seen = db.scalars(select(Track.id).where(Track.id.in_(ids), visible_to(export.user_id)))
+            for track_id in seen:
+                del ids[track_id]
+            shown = db.scalars(
+                select(Playlist.id).where(
+                    Playlist.id.in_(lists),
+                    or_(Playlist.owner_id == export.user_id, Playlist.visibility != "private"),
+                )
+            )
+            for playlist_id in shown:
+                del lists[playlist_id]
+        return {*ids.values(), *lists.values()}
 
     def _cover(self, name: str) -> bytes | None:
         stem = PurePosixPath(name).stem
@@ -392,9 +423,13 @@ class Exporter:
         except OSError:
             return None
 
-    def _open(self, audio: _Audio) -> tuple[Path | FileView, str] | None:
+    def _open(self, user_id: int, audio: _Audio) -> tuple[Path | FileView, str] | None:
         """The audio as players get it. None when it is not there: one song must not cost all others."""
         try:
+            with self._sessions() as db:
+                is_visible = select(Track.id).where(Track.id == audio.track_id, visible_to(user_id))
+                if db.scalar(is_visible) is None:
+                    return None
             if audio.flac:
                 with self._sessions() as db:
                     lossless = originals.lossless(db, self._settings, audio.audio_id)
@@ -411,7 +446,7 @@ class Exporter:
         stream = ZipStream()
         places: dict[Song, str] = {}
         for song, audio in export.audio.items():
-            made = self._tagged(audio)
+            made = self._tagged(export.user_id, audio)
             if made is None:
                 continue
             try:
@@ -441,9 +476,9 @@ class Exporter:
             yield from stream.add(stream.free_name(name), blocks)
         yield from stream.close()
 
-    def _tagged(self, audio: _Audio) -> Path | None:
+    def _tagged(self, user_id: int, audio: _Audio) -> Path | None:
         """Other programs know a song by its tags. The file only exists until it is sent."""
-        opened = self._open(audio)
+        opened = self._open(user_id, audio)
         if opened is None:
             return None
         file, suffix = opened

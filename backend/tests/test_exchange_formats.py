@@ -11,8 +11,9 @@ from xml.etree import ElementTree
 import pytest
 
 from homejam.errors import AppError
-from homejam.exchange import dj, listens, playlist_files
-from homejam.exchange.archive import ZipStream, write_texts
+from homejam.exchange import archive as archives
+from homejam.exchange import dj, listens, model, playlist_files
+from homejam.exchange.archive import ZipStream, open_archive, write_texts
 from homejam.exchange.model import Collection, Entry, Named, Play, Song, SongList
 from homejam.exchange.reading import read_file
 
@@ -382,3 +383,67 @@ def test_entities_do_not_grow(tmp_path: Path) -> None:
     with pytest.raises(AppError) as error:
         read(tmp_path, "a.xspf", bomb)
     assert error.value.code == "exchange_unreadable"
+
+
+def test_titles_are_no_formulas(tmp_path: Path) -> None:
+    titles = ("=1+2", "@SUM(A1)", "-1+cmd|' /C calc'!A0", "- Intro", "+44", "'=quoted")
+    songs = [Song(title, ("=A",), "=B") for title in titles]
+    table = b"".join(playlist_files.write_csv(SongList("x", [Entry(song) for song in songs]), str))
+    assert b"\n=" not in table and b",=" not in table and b"\n+44," in table and b"\n- Intro," in table
+    found = read(tmp_path, "x.csv", table)
+    assert [song.title for song in found.songs] == list(titles)
+    assert (found.songs[0].artists, found.songs[0].album) == (("=A",), "=B")
+    scrobbles = b"".join(listens.write_scrobbles([Play(songs[0], DATE)]))
+    assert b",=" not in scrobbles
+    assert read(tmp_path, "y.csv", scrobbles).songs[0].title == "=1+2"
+
+
+def test_archive_with_files_of_several_apps(tmp_path: Path) -> None:
+    playlist = {
+        "playlists": [{"name": "First", "items": [{"track": {"trackName": "One", "artistName": "A"}}]}]
+    }
+    packed = tmp_path / "x.zip"
+    with zipfile.ZipFile(packed, "w") as file:
+        file.writestr("Playlist1.json", json.dumps(playlist))
+        file.writestr("Second.csv", "Track Name,Artist Name\nTwo,B\n")
+    found = read_file(packed, "x.zip")
+    assert (found.format, [item.name for item in found.lists]) == ("mixed", ["First", "Second"])
+
+
+def test_cuts_of_one_mix_stay_apart() -> None:
+    found = Collection("homejam")
+    url = "https://soundcloud.com/a/mix"
+    for cut in ((0, 1000), (1000, 2000), (0, 1000)):
+        found.add(Song("Mix", ("A",), soundcloud_url=url, cut=cut))
+    assert [song.cut for song in found.songs] == [(0, 1000), (1000, 2000)]
+
+
+def test_too_much_in_a_small_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(model, "MAX_SONGS", 10)
+    table = "Track Name,Artist Name\n" + "".join(f"Song {number},A\n" for number in range(20))
+    for name, content in (("x.csv", table.encode()), ("x.zip", archive({"x.csv": table}))):
+        with pytest.raises(AppError) as error:
+            read(tmp_path, name, content)
+        assert error.value.code == "too_large"
+
+
+def test_archive_with_too_many_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = archive({f"{number}.csv": "x" for number in range(50)})
+    monkeypatch.setattr(archives, "_MAX_DIRECTORY", 1000)
+    # Before Python has read the list.
+    monkeypatch.setattr(archives.zipfile, "ZipFile", None)
+    with pytest.raises(AppError) as error:
+        read(tmp_path, "x.zip", data)
+    assert error.value.code == "exchange_unreadable"
+
+
+def test_the_list_of_a_large_archive_is_measured(tmp_path: Path) -> None:
+    """Beyond 65,535 files the end of an archive has other fields."""
+    packed = tmp_path / "x.zip"
+    with zipfile.ZipFile(packed, "w") as file:
+        for number in range(66_000):
+            file.writestr(f"{number}", b"")
+    size = packed.stat().st_size
+    assert size * 0.4 < archives._directory_bytes(packed) < size
+    with open_archive(packed) as opened:
+        assert len(opened.members) == 66_000
