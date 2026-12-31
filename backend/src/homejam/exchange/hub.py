@@ -221,6 +221,8 @@ class ExchangeHub:
 
     def _add(self, incoming: _Incoming, choice: Choice) -> None:
         found = read_file(incoming.file, incoming.out.name)
+        shown = incoming.out.preview.lists if incoming.out.preview is not None else []
+        targets = {item.index: item.target_id for item in shown if item.target_id is not None}
 
         def progress(done: int, total: int) -> None:
             if self._stopping:
@@ -238,6 +240,7 @@ class ExchangeHub:
                 found,
                 choice,
                 archive,
+                targets,
                 progress,
             )
             try:

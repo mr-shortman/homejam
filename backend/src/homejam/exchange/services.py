@@ -44,9 +44,11 @@ def read_spotify_library(found: Collection, library: dict[str, Any]) -> None:
     for item in dicts(library.get("albums")):
         artist, album = text(item.get("artist")), text(item.get("album"))
         if artist and album:
+            found.count()
             found.albums.append(Named(artist, album))
     for item in dicts(library.get("artists")):
         if name := text(item.get("name")):
+            found.count()
             found.artists.append(Named(name))
 
 
@@ -168,8 +170,12 @@ def read_watch_history(found: Collection, content: object) -> bool:
     return True
 
 
-def read_spotify(found: Collection, archive: Archive, files: Iterable[str]) -> bool:
-    """False when none of the files has anything of Spotify in it."""
+def read_spotify(found: Collection, archive: Archive) -> set[str]:
+    """Returns the files that are from Spotify. Another app may call its files the same."""
     # The lists first: they say more about a song than the plays.
-    names = sorted(files, key=lambda name: ("history" in name.lower(), name))
-    return any([read_spotify_json(found, read_json(archive.text_of(name))) for name in names])
+    names = sorted(archive.members, key=lambda name: ("history" in name.lower(), name))
+    return {
+        name
+        for name in names
+        if is_spotify(name) and read_spotify_json(found, read_json(archive.text_of(name)))
+    }

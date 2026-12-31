@@ -4,6 +4,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,7 +12,7 @@ from sqlalchemy import select
 
 from homejam import node_disk, paths
 from homejam.config import Settings
-from homejam.models import Node, NodeSong, PlayHistory, Track, utcnow
+from homejam.models import Node, NodeSong, PlayHistory, Track, set_server_state, utcnow
 from homejam.node_disk import LIST, Disk, DiskError, Result, songs_for
 from tests.helpers import create_track, db_session
 from tests.test_exchange import app_for, run_worker
@@ -171,16 +172,57 @@ def test_songs_that_became_private_leave_the_disk(
 ) -> None:
     fill(admin_client, settings, tmp_path)
     write(admin_client, settings, disk)
-    # Of another server or somebody else.
-    foreign = disk / "music/X/Y [notfromhere].m4a"
-    foreign.parent.mkdir(parents=True)
-    foreign.write_bytes(b"x")
+    # Nobody knows whose they are.
+    strange = [disk / f"music/X/Y [{name}].m4a" for name in ("notfromhere", OTHER_VIDEO)]
+    strange[0].parent.mkdir(parents=True)
+    for path in strange:
+        path.write_bytes(b"x")
     with db_session(admin_client) as db:
         db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one().private_to = 1
         db.commit()
     assert write(admin_client, settings, disk) == Result(there=1, removed=1)
+    # Neither the song nor what it is called.
+    assert not (disk / "music/AC_DC").exists()
+    assert VIDEO.encode() not in (disk / LIST).read_bytes()
+    assert all(path.exists() for path in strange)
+    assert write(admin_client, settings, disk) == Result(there=1)
+
+
+def test_a_song_that_is_deleted_meanwhile(
+    admin_client: TestClient, settings: Settings, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fill(admin_client, settings, tmp_path)
+    real = Disk._without_hidden
+    calls = 0
+
+    def delete_before(*args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            with db_session(admin_client) as db:
+                db.delete(db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one())
+                db.commit()
+        return real(*args)
+
+    monkeypatch.setattr(Disk, "_without_hidden", delete_before)
+    assert write(admin_client, settings, disk) == Result(written=2, removed=1)
     assert not list(disk.rglob(f"*{VIDEO}*"))
-    assert foreign.exists()
+
+
+def test_the_disk_of_another_server_is_left_alone(
+    admin_client: TestClient, settings: Settings, disk: Path, tmp_path: Path
+) -> None:
+    fill(admin_client, settings, tmp_path)
+    write(admin_client, settings, disk)
+    before = files(disk)
+    with db_session(admin_client) as db:
+        set_server_state(db, node_disk._SERVER, "another")
+        for track in db.scalars(select(Track)):
+            db.delete(track)
+        db.commit()
+    with pytest.raises(DiskError, match="another server"):
+        write(admin_client, settings, disk)
+    assert files(disk) == before
 
 
 def test_a_song_with_a_new_name_is_there_once(
@@ -204,11 +246,12 @@ def test_links_on_the_disk_lead_nowhere(
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "file").write_bytes(b"mine")
+    (outside / f"Hidden [{OTHER_VIDEO}].m4a").write_bytes(b"mine")
     (disk / name).parent.mkdir(exist_ok=True)
     (disk / name).symlink_to(outside / "file" if name == LIST else outside)
     with pytest.raises(DiskError):
         write(admin_client, settings, disk)
-    assert files(outside) == ["file"]
+    assert files(outside) == [f"Hidden [{OTHER_VIDEO}].m4a", "file"]
     assert (outside / "file").read_bytes() == b"mine"
 
 

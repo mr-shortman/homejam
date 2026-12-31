@@ -7,8 +7,9 @@ the node compares them, because a disk that travels is not always a good one.
 
 `check` in the place of `write` also compares what is there already, and writes damaged songs again.
 
-Nothing of the server changes. The next time the node connects, it says what it has, and the server only sends
-what is missing. Stopped or full, the same command goes on where it was."""
+A disk belongs to one server: songs that become private or are deleted here also leave the disk, and those of
+another server must not. Nothing else of the server changes. The next time the node connects, it says what it
+has, and the server only sends what is missing. Stopped or full, the same command goes on where it was."""
 
 import contextlib
 import errno
@@ -16,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 import time
@@ -31,7 +33,7 @@ from homejam.config import Settings, get_settings
 from homejam.db import make_engine, make_sessionmaker
 from homejam.file_view import FileView
 from homejam.filing import safe_name
-from homejam.models import Node, NodeSong, Track
+from homejam.models import Node, NodeSong, ServerState, set_server_state
 from homejam.node_music import (
     SUFFIXES,
     Copy,
@@ -45,6 +47,8 @@ from homejam.node_music import (
 
 FOLDER = "music"
 LIST = "homejam-songs.jsonl"
+# `ServerState`: tells the disks of this server from those of others.
+_SERVER = "disk_server"
 _SAY_S = 10.0
 _NAMED = re.compile(r".*\[([A-Za-z0-9_-]{1,128})\]", re.DOTALL)
 _KINDS = {suffix: kind for kind, suffix in SUFFIXES.items()}
@@ -105,6 +109,7 @@ class Disk:
         self._sessions = sessions
         self._root = root
         self._check = check
+        self._server = ""
 
     def write(self, songs: list[Copy], say: Callable[[str], None]) -> Result:
         result = Result()
@@ -114,8 +119,10 @@ class Disk:
 
     def _write_all(self, songs: list[Copy], result: Result, say: Callable[[str], None]) -> None:
         total, done, new = sum(song.size for song in songs), 0, 0
+        with self._sessions() as db:
+            self._server = _server_id(db)
         with self._open_list() as names:
-            listed = _listed(names)
+            listed = self._listed(names)
             here = self._without_hidden(listed, result)
             # Behind a line that is only half there.
             names.write(b"\n" if names.tell() else b"")
@@ -132,16 +139,15 @@ class Disk:
                     if self._is_there(listed.get(song.key), here.get(song.key, ()), size):
                         result.there += 1
                         continue
-                    line = self._write(song, place, source, size)
+                    line = self._write(song, place, source, size, names)
                 except (_UnreadableError, FileNotFoundError):
                     result.missing += 1
                     continue
-                names.write(json.dumps(line, ensure_ascii=False).encode() + b"\n")
-                names.flush()
+                listed[song.key] = line
                 # It had another name before.
                 for path in here.get(song.key, ()):
-                    if path != self._root / str(line["path"]):
-                        path.unlink(missing_ok=True)
+                    if path != self._root / line.path:
+                        self._remove(path)
                 result.written += 1
                 new += size
                 now = time.monotonic()
@@ -152,6 +158,7 @@ class Disk:
                         f"{number} of {len(songs)} songs, {done / 1e9:.0f} of {total / 1e9:.0f} GB, "
                         f"{speed / 1e6:.0f} MB/s, about {minutes:.0f} minutes left"
                     )
+            names.flush()
             os.fsync(names.fileno())
             # It can take a day.
             self._without_hidden(listed, result)
@@ -166,27 +173,75 @@ class Disk:
                 raise DiskError(f"{LIST} on the disk is no file") from exc
             raise
 
-    def _without_hidden(self, listed: Collection[Key], result: Result) -> dict[Key, list[Path]]:
+    def _listed(self, file: BinaryIO) -> dict[Key, Line]:
+        """What was written before. The last line may be only half there, when the disk was pulled out."""
+        found = {}
+        file.seek(0)
+        for line in file:
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                song = json.loads(line)
+                values = Line(str(song["path"]), int(song["size"]), str(song["sha256"]))
+                if song.get("server") != self._server:
+                    raise DiskError(
+                        "The disk has songs of another server. Take another one, or make a folder on it and "
+                        "use that"
+                    )
+                found[str(song["id"]), str(song["kind"])] = values
+        file.seek(0, os.SEEK_END)
+        return found
+
+    def _without_hidden(self, listed: dict[Key, Line], result: Result) -> dict[Key, list[Path]]:
         """The songs that are on the disk. Those that became private or were deleted since they were written
-        must not travel with it."""
+        must not travel with it. Only what is in the list was written here."""
+        root = self._root / FOLDER
+        if root.is_symlink():
+            raise DiskError(f"{FOLDER} on the disk is no folder")
         with self._sessions() as db:
             shared = shared_ids(db)
-            # The others may belong to another server.
-            ours = set(db.scalars(select(Track.youtube_id))) | {audio_id for audio_id, _ in listed}
+        hidden = {audio_id for audio_id, _ in listed if audio_id not in shared}
         here: dict[Key, list[Path]] = {}
-        for folder, folders, names in os.walk(self._root / FOLDER, followlinks=False):
+        for folder, folders, names in os.walk(root, followlinks=False):
             folders.sort()
             for name in names:
                 path = Path(folder, name)
                 named, kind = _NAMED.fullmatch(path.stem), _KINDS.get(path.suffix)
                 if named is None or kind is None or path.is_symlink():
                     continue
-                if named[1] in ours and named[1] not in shared:
-                    path.unlink()
+                if named[1] in hidden:
+                    self._remove(path)
                     result.removed += 1
                 else:
                     here.setdefault((named[1], kind), []).append(path)
+        if hidden:
+            self._forget(hidden)
+            for key in [key for key in listed if key[0] in hidden]:
+                del listed[key]
         return here
+
+    def _remove(self, path: Path) -> None:
+        """The folders are called like the artist and the album."""
+        path.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            for folder in path.parents:
+                if folder == self._root / FOLDER:
+                    break
+                folder.rmdir()
+
+    def _forget(self, ids: set[str]) -> None:
+        """Their lines become empty. The rest of the list is not touched, so nothing can happen to it when the
+        disk is pulled out."""
+        with os.fdopen(os.open(self._root / LIST, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC), "r+b") as file:
+            places, at = [], 0
+            for line in file:
+                with contextlib.suppress(ValueError, KeyError, TypeError):
+                    if json.loads(line)["id"] in ids:
+                        places.append((at, len(line) - 1))
+                at += len(line)
+            for start, length in places:
+                file.seek(start)
+                file.write(b" " * length)
+            file.flush()
+            os.fsync(file.fileno())
 
     def _is_there(self, line: Line | None, here: Collection[Path], size: int) -> bool:
         if line is None or line.size != size or self._root / line.path not in here:
@@ -203,7 +258,7 @@ class Disk:
             # That part of the disk is broken. The new file gets another one.
             return False
 
-    def _write(self, song: Copy, place: str, source: Path | FileView, size: int) -> dict[str, object]:
+    def _write(self, song: Copy, place: str, source: Path | FileView, size: int, names: BinaryIO) -> Line:
         *folders, name = map(safe_name, place.split("/"))
         path = Path(FOLDER, *folders, f"{name} [{song.audio_id}]{SUFFIXES[song.kind]}")
         folder = self._root
@@ -230,19 +285,23 @@ class Disk:
             if written != size:
                 # It changed while it was read.
                 raise _UnreadableError
+            line = Line(path.as_posix(), size, digest.hexdigest())
+            values = {
+                "id": song.audio_id,
+                "kind": song.kind,
+                **line._asdict(),
+                # A node may only want what nobody could load again.
+                "own": song.own,
+                "server": self._server,
+            }
+            # Before the song has its name: without a line nobody would know whose it is.
+            names.write(json.dumps(values, ensure_ascii=False).encode() + b"\n")
+            names.flush()
             part.replace(self._root / path)
             _sync(folder)
         finally:
             part.unlink(missing_ok=True)
-        return {
-            "id": song.audio_id,
-            "kind": song.kind,
-            "size": size,
-            "sha256": digest.hexdigest(),
-            "path": path.as_posix(),
-            # A node may only want what nobody could load again.
-            "own": song.own,
-        }
+        return line
 
 
 @contextlib.contextmanager
@@ -258,18 +317,13 @@ def _disk_errors(result: Result) -> Iterator[None]:
         raise
 
 
-def _listed(file: BinaryIO) -> dict[Key, Line]:
-    """What was written before. The last line may be only half there, when the disk was pulled out."""
-    found = {}
-    file.seek(0)
-    for line in file:
-        with contextlib.suppress(ValueError, KeyError, TypeError):
-            song = json.loads(line)
-            found[str(song["id"]), str(song["kind"])] = Line(
-                str(song["path"]), int(song["size"]), str(song["sha256"])
-            )
-    file.seek(0, os.SEEK_END)
-    return found
+def _server_id(db: Session) -> str:
+    known = db.get(ServerState, _SERVER)
+    if known is None:
+        set_server_state(db, _SERVER, secrets.token_hex(8))
+        db.commit()
+        known = db.get_one(ServerState, _SERVER)
+    return known.value
 
 
 def _read(source: Path | FileView) -> Iterator[bytes]:

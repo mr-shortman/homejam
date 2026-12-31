@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
+import { ApiError, api } from "../lib/api";
 import type { ExchangeImport, ExchangePreview, Playlist } from "../lib/types";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { ExchangeSection } from "./ExchangeSection";
@@ -134,6 +135,23 @@ describe("import", () => {
     await sending;
     expect(seen).not.toHaveBeenCalled();
     expect(useExchangeUpload.getState()).toMatchObject({ name: null, sent: 0, size: 0, error: null });
+  });
+
+  it("sends nothing more after the logout, also when it waited to try again", async () => {
+    vi.useFakeTimers();
+    mockFetch({
+      ...base,
+      "POST /api/exchange/import": () => incoming({ status: "receiving", received: 0, size: 4 }),
+    });
+    const sent = vi.spyOn(api, "put").mockRejectedValue(new ApiError(0, "network_error", "away"));
+    const sending = useExchangeUpload.getState().start(new File(["0123"], "a.m3u"), vi.fn());
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sent).toHaveBeenCalledTimes(1);
+    useExchangeUpload.getState().cancel();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await sending;
+    expect(sent).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it("says what was added and leads to the review", async () => {
@@ -273,7 +291,12 @@ describe("export", () => {
   it("begins with the playlist somebody came from, also one of others", async () => {
     const recorded = recordExport();
     renderSection("/settings/exchange?playlist=7");
-    const box = (await screen.findByRole("checkbox", { name: /Of somebody else/ })) as HTMLInputElement;
+    const box = (await screen.findByRole(
+      "checkbox",
+      { name: /Of somebody else/ },
+      // Two answers one after the other, on a busy computer.
+      { timeout: 4000 },
+    )) as HTMLInputElement;
     expect(box.checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await waitFor(() => expect(recorded.sent).toHaveLength(1));

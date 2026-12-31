@@ -11,7 +11,7 @@ import os
 import struct
 import zipfile
 import zlib
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -55,6 +55,7 @@ _RADIO = "radio.json"
 MAX_TEXT = 96 * 1024**2
 _MAX_TEXTS = 512 * 1024**2
 _MAX_LINE = 256 * 1024
+MAX_VALUES = 6_000_000
 _MAX_MEMBERS = 300_000
 # The list of the files, which Python reads into the memory before anybody can count them.
 _MAX_DIRECTORY = 64 * 1024**2
@@ -144,11 +145,17 @@ def _directory_bytes(path: Path) -> int:
             raise invalid_file("The archive is damaged")
         length: int = struct.unpack_from("<L", tail, end + 12)[0]
         if end >= 20 and tail.startswith(b"PK\6\7", end - 20):
-            file.seek(struct.unpack_from("<Q", tail, end - 12)[0])
-            large = file.read(56)
-            if len(large) < 56 or not large.startswith(b"PK\6\6"):
+            # Right before that, or where it says. The second is wrong when something is before the archive.
+            places = (max(0, size - len(tail) + end - 76), struct.unpack_from("<Q", tail, end - 12)[0])
+            lengths = []
+            for place in places:
+                file.seek(min(place, size))
+                large = file.read(56)
+                if len(large) == 56 and large.startswith(b"PK\6\6"):
+                    lengths.append(struct.unpack_from("<Q", large, 40)[0])
+            if not lengths:
                 raise invalid_file("The archive is damaged")
-            length = max(length if length != 0xFFFFFFFF else 0, struct.unpack_from("<Q", large, 40)[0])
+            length = max(length if length != 0xFFFFFFFF else 0, *lengths)
         return length
 
 
@@ -340,7 +347,15 @@ def write_texts(stream: ZipStream, found: Collection, created_at: datetime) -> I
 # --- reading ----------------------------------------------------------------------------------------------
 
 
+def bounded(data: bytes, marks: Sequence[bytes], limit: int) -> None:
+    """Before a whole document is read into the memory: `[[],[],…` takes forty times as much there. Real files
+    have a value every 20 bytes or less often."""
+    if sum(data.count(mark) for mark in marks) > limit:
+        raise AppError(413, "too_large", "There is too much in the file")
+
+
 def read_json(data: bytes) -> Any:
+    bounded(data, (b"{", b"[", b","), MAX_VALUES)
     try:
         return json.loads(data.decode("utf-8-sig"))
     except (ValueError, RecursionError) as exc:

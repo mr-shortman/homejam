@@ -274,12 +274,13 @@ merged or backed up instead. In the web and the desktop app only.
   source, and the name of the file is only shown (`FILE_JOB_URL`).
 - **An import writes in short parts** (`Importer._part`), because nobody else can write meanwhile. Each one looks again which songs the user sees, and an
   import that stops in the middle goes on when the file is imported again.
-- **The preview names the playlist that gets the songs** (`find_lists`, the same for preview and import): a list from another Homejam is recognized by the
+- **The preview names the playlist that gets the songs,** and the import takes that one, also when names changed meanwhile (`find_lists`). A list from another Homejam is recognized by the
   moment it was made, whatever it is called now.
 - **Known songs are found, not doubled:** by the source, the ids of the recording, then title, artist and length as for uploads. So the same file can be imported
   again, for example when songs that were missing are there now, and only adds what is new.
 - **What nobody knows is searched for and reviewed** like a Spotify import (`SpotifyImport.source` is `file`). All lists of a file share one review, because a song
-  in five playlists should be checked once, and the same file again joins the review that is still open (`review.add`). The rest is there at once; `SpotifyImport.plan` remembers where the others go, and `review.py`
+  in five playlists should be checked once, and the same file again joins the review that is still open (`review.join`, by the
+  content and not by the name). Songs that came another way meanwhile leave it. The rest is there at once; `SpotifyImport.plan` remembers where the others go, and `review.py`
   puts each one behind the song before it, also when the user changed the playlist meanwhile.
 - **Plays of unknown songs are left out,** not searched for: a history has thousands of songs that somebody heard once.
 - **Hearts of artists count from the import on.** They are subscriptions (§1), and an old date would load the releases of years.
@@ -904,7 +905,8 @@ listeners. Moving the server to a faster line was no option.
   protocol. The disk has the files a node keeps, and a node says what it has with every new connection. So a disk can also become the folder of a node.
   The checksums in `homejam-songs.jsonl` are compared while copying, because nobody notices a damaged song later. For the server these files are like
   those of another server: it uses them, but does not delete them when it no longer has the song. Songs that became private go at the next connection.
-  The disk may have been in strange hands: nothing follows a link on it, and `fill.py` never replaces a song that the node has.
+  The disk may have been in strange hands: nothing follows a link on it, and `fill.py` never replaces a song that the node has. Every line of the list
+  names the server that wrote it (`disk_server`), because songs that became private or were deleted leave the disk, and those of others must not.
 - **A disk that is away is no empty disk.** The node then answers with an error instead of an empty list, and the server keeps what it knows about the
   songs there for as long as those of a node that is away.
 - **Moving songs away from the server is opt-in** (`Copies.make_room`). Uploads need copies in two other places, other songs in one.

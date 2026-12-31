@@ -1,5 +1,6 @@
 """Finds out what a file is, by its content: names say little, and Google translates them."""
 
+import io
 import itertools
 import re
 import zipfile
@@ -61,14 +62,14 @@ def _read_archive(archive: Archive) -> Collection:
     found = Collection("mixed")
     kinds: set[Format] = set()
     # What Spotify calls its files says what they are. The rest of the archive may be something else.
-    spotify = {name for name in archive.members if services.is_spotify(name)}
-    if spotify and services.read_spotify(found, archive, spotify):
+    spotify = services.read_spotify(found, archive)
+    if spotify:
         kinds.add("spotify")
     recordings: dict[str, Song] = {}
     # The likes of ListenBrainz only have ids that the listens explain.
     for name in sorted(archive.members, key=lambda name: (name.endswith("feedback.jsonl"), name)):
         file = PurePosixPath(name)
-        if name in spotify and "spotify" in kinds:
+        if name in spotify:
             continue
         if file.suffix.lower() not in _PLAYLIST_SUFFIXES or file.name.startswith("."):
             continue
@@ -104,13 +105,14 @@ def _read_text(found: Collection, data: bytes, file_name: str, recordings: dict[
     if begin.startswith(b"<"):
         return _read_xml(found, data, name)
     if suffix == ".jsonl":
-        lines = list(json_lines(data.splitlines()))
+        lines = json_lines(io.BytesIO(data))
         if file_name == "feedback.jsonl":
             listens.read_feedback(found, lines, recordings)
             return "listenbrainz"
-        if not any(listens.is_listen(line) for line in lines):
+        listen = next((line for line in lines if listens.is_listen(line)), None)
+        if listen is None:
             return None
-        listens.read_listens(found, lines, recordings)
+        listens.read_listens(found, itertools.chain((listen,), lines), recordings)
         return "listenbrainz"
     if begin.startswith((b"{", b"[")) and suffix != ".csv":
         return _read_json(found, read_json(data), name, recordings)

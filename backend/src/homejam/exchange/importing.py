@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import shutil
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -32,7 +33,7 @@ from homejam.downloader import Downloader, DownloadError, VideoInfo
 from homejam.errors import AppError
 from homejam.exchange import review
 from homejam.exchange.archive import Archive
-from homejam.exchange.model import YOUTUBE_ID, Collection, Entry, Play, Song, SongList, moment, whole
+from homejam.exchange.model import YOUTUBE_ID, Collection, Entry, Named, Play, Song, SongList, moment, whole
 from homejam.importer import detach_items, refresh_job
 from homejam.metadata import title_with_guests
 from homejam.models import (
@@ -67,6 +68,7 @@ logger = logging.getLogger(__name__)
 # Nobody else can write while a part is added, and others wait at most 30 seconds.
 _PART = 200
 _LISTS_PART = 50
+_ENTRIES_PART = 5000
 _INSERT_CHUNK = 1000
 
 Way = Literal["known", "audio", "load", "search", "lost"]
@@ -94,6 +96,8 @@ class ListPreview(BaseModel):
     songs: int
     # The playlist here that gets the songs, unless the user wants a new one. It may have another name.
     target: str | None
+    # Which one that is, for the import after it.
+    target_id: int | None = Field(default=None, exclude=True)
     ways: dict[Way, int]
 
 
@@ -233,10 +237,19 @@ def find_known(db: Session, user_id: int, songs: Sequence[Song]) -> dict[Song, i
     library = uploads.LibrarySongs(db, user_id, list(named.values()))
     for song, wanted_song in named.items():
         for track in library.matches(wanted_song):
-            if track.status != "failed":
+            # Another part of the same audio is another song, whatever it is called.
+            if track.status != "failed" and not _is_other_part(song, track):
                 known[song] = track.id
                 break
     return known
+
+
+def _is_other_part(song: Song, track: Track) -> bool:
+    is_same_url = song.soundcloud_url is not None and song.soundcloud_url == track.soundcloud_url
+    is_same_video = song.youtube_id is not None and song.youtube_id in (track.youtube_id, track.source_id)
+    cut = _cut_of(song) or Cut()
+    is_same_part = (cut.start_ms, cut.end_ms) == (track.cut_start_ms or 0, track.cut_end_ms)
+    return (is_same_url or is_same_video) and not is_same_part
 
 
 def way_of(song: Song, known: dict[Song, int]) -> Way:
@@ -262,7 +275,7 @@ def _list_key(name: str) -> str:
 def find_lists(db: Session, user_id: int, lists: Sequence[SongList]) -> dict[int, tuple[int, str]]:
     """The playlists of the user that the ones of a file are, by their places in the file: id and name.
     Homejam says when it was made, whatever it is called now; others only have their names. Two lists of a
-    file never become one. Always asked for all of them, so that the preview shows what will happen."""
+    file never become one."""
     own = db.execute(
         select(Playlist.id, Playlist.name, Playlist.created_at)
         .where(Playlist.owner_id == user_id)
@@ -306,6 +319,7 @@ def preview(db: Session, user_id: int, found: Collection) -> Preview:
                 name=item.name,
                 songs=len({entry.song for entry in item.entries}),
                 target=targets[index][1] if index in targets else None,
+                target_id=targets[index][0] if index in targets else None,
                 ways=ways(entry.song for entry in item.entries),
             )
             for index, item in enumerate(found.lists)
@@ -388,6 +402,7 @@ class Importer:
         found: Collection,
         choice: Choice,
         archive: Archive | None,
+        targets: Mapping[int, int],
         progress: Callable[[int, int], None],
     ) -> None:
         self.settings = settings
@@ -399,6 +414,8 @@ class Importer:
         self.found = found
         self.choice = choice
         self.archive = archive
+        # The playlists that the user saw in the preview, by the places of the lists in the file.
+        self.targets = targets if choice.same_name == "merge" else {}
         self.progress = progress
         self.now = utcnow()
         self.private = False
@@ -444,15 +461,14 @@ class Importer:
             self.known |= find_known(db, self.user_id, [song for song in heard if song not in self.known])
             # It took a while. Somebody may have deleted a song meanwhile, or made it private.
             self._forget_lost(db, self.known)
-            targets = find_lists(db, self.user_id, found.lists) if choice.same_name == "merge" else {}
         waiting = [song for song in songs if song not in self.known and song.title and song.artists]
         self.added.result.lost = sum(song not in self.known for song in songs) - len(waiting)
         rows = {song: position for position, song in enumerate(waiting)}
         plan: dict[str, Any] = {"lists": [], "likes": [], "plays": []}
-        for part in _chunks(chosen, _LISTS_PART):
+        for part in self._list_parts(chosen):
             with self._part([entry.song for index in part for entry in found.lists[index].entries]) as db:
                 for index in part:
-                    target = targets[index][0] if index in targets else None
+                    target = self.targets.get(index)
                     plan["lists"].append(self._add_list(db, found.lists[index], target, rows))
         for start in range(0, len(likes), _INSERT_CHUNK):
             entries = likes[start : start + _INSERT_CHUNK]
@@ -462,8 +478,13 @@ class Importer:
         for plays_part in _chunks(plays, _INSERT_CHUNK):
             with self._part([play.song for play in plays_part]) as db:
                 plan["plays"] += self._add_plays(db, plays_part, rows)
-        with self._part([]) as db:
-            self._add_favorites(db)
+        if choice.albums and found.albums:
+            with self._part([]) as db:
+                self._add_albums(db)
+        for artists in _chunks(found.artists if choice.artists else [], _PART):
+            with self._part([]) as db:
+                self._add_artists(db, artists)
+        with self._part(songs) as db:
             if choice.settings and (values := _settings_of(found.settings)):
                 user = db.get_one(User, self.user_id)
                 for name, value in values.items():
@@ -471,9 +492,20 @@ class Importer:
                 self.added.result.settings = True
             if choice.radio:
                 self._add_radio(db)
-            if waiting:
-                self._add_review(db, waiting, plan)
+            self._add_review(db, songs, waiting, plan)
         return self.added
+
+    def _list_parts(self, chosen: list[int]) -> Iterator[list[int]]:
+        part: list[int] = []
+        entries = 0
+        for index in chosen:
+            part.append(index)
+            entries += len(self.found.lists[index].entries)
+            if len(part) == _LISTS_PART or entries >= _ENTRIES_PART:
+                yield part
+                part, entries = [], 0
+        if part:
+            yield part
 
     @contextmanager
     def _part(self, songs: Iterable[Song]) -> Iterator[Session]:
@@ -712,7 +744,9 @@ class Importer:
         self._keys[item.key] = playlist.id
         if playlist.cover_path is None and item.cover in self._pictures:
             path = paths.playlist_cover_rel_path(playlist.id)
-            paths.move(self._pictures.pop(item.cover), paths.absolute(self.settings, path))
+            target_file = paths.absolute(self.settings, path)
+            target_file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self._pictures[item.cover], target_file)
             playlist.cover_path = path
 
         order: list[Any] = []
@@ -818,40 +852,35 @@ class Importer:
         self.added.result.plays += self._insert(db, PlayHistory, new)
         return waiting
 
-    def _add_favorites(self, db: Session) -> None:
+    def _add_albums(self, db: Session) -> None:
         result = self.added.result
-        if self.choice.albums and self.found.albums:
-            rows = db.execute(
-                select(Artist.name_normalized, Album.title_normalized, Album.id)
-                .join(Artist, Artist.id == Album.artist_id)
-                .where(select(Track.id).where(Track.album_id == Album.id, in_library(self.user_id)).exists())
-            )
-            here = {(artist, title): album_id for artist, title, album_id in rows}
-            new = []
-            for one in self.found.albums:
-                key = (catalog.identity(one.artist), catalog.identity(one.album or ""))
-                if key in here:
-                    new.append(
-                        {
-                            "user_id": self.user_id,
-                            "album_id": here[key],
-                            "created_at": self._date(one.added_at),
-                        }
-                    )
-                else:
-                    result.albums_left_out += 1
-            result.albums = self._insert(db, AlbumFavorite, new)
-        if self.choice.artists and self.found.artists:
-            ids = dict.fromkeys(catalog.get_or_create_artist(db, one.artist).id for one in self.found.artists)
-            # From now on: a heart loads what came out since then, and an old one would load years.
-            result.artists = self._insert(
-                db,
-                ArtistFavorite,
-                [
-                    {"user_id": self.user_id, "artist_id": id, "created_at": self.now, "imported": {}}
-                    for id in ids
-                ],
-            )
+        rows = db.execute(
+            select(Artist.name_normalized, Album.title_normalized, Album.id)
+            .join(Artist, Artist.id == Album.artist_id)
+            .where(select(Track.id).where(Track.album_id == Album.id, in_library(self.user_id)).exists())
+        )
+        here = {(artist, title): album_id for artist, title, album_id in rows}
+        new = []
+        for one in self.found.albums:
+            key = (catalog.identity(one.artist), catalog.identity(one.album or ""))
+            if key in here:
+                date = self._date(one.added_at)
+                new.append({"user_id": self.user_id, "album_id": here[key], "created_at": date})
+            else:
+                result.albums_left_out += 1
+        result.albums = self._insert(db, AlbumFavorite, new)
+
+    def _add_artists(self, db: Session, artists: list[Named]) -> None:
+        ids = dict.fromkeys(catalog.get_or_create_artist(db, one.artist).id for one in artists)
+        # From now on: a heart loads what came out since then, and an old one would load years.
+        self.added.result.artists += self._insert(
+            db,
+            ArtistFavorite,
+            [
+                {"user_id": self.user_id, "artist_id": id, "created_at": self.now, "imported": {}}
+                for id in ids
+            ],
+        )
 
     def _add_radio(self, db: Session) -> None:
         new: dict[str, dict[str, Any]] = {}
@@ -869,12 +898,9 @@ class Importer:
             }
         self._insert(db, RadioFeedback, list(new.values()))
 
-    def _add_review(self, db: Session, songs: list[Song], plan: dict[str, Any]) -> None:
-        plan["lists"] = [
-            item for item in plan["lists"] if any(isinstance(one, list) for one in item["order"])
-        ]
-        rows = [
-            {
+    def _add_review(self, db: Session, songs: list[Song], waiting: list[Song], plan: dict[str, Any]) -> None:
+        def row(song: Song) -> dict[str, Any]:
+            return {
                 "spotify_track_id": song.spotify_id,
                 "title": song.title,
                 "artists": list(song.artists),
@@ -883,8 +909,21 @@ class Importer:
                 "duration_ms": song.duration_ms,
                 "source_added_at": song.added_at,
             }
-            for song in songs
-        ]
-        found = review.add(db, self.user_id, self.name, rows, plan, self.now)
-        self.added.result.review = len(songs)
-        self.added.result.review_id = found.id
+
+        if not songs:
+            return
+        known = {review.identity(**row(song)): self.known[song] for song in songs if song in self.known}
+        found, changed = review.join(
+            db,
+            self.user_id,
+            self.name,
+            self.found.fingerprint(),
+            [row(song) for song in waiting],
+            plan,
+            known,
+            self.now,
+        )
+        self.added.playlists += [one for one in changed if one not in self.added.playlists]
+        if found is not None:
+            self.added.result.review = len(waiting)
+            self.added.result.review_id = found.id if waiting else None

@@ -61,7 +61,6 @@ _LISTS: dict[str, tuple[str, Callable[[SongList, playlist_files.PathOf], Iterato
 _LIBRARIES = {"rekordbox": dj.write_rekordbox, "itunes": dj.write_itunes}
 _PLAYS = ("listenbrainz", "lastfm", "scrobbler")
 _BLOCK = 256 * 1024
-_COVERS = 100
 # The folder for songs in archives for other programs.
 _MUSIC = "Music"
 
@@ -369,16 +368,11 @@ class Exporter:
         stream = ZipStream()
         covers: dict[str, bool] = {}
         pictured: list[Song | SongList] = [*export.found.songs, *export.found.lists]
-        for number, item in enumerate(pictured):
-            if number % _COVERS == 0:
-                hidden = self._hidden(export, pictured[number : number + _COVERS])
+        for item in pictured:
             if item.cover is None:
                 continue
-            if item in hidden:
-                item.cover = None
-                continue
             if item.cover not in covers:
-                data = self._cover(item.cover)
+                data = self._cover(item.cover) if not self._hidden(export, [item]) else None
                 covers[item.cover] = data is not None
                 if data is not None:
                     yield from stream.add(item.cover, [data], pack=False)
@@ -391,6 +385,7 @@ class Exporter:
             file, suffix = opened
             song.audio = stream.free_name(f"audio/{audio.song.stem}{suffix}")
             yield from stream.add(song.audio, _blocks(file), pack=False)
+        self._drop_hidden(export)
         yield from write_texts(stream, export.found, utcnow())
         yield from stream.close()
 
@@ -411,6 +406,22 @@ class Exporter:
             for playlist_id in shown:
                 del lists[playlist_id]
         return {*ids.values(), *lists.values()}
+
+    def _drop_hidden(self, export: Export) -> None:
+        """Before the texts are written, which name every song. The audio before them can take hours."""
+        found = export.found
+        items: list[Song | SongList] = [*found.songs, *found.lists]
+        hidden: set[Song | SongList] = set()
+        for start in range(0, len(items), ID_CHUNK):
+            hidden |= self._hidden(export, items[start : start + ID_CHUNK])
+        if not hidden:
+            return
+        found.songs = [song for song in found.songs if song not in hidden]
+        found.lists = [item for item in found.lists if item not in hidden]
+        for item in found.lists:
+            item.entries = [entry for entry in item.entries if entry.song not in hidden]
+        found.likes = [entry for entry in found.likes if entry.song not in hidden]
+        found.plays = [play for play in found.plays if play.song not in hidden]
 
     def _cover(self, name: str) -> bytes | None:
         stem = PurePosixPath(name).stem
@@ -454,6 +465,8 @@ class Exporter:
                 yield from stream.add(name, _blocks(made), pack=False)
             finally:
                 made.unlink(missing_ok=True)
+
+        self._drop_hidden(export)
 
         def path_of(song: Song) -> str:
             """Without audio the place the song would have, which is the one in the library folder."""

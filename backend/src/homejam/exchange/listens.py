@@ -72,6 +72,7 @@ def read_feedback(found: Collection, items: Iterable[dict[str, Any]], recordings
     for item in items:
         song = recordings.get(str(item.get("recording_mbid")))
         if song is not None and item.get("score") == 1:
+            found.count()
             found.likes.append(Entry(song, moment(item.get("created"))))
 
 

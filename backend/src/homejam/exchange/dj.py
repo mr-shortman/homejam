@@ -8,7 +8,7 @@ from urllib.parse import quote
 from xml.etree import ElementTree
 from xml.parsers.expat import ExpatError
 
-from homejam.exchange.archive import dicts
+from homejam.exchange.archive import MAX_VALUES, bounded, dicts
 from homejam.exchange.model import (
     Collection,
     Entry,
@@ -130,6 +130,8 @@ def write_rekordbox(
 
 
 def read_itunes(found: Collection, data: bytes) -> None:
+    # Four for each field, and every song has about thirty of them.
+    bounded(data, (b"<",), 2 * MAX_VALUES)
     try:
         library = plistlib.loads(data, fmt=plistlib.FMT_XML)
     except (plistlib.InvalidFileException, ExpatError, ValueError, TypeError, OverflowError) as exc:

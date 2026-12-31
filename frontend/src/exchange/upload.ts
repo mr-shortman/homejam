@@ -34,6 +34,8 @@ export const useExchangeUpload = create<ExchangeUpload>((set) => {
       } catch (error) {
         if (own !== round || attempt >= TRIES || !isUnreachable(error)) throw error;
         await wait(Math.min(1000 * 2 ** attempt, LONGEST_WAIT_MS));
+        // Cancelled or logged out meanwhile.
+        if (own !== round) throw error;
       }
     }
   }

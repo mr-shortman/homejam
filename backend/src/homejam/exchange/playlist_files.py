@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 from xml.etree import ElementTree
 
-from homejam.exchange.archive import dicts
+from homejam.exchange.archive import MAX_VALUES, bounded, dicts
 from homejam.exchange.model import (
     MAX_DESCRIPTION,
     SPOTIFY_ID,
@@ -245,6 +245,7 @@ def read_csv(found: Collection, rows: Iterable[list[str]], columns: dict[str, in
         song = song_of_row(row, columns)
         kind = cell(row, "type").casefold()
         if not song.title and song.artists and not song.is_link:
+            found.count()
             if kind == "album" and song.album:
                 found.albums.append(Named(song.artists[0], song.album))
             elif kind == "artist":
@@ -304,6 +305,9 @@ _XSPF = "http://xspf.org/ns/0/"
 
 
 def parse_xml(data: bytes) -> ElementTree.Element:
+    # An element needs much more memory than an attribute. A song of rekordbox has about ten, with its cues.
+    bounded(data, (b"<",), MAX_VALUES // 5)
+    bounded(data, (b"<", b"="), MAX_VALUES)
     try:
         return ElementTree.fromstring(data)
     except (ElementTree.ParseError, ValueError, LookupError) as exc:

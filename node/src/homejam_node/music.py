@@ -9,6 +9,7 @@ may get one part of a song from there and the next one from here.
 only told to a server that names the id: some of these songs may be private."""
 
 import contextlib
+import fcntl
 import hashlib
 import logging
 import os
@@ -248,11 +249,16 @@ class MusicStore:
         parts = [safe_name(part) for part in path.split("/")[:3]] or ["_"]
         return self.root.joinpath(*parts[:-1], f"{parts[-1]} [{audio_id}]{SUFFIXES[kind]}")
 
-    def _added(self, audio_id: str, kind: str, song: Song) -> None:
+    def at(self, audio_id: str, kind: str) -> Path | None:
+        with self._lock:
+            song = self._songs.get((audio_id, kind))
+            return song.path if song is not None else None
+
+    def added(self, audio_id: str, kind: str, song: Song, replaces: bool) -> None:
         with self._lock:
             before = self._songs.get((audio_id, kind))
             self._songs[audio_id, kind] = song
-        if before is not None and before.path != song.path:
+        if replaces and before is not None and before.path != song.path:
             before.path.unlink(missing_ok=True)
 
     def delete(self, audio_id: str, kind: str, *, forget: bool) -> None:
@@ -350,13 +356,16 @@ class SongWriter:
             os.fsync(self._file.fileno())
             self._file.close()
             self._target.parent.mkdir(parents=True, exist_ok=True)
-            if not self._replaces and self._target.exists():
-                raise StoreError(409, "There is one already")
-            self._path.replace(self._target)
+            # `fill` runs beside the node, and both may have the same song.
+            with _alone(self._store.root):
+                before = self._store.at(self._id, self._kind)
+                if not self._replaces and (self._target.exists() or (before is not None and before.exists())):
+                    raise StoreError(409, "There is one already")
+                self._path.replace(self._target)
             sync_folder(self._target.parent)
         except OSError as exc:
             raise StoreError(500, f"The file cannot be written: {exc.strerror}") from exc
-        self._store._added(self._id, self._kind, Song(self._target, self._size))
+        self._store.added(self._id, self._kind, Song(self._target, self._size), self._replaces)
         self._release()
 
     def discard(self) -> None:
@@ -372,6 +381,19 @@ class SongWriter:
             with self._store._lock:
                 self._store._writers.discard(self._path)
                 self._store._reserved -= self._expected
+
+
+@contextlib.contextmanager
+def _alone(folder: Path | None) -> Iterator[None]:
+    """No other process puts a song into the folder meanwhile. Some network drives cannot do it."""
+    assert folder is not None
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with contextlib.suppress(OSError):
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def _chunks(file: BinaryIO, offset: int, end: int) -> Iterator[bytes]:

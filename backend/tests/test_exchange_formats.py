@@ -386,7 +386,7 @@ def test_entities_do_not_grow(tmp_path: Path) -> None:
 
 
 def test_titles_are_no_formulas(tmp_path: Path) -> None:
-    titles = ("=1+2", "@SUM(A1)", "-1+cmd|' /C calc'!A0", "- Intro", "+44", "'=quoted")
+    titles = ("=1+2", "@SUM(A1)", "-1+cmd|' /C calc'!A0", "- Intro", "+44", "'=quoted", "+3+4", "-6/5")
     songs = [Song(title, ("=A",), "=B") for title in titles]
     table = b"".join(playlist_files.write_csv(SongList("x", [Entry(song) for song in songs]), str))
     assert b"\n=" not in table and b",=" not in table and b"\n+44," in table and b"\n- Intro," in table
@@ -406,8 +406,11 @@ def test_archive_with_files_of_several_apps(tmp_path: Path) -> None:
     with zipfile.ZipFile(packed, "w") as file:
         file.writestr("Playlist1.json", json.dumps(playlist))
         file.writestr("Second.csv", "Track Name,Artist Name\nTwo,B\n")
+        # Of another app, with a name that Spotify uses.
+        third = {"title": "Third", "track": [{"title": "Three", "creator": "C"}]}
+        file.writestr("Playlist.json", json.dumps({"playlist": third}))
     found = read_file(packed, "x.zip")
-    assert (found.format, [item.name for item in found.lists]) == ("mixed", ["First", "Second"])
+    assert (found.format, [item.name for item in found.lists]) == ("mixed", ["First", "Third", "Second"])
 
 
 def test_cuts_of_one_mix_stay_apart() -> None:
@@ -444,6 +447,31 @@ def test_the_list_of_a_large_archive_is_measured(tmp_path: Path) -> None:
         for number in range(66_000):
             file.writestr(f"{number}", b"")
     size = packed.stat().st_size
-    assert size * 0.4 < archives._directory_bytes(packed) < size
+    length = archives._directory_bytes(packed)
+    assert size * 0.4 < length < size
+    # Something before the archive, like the program that unpacks it.
+    behind = tmp_path / "y.zip"
+    behind.write_bytes(b"x" * 100_000 + packed.read_bytes())
+    assert archives._directory_bytes(behind) == length
     with open_archive(packed) as opened:
         assert len(opened.members) == 66_000
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("x.json", b"[" + b"{}," * 200 + b"{}]"),
+        ("x.xml", b"<DJ_PLAYLISTS>" + b"<a/>" * 200 + b"</DJ_PLAYLISTS>"),
+        ("x.xml", b"<!DOCTYPE plist><plist>" + b"<a/>" * 200 + b"</plist>"),
+        ("x.csv", b"Track Name,Artist Name,Album,Type\n" + b",A,B,artist\n" * 20),
+    ],
+)
+def test_many_small_things(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, content: bytes
+) -> None:
+    for module in (archives, dj, playlist_files):
+        monkeypatch.setattr(module, "MAX_VALUES", 50)
+    monkeypatch.setattr(model, "MAX_RECORDS", 10)
+    with pytest.raises(AppError) as error:
+        read(tmp_path, name, content)
+    assert error.value.code == "too_large"

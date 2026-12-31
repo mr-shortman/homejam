@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -153,6 +154,18 @@ class Collection:
         for key in (*_keys(known), _name_key(known)):
             self._known.setdefault(key, known)
         return known
+
+    def fingerprint(self) -> str:
+        """The same for the same content, whatever the file is called and how it was packed."""
+        digest = hashlib.sha256()
+        places = {song: place for place, song in enumerate(self.songs)}
+        for song in self.songs:
+            source = (song.youtube_id, song.soundcloud_url, song.spotify_id, song.cut)
+            digest.update(repr((song.title, song.artists, song.album, song.duration_ms, source)).encode())
+        for item in self.lists:
+            digest.update(repr((item.name, [places[entry.song] for entry in item.entries])).encode())
+        digest.update(repr(([places[entry.song] for entry in self.likes], len(self.plays))).encode())
+        return digest.hexdigest()
 
     @property
     def is_empty(self) -> bool:
@@ -309,7 +322,7 @@ def links_of(song: Song) -> Sequence[str]:
 
 
 # What a spreadsheet would run as a formula. "+44" and "- Intro" are only names.
-_FORMULA = re.compile(r"'*(?:[=@\t\r]|[+-].*[(|!=])", re.DOTALL)
+_FORMULA = re.compile(r"'*(?:[=@\t\r]|[+-](?![\w\s]*\Z))")
 
 
 def safe_cell(value: object) -> object:

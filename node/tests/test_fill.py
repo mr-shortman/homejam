@@ -1,7 +1,11 @@
 """Songs that come on a disk (`node_disk.py` of the server writes it)."""
 
+import fcntl
 import hashlib
 import json
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -129,3 +133,42 @@ def test_a_node_that_only_keeps_uploads(store: Store, disk: Path) -> None:
     (disk / LIST).unlink()
     with pytest.raises(FillError, match="only keeps"):
         fill(MusicStore(store, tidies=False), disk, quiet, only_own=True)
+
+
+def test_a_good_copy_with_another_name_stays(store: Store, disk: Path) -> None:
+    music = MusicStore(store, tidies=False)
+    music.scan()
+    writer = music.writer("own", "flac", "D/Singles/Own", 8, None, replaces=False)
+    writer.write(b"fLaC own")
+    good = store.root / "music/D/Renamed [own].flac"
+    good.parent.mkdir(parents=True)
+    good.write_bytes(b"of the server")
+    music.scan()
+    with pytest.raises(StoreError):
+        writer.finish()
+    writer.discard()
+    assert good.read_bytes() == b"of the server"
+
+
+def test_two_processes_never_put_a_song_at_once(store: Store, disk: Path) -> None:
+    """The node receives a song in the moment after `fill` has seen that it is missing."""
+    ours = MusicStore(store, tidies=False).writer("own", "flac", "D/Own", 8, None, replaces=False)
+    ours.write(b"fLaC own")
+    theirs = MusicStore(store).writer("own", "flac", "D/Own", 8, None)
+    theirs.write(b"fLaC srv")
+    folder = os.open(store.root / "music", os.O_RDONLY)
+    fcntl.flock(folder, fcntl.LOCK_EX)
+    with ThreadPoolExecutor() as pool:
+        waiting = pool.submit(ours.finish)
+        time.sleep(0.1)
+        assert not waiting.done()
+        # What the node does while it has the lock.
+        good = store.root / "music/D/Own [own].flac"
+        good.parent.mkdir(exist_ok=True)
+        good.write_bytes(b"fLaC srv")
+        os.close(folder)
+        with pytest.raises(StoreError):
+            waiting.result()
+    ours.discard()
+    theirs.discard()
+    assert good.read_bytes() == b"fLaC srv"
