@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 FOLDER = "music"
 DELETED = ".deleted"
 UNFINISHED = ".unfinished"
+# One line for every song that arrived. `fill` runs beside the node, and each has to know what the other one
+# puts into the folder: the same song may have another name.
+ARRIVED = ".arrived"
 SUFFIXES = {"aac": ".m4a", "flac": ".flac"}
 KINDS = {suffix: kind for kind, suffix in SUFFIXES.items()}
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -90,6 +93,10 @@ class MusicStore:
         self._clock = clock
         self._lock = threading.RLock()
         self._songs: dict[Key, Song] = {}
+        # Further files of the same songs, which somebody copied there.
+        self._twins: dict[Key, list[Path]] = {}
+        # How far `ARRIVED` was read.
+        self._arrived = 0
         self._foreign: dict[Key, Song] = {}
         self._deleted = 0
         self._reserved = 0
@@ -103,9 +110,11 @@ class MusicStore:
         """Looks at every file. Somebody may have changed something in the folder. Without the disk everything
         stays as it was, and the next question looks again."""
         own: dict[Key, Song] = {}
+        twins: dict[Key, list[Path]] = {}
         deleted = 0
         if self.problem() is not None:
             return
+        arrived = self._arrived_bytes()
         if self.root is not None:
             for path, size in _files(self.root):
                 parts = path.relative_to(self.root).parts
@@ -118,13 +127,44 @@ class MusicStore:
                     continue
                 audio_id, kind = id_of(path), KINDS.get(path.suffix)
                 if audio_id is not None and kind is not None:
+                    if (other := own.get((audio_id, kind))) is not None:
+                        twins.setdefault((audio_id, kind), []).append(other.path)
                     own[audio_id, kind] = Song(path, size)
         if self.problem() is not None:
             # It went away in the middle, so this is only a part.
             return
         with self._lock:
-            self._songs, self._deleted = own, deleted
+            self._songs, self._twins, self._deleted, self._arrived = own, twins, deleted, arrived
             self._scanned_at = self._clock()
+
+    def _arrived_bytes(self) -> int:
+        assert self.root is not None or self._store is None
+        try:
+            return (self.root / ARRIVED).stat().st_size if self.root is not None else 0
+        except OSError:
+            return 0
+
+    def _catch_up(self) -> None:
+        """What another process has put into the folder since this one looked at all of it."""
+        if self.root is None or self._arrived_bytes() == self._arrived:
+            return
+        with self._lock, contextlib.suppress(OSError), (self.root / ARRIVED).open("rb") as file:
+            file.seek(self._arrived)
+            for line in file:
+                if not line.endswith(b"\n"):
+                    break
+                self._arrived += len(line)
+                path = self.root / line.decode(errors="replace").rstrip("\n")
+                audio_id, kind = id_of(path), KINDS.get(path.suffix)
+                if audio_id is None or kind is None or ".." in path.parts:
+                    continue
+                with contextlib.suppress(OSError):
+                    self._songs[audio_id, kind] = Song(path, path.stat().st_size)
+
+    def _note(self, path: Path) -> None:
+        assert self.root is not None
+        with contextlib.suppress(OSError), (self.root / ARRIVED).open("ab") as file:
+            file.write(f"{path.relative_to(self.root).as_posix()}\n".encode())
 
     def _scan_library(self) -> None:
         foreign = {}
@@ -140,6 +180,7 @@ class MusicStore:
     def _ready(self) -> None:
         if self._is_old(self._scanned_at):
             self.scan()
+        self._catch_up()
         if self._is_old(self._library_scanned_at):
             self._scan_library()
 
@@ -249,16 +290,18 @@ class MusicStore:
         parts = [safe_name(part) for part in path.split("/")[:3]] or ["_"]
         return self.root.joinpath(*parts[:-1], f"{parts[-1]} [{audio_id}]{SUFFIXES[kind]}")
 
-    def at(self, audio_id: str, kind: str) -> Path | None:
+    def put(self, file: Path, audio_id: str, kind: str, song: Song, replaces: bool) -> None:
+        """Gives a complete file its name. The caller is alone in the folder."""
         with self._lock:
-            song = self._songs.get((audio_id, kind))
-            return song.path if song is not None else None
-
-    def added(self, audio_id: str, kind: str, song: Song, replaces: bool) -> None:
-        with self._lock:
+            self._catch_up()
             before = self._songs.get((audio_id, kind))
+            is_there = before is not None and before.path.exists()
+            if not replaces and (is_there or song.path.exists()):
+                raise StoreError(409, "There is one already")
+            file.replace(song.path)
             self._songs[audio_id, kind] = song
-        if replaces and before is not None and before.path != song.path:
+            self._note(song.path)
+        if before is not None and before.path != song.path:
             before.path.unlink(missing_ok=True)
 
     def delete(self, audio_id: str, kind: str, *, forget: bool) -> None:
@@ -272,6 +315,8 @@ class MusicStore:
             song = self._songs.pop((audio_id, kind), None)
             if song is None:
                 raise StoreError(404, "Not found")
+            for twin in self._twins.pop((audio_id, kind), []):
+                twin.unlink(missing_ok=True)
             assert self.root is not None and self._store is not None
             try:
                 if forget or self._keep_s == 0:
@@ -358,14 +403,12 @@ class SongWriter:
             self._target.parent.mkdir(parents=True, exist_ok=True)
             # `fill` runs beside the node, and both may have the same song.
             with _alone(self._store.root):
-                before = self._store.at(self._id, self._kind)
-                if not self._replaces and (self._target.exists() or (before is not None and before.exists())):
-                    raise StoreError(409, "There is one already")
-                self._path.replace(self._target)
+                self._store.put(
+                    self._path, self._id, self._kind, Song(self._target, self._size), self._replaces
+                )
             sync_folder(self._target.parent)
         except OSError as exc:
             raise StoreError(500, f"The file cannot be written: {exc.strerror}") from exc
-        self._store.added(self._id, self._kind, Song(self._target, self._size), self._replaces)
         self._release()
 
     def discard(self) -> None:

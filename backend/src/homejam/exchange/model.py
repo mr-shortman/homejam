@@ -161,10 +161,13 @@ class Collection:
         places = {song: place for place, song in enumerate(self.songs)}
         for song in self.songs:
             source = (song.youtube_id, song.soundcloud_url, song.spotify_id, song.cut)
-            digest.update(repr((song.title, song.artists, song.album, song.duration_ms, source)).encode())
+            recording = (song.isrc, song.recording_id, song.duration_ms)
+            digest.update(repr((song.title, song.artists, song.album, recording, source)).encode())
         for item in self.lists:
             digest.update(repr((item.name, [places[entry.song] for entry in item.entries])).encode())
-        digest.update(repr(([places[entry.song] for entry in self.likes], len(self.plays))).encode())
+        digest.update(repr([places[entry.song] for entry in self.likes]).encode())
+        for play in self.plays:
+            digest.update(repr((places[play.song], play.played_at)).encode())
         return digest.hexdigest()
 
     @property
@@ -321,8 +324,8 @@ def links_of(song: Song) -> Sequence[str]:
     return links
 
 
-# What a spreadsheet would run as a formula. "+44" and "- Intro" are only names.
-_FORMULA = re.compile(r"'*(?:[=@\t\r]|[+-](?![\w\s]*\Z))")
+# What a spreadsheet would run as a formula, also "+A1". "+44" and "- Intro" are only names.
+_FORMULA = re.compile(r"'*(?:[=@\t\r]|[+-](?![\w\s]*\Z)|[+-]\s*[A-Za-z]{1,3}\d+\s*\Z)")
 
 
 def safe_cell(value: object) -> object:

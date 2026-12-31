@@ -428,6 +428,7 @@ class Importer:
         # The ids of the playlists by what the file calls them.
         self._keys: dict[str | None, int] = {}
         self._pictures: dict[str, Path] = {}
+        self._extended: set[int] = set()
 
     def run(self) -> Added:
         choice, found = self.choice, self.found
@@ -461,6 +462,9 @@ class Importer:
             self.known |= find_known(db, self.user_id, [song for song in heard if song not in self.known])
             # It took a while. Somebody may have deleted a song meanwhile, or made it private.
             self._forget_lost(db, self.known)
+        file = found.fingerprint()
+        with self._part(songs) as db:
+            self._settle(db, songs, file)
         waiting = [song for song in songs if song not in self.known and song.title and song.artists]
         self.added.result.lost = sum(song not in self.known for song in songs) - len(waiting)
         rows = {song: position for position, song in enumerate(waiting)}
@@ -492,7 +496,9 @@ class Importer:
                 self.added.result.settings = True
             if choice.radio:
                 self._add_radio(db)
-            self._add_review(db, songs, waiting, plan)
+            if waiting:
+                self._add_review(db, waiting, plan, file)
+        self.added.playlists += [one for one in self._extended if one not in self.added.playlists]
         return self.added
 
     def _list_parts(self, chosen: list[int]) -> Iterator[list[int]]:
@@ -781,7 +787,8 @@ class Importer:
         if is_new:
             result.playlists += 1
         elif new:
-            result.extended += 1
+            self._extended.add(playlist.id)
+            result.extended = len(self._extended)
             playlist.updated_at = self.now
         self.added.playlists.append(playlist.id)
         result.playlist_id = playlist.id if len(self.added.playlists) == 1 else None
@@ -818,11 +825,12 @@ class Importer:
         """`plays` is a part of the history, in the order of time."""
         ids = {self.known[play.song] for play in plays if play.song in self.known}
         lengths = dict(db.execute(select(Track.id, Track.duration_s).where(Track.id.in_(ids))).all())
-        there = select(PlayHistory.track_id, PlayHistory.played_at).where(
+        there = select(PlayHistory).where(
             PlayHistory.user_id == self.user_id,
             PlayHistory.played_at.between(plays[0].played_at, plays[-1].played_at),
         )
-        done = {(track_id, played_at) for track_id, played_at in db.execute(there)}
+        before = {(play.track_id, play.played_at): play for play in db.scalars(there)}
+        done = set(before)
         waiting: list[Any] = []
         new: list[dict[str, Any]] = []
         for play in plays:
@@ -837,6 +845,10 @@ class Importer:
                     self.added.result.plays_left_out += 1
                 continue
             if (track_id, play.played_at) in done:
+                heard = before.get((track_id, play.played_at))
+                if context is not None and heard is not None and heard.context_id is None:
+                    # An import before this one did not have the playlist yet.
+                    heard.context_type, heard.context_id = "playlist", context
                 continue
             done.add((track_id, play.played_at))
             new.append(
@@ -898,32 +910,25 @@ class Importer:
             }
         self._insert(db, RadioFeedback, list(new.values()))
 
-    def _add_review(self, db: Session, songs: list[Song], waiting: list[Song], plan: dict[str, Any]) -> None:
-        def row(song: Song) -> dict[str, Any]:
-            return {
-                "spotify_track_id": song.spotify_id,
-                "title": song.title,
-                "artists": list(song.artists),
-                "album": song.album,
-                "year": song.year,
-                "duration_ms": song.duration_ms,
-                "source_added_at": song.added_at,
-            }
+    def _settle(self, db: Session, songs: list[Song], file: str) -> None:
+        known = {review.identity(**_row(song)): self.known[song] for song in songs if song in self.known}
+        self._extended = set(review.settle(db, self.user_id, file, known))
+        self.added.result.extended = len(self._extended)
 
-        if not songs:
-            return
-        known = {review.identity(**row(song)): self.known[song] for song in songs if song in self.known}
-        found, changed = review.join(
-            db,
-            self.user_id,
-            self.name,
-            self.found.fingerprint(),
-            [row(song) for song in waiting],
-            plan,
-            known,
-            self.now,
-        )
-        self.added.playlists += [one for one in changed if one not in self.added.playlists]
-        if found is not None:
-            self.added.result.review = len(waiting)
-            self.added.result.review_id = found.id if waiting else None
+    def _add_review(self, db: Session, waiting: list[Song], plan: dict[str, Any], file: str) -> None:
+        rows = [_row(song) for song in waiting]
+        found = review.join(db, self.user_id, self.name, file, rows, plan, self.now)
+        self.added.result.review = len(waiting)
+        self.added.result.review_id = found.id
+
+
+def _row(song: Song) -> dict[str, Any]:
+    return {
+        "spotify_track_id": song.spotify_id,
+        "title": song.title,
+        "artists": list(song.artists),
+        "album": song.album,
+        "year": song.year,
+        "duration_ms": song.duration_ms,
+        "source_added_at": song.added_at,
+    }

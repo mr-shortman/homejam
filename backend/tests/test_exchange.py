@@ -969,3 +969,81 @@ def test_cuts_of_soundcloud_are_known_by_their_times(
     songs[2] |= {"title": "Part 0", "artists": ["A"]}
     out = send(anna, archive_of(songs, playlists=lists), "x.homejam")
     assert out["preview"]["lists"][0]["ways"] == {"known": 2, "load": 1}
+
+
+def test_a_song_that_came_another_way_goes_to_its_place(
+    client: TestClient, client_factory: Clients, settings: Settings
+) -> None:
+    anna = client_factory("anna")
+    with db_session(client) as db:
+        create_track(db, settings, OTHER_VIDEO, "Two", "A", with_file=False)
+    songs = [{"id": number, "title": title, "artists": ["A"]} for number, title in enumerate(("One", "Two"))]
+    lists = [{"id": "7", "name": "Mix", "songs": [{"song": 0}, {"song": 1}]}]
+    data = io.BytesIO(archive_of(songs, playlists=lists, likes=[{"song": 1}]))
+    with zipfile.ZipFile(data, "a") as file:
+        play = {"song": 0, "played_at": f"{DATE.isoformat()}Z", "played_ms": 5000, "playlist": "7"}
+        file.writestr("plays.jsonl", json.dumps(play))
+    first = add(anna, send(anna, data.getvalue(), "x.homejam"), lists=[0], plays=True)
+    assert titles(anna, first["playlist_id"]) == ["Two"]
+    with db_session(client) as db:
+        create_track(db, settings, VIDEO, "One", "A", with_file=False)
+    out = send(anna, data.getvalue(), "x.homejam")
+    again = add(anna, out, lists=[0], plays=True)
+    assert (again["extended"], again["review"]) == (1, 0)
+    assert titles(anna, first["playlist_id"]) == ["One", "Two"]
+    with db_session(client) as db:
+        assert db.scalars(select(PlayHistory.context_id)).one() == first["playlist_id"]
+
+
+def test_recordings_with_the_same_name_have_their_own_reviews(
+    client: TestClient, client_factory: Clients
+) -> None:
+    anna = client_factory("anna")
+    reviews = set()
+    for isrc in ("USRC17607839", "GBDUW0000053"):
+        songs = [{"id": 1, "title": "One", "artists": ["A"], "isrc": isrc}]
+        result = add(anna, send(anna, archive_of(songs), "x.homejam"), others=True)
+        reviews.add(result["review_id"])
+    assert len(reviews) == 2
+
+
+@pytest.mark.parametrize("format_", ["lastfm", "scrobbler", "listenbrainz"])
+def test_a_song_that_becomes_private_while_the_history_is_sent(
+    client: TestClient, client_factory: Clients, settings: Settings, format_: Any
+) -> None:
+    anna, ben = client_factory("anna"), client_factory("ben")
+    with db_session(client) as db:
+        for video, title in ((VIDEO, "Secret"), (OTHER_VIDEO, "Known")):
+            track = create_track(db, settings, video, title, "A", with_file=False)
+            db.add(PlayHistory(user_id=me(ben), track_id=track.id, played_at=DATE, played_ms=1))
+        db.commit()
+        found = collect(db, db.get_one(User, me(ben)), ExportChoice(format=format_))
+    state = app_for(client).state
+    blocks = Exporter(settings, state.sessionmaker, state.copies).write(found)
+    # ListenBrainz has no line before the songs.
+    data = next(blocks) if format_ != "listenbrainz" else b""
+    with db_session(client) as db:
+        db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one().private_to = me(anna)
+        db.commit()
+    data += b"".join(blocks)
+    if format_ == "listenbrainz":
+        packed = zipfile.ZipFile(io.BytesIO(data))
+        data = b"".join(packed.read(name) for name in packed.namelist())
+    assert b"Known" in data and b"Secret" not in data
+
+
+def test_a_cover_that_a_private_song_has_too(
+    client: TestClient, client_factory: Clients, settings: Settings
+) -> None:
+    anna, ben = client_factory("anna"), client_factory("ben")
+    make_image(paths.absolute(settings, paths.cover_rel_path("shared", 600)), 600, 600)
+    with db_session(client) as db:
+        for video, title in ((VIDEO, "One"), (OTHER_VIDEO, "Two")):
+            create_track(db, settings, video, title, "A", with_file=False).cover_id = "shared"
+        db.commit()
+        found = collect(db, db.get_one(User, me(ben)), ExportChoice(format="homejam", songs="all"))
+        db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one().private_to = me(anna)
+        db.commit()
+    state = app_for(client).state
+    data = b"".join(Exporter(settings, state.sessionmaker, state.copies).write(found))
+    assert "covers/shared.jpg" in zipfile.ZipFile(io.BytesIO(data)).namelist()

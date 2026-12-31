@@ -19,6 +19,7 @@ from homejam.exchange.archive import (
     open_archive,
     read_homejam,
     read_json,
+    short_lines,
 )
 from homejam.exchange.model import Collection, Format, Song, invalid_file
 
@@ -105,7 +106,7 @@ def _read_text(found: Collection, data: bytes, file_name: str, recordings: dict[
     if begin.startswith(b"<"):
         return _read_xml(found, data, name)
     if suffix == ".jsonl":
-        lines = json_lines(io.BytesIO(data))
+        lines = json_lines(short_lines(io.BytesIO(data)))
         if file_name == "feedback.jsonl":
             listens.read_feedback(found, lines, recordings)
             return "listenbrainz"

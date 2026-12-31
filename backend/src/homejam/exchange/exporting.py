@@ -12,6 +12,7 @@ import logging
 import secrets
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
@@ -61,6 +62,7 @@ _LISTS: dict[str, tuple[str, Callable[[SongList, playlist_files.PathOf], Iterato
 _LIBRARIES = {"rekordbox": dj.write_rekordbox, "itunes": dj.write_itunes}
 _PLAYS = ("listenbrainz", "lastfm", "scrobbler")
 _BLOCK = 256 * 1024
+_PLAYS_PART = 1000
 # The folder for songs in archives for other programs.
 _MUSIC = "Music"
 
@@ -292,6 +294,7 @@ def collect(db: Session, user: User, choice: ExportChoice) -> Export:
         if is_own and choice.settings:
             collector.settings()
     found = collector.found
+    ids = {song: track_id for track_id, song in collector.songs.items()}
     if choice.format in _PLAYS:
         if not found.plays:
             raise AppError(422, "exchange_empty", "Nothing was heard yet")
@@ -299,7 +302,7 @@ def collect(db: Session, user: User, choice: ExportChoice) -> Export:
         types = {"listenbrainz": "application/zip", "lastfm": "text/csv"}
         kind = types.get(choice.format, "text/plain")
         name = f"scrobbles-{today}{suffix}" if choice.format == "lastfm" else f"homejam-{today}{suffix}"
-        return Export(user.id, choice, name, kind, found, count=len(found.plays))
+        return Export(user.id, choice, name, kind, found, ids=ids, count=len(found.plays))
     if found.is_empty:
         raise AppError(422, "exchange_empty", "There is nothing to export")
 
@@ -316,7 +319,6 @@ def collect(db: Session, user: User, choice: ExportChoice) -> Export:
         suffix, kind = _LISTS[choice.format][0], "application/octet-stream"
     else:
         suffix, kind = ".xml", "application/xml"
-    ids = {song: track_id for track_id, song in collector.songs.items()}
     export = Export(user.id, choice, safe_name(title) + suffix, kind, found, audio, ids, len(found.songs))
     # Texts and covers.
     export.bytes = len(found.songs) * 600 + (collector.bytes if audio else 0)
@@ -350,12 +352,12 @@ class Exporter:
         if choice.format == "homejam":
             yield from self._homejam(export)
         elif choice.format == "lastfm":
-            yield from listens.write_scrobbles(found.plays)
+            yield from listens.write_scrobbles(self._seen(export, found.plays[::-1]))
         elif choice.format == "scrobbler":
-            yield from listens.write_scrobbler_log(found.plays)
+            yield from listens.write_scrobbler_log(self._seen(export, found.plays))
         elif choice.format == "listenbrainz":
             stream = ZipStream()
-            for name, lines in listens.write_listens(found.plays):
+            for name, lines in listens.write_listens(found.plays, partial(self._seen, export)):
                 yield from stream.add(name, lines)
             yield from stream.close()
         else:
@@ -372,7 +374,11 @@ class Exporter:
             if item.cover is None:
                 continue
             if item.cover not in covers:
-                data = self._cover(item.cover) if not self._hidden(export, [item]) else None
+                if self._hidden(export, [item]):
+                    # Another song may have the same one.
+                    item.cover = None
+                    continue
+                data = self._cover(item.cover)
                 covers[item.cover] = data is not None
                 if data is not None:
                     yield from stream.add(item.cover, [data], pack=False)
@@ -386,7 +392,8 @@ class Exporter:
             song.audio = stream.free_name(f"audio/{audio.song.stem}{suffix}")
             yield from stream.add(song.audio, _blocks(file), pack=False)
         self._drop_hidden(export)
-        yield from write_texts(stream, export.found, utcnow())
+        # All at once: whoever receives it slowly must not get what became private meanwhile.
+        yield from list(write_texts(stream, export.found, utcnow()))
         yield from stream.close()
 
     def _hidden(self, export: Export, items: Sequence[Song | SongList]) -> set[Song | SongList]:
@@ -406,6 +413,12 @@ class Exporter:
             for playlist_id in shown:
                 del lists[playlist_id]
         return {*ids.values(), *lists.values()}
+
+    def _seen(self, export: Export, plays: Sequence[Play]) -> Iterator[Play]:
+        for start in range(0, len(plays), _PLAYS_PART):
+            part = plays[start : start + _PLAYS_PART]
+            hidden = self._hidden(export, list({play.song for play in part}))
+            yield from (play for play in part if play.song not in hidden)
 
     def _drop_hidden(self, export: Export) -> None:
         """Before the texts are written, which name every song. The audio before them can take hours."""
@@ -483,8 +496,9 @@ class Exporter:
             blocks = write_library(found.songs, found.lists, path_of, choice.folder)
             files = [(f"{choice.format}.xml", blocks)]
         if not export.file_name.endswith(".zip"):
-            yield from itertools.chain.from_iterable(blocks for _, blocks in files)
+            yield from list(itertools.chain.from_iterable(blocks for _, blocks in files))
             return
+        files = [(name, iter(list(blocks))) for name, blocks in files]
         for name, blocks in files:
             yield from stream.add(stream.free_name(name), blocks)
         yield from stream.close()

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -266,3 +267,62 @@ def test_a_link_in_the_place_of_the_new_file(
     (folder / f".{VIDEO}.part").symlink_to(mine)
     assert write(admin_client, settings, disk) == Result(written=2)
     assert mine.read_bytes() == b"mine"
+
+
+def test_files_of_others_stay(
+    admin_client: TestClient, settings: Settings, disk: Path, tmp_path: Path
+) -> None:
+    fill(admin_client, settings, tmp_path)
+    write(admin_client, settings, disk)
+    song = next(disk.rglob(f"*{VIDEO}*"))
+    content = song.read_bytes()
+    for path in disk.iterdir():
+        shutil.rmtree(path) if path.is_dir() else path.unlink()
+    other_name = disk / f"music/Mine/Other [{VIDEO}].m4a"
+    for path, data in ((song, b"mine"), (other_name, b"mine too"), (song.with_suffix(".flac"), b"x")):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    assert write(admin_client, settings, disk) == Result(written=1, taken=1)
+    # The same song, copied by hand, needs no second copy.
+    song.write_bytes(content)
+    assert write(admin_client, settings, disk) == Result(written=1, there=1)
+    with db_session(admin_client) as db:
+        db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one().private_to = 1
+        db.commit()
+    assert write(admin_client, settings, disk) == Result(there=1, removed=1)
+    assert other_name.read_bytes() == b"mine too"
+    assert not song.exists() and song.with_suffix(".flac").exists()
+
+
+def test_a_folder_that_cannot_be_read(
+    admin_client: TestClient, settings: Settings, disk: Path, tmp_path: Path
+) -> None:
+    fill(admin_client, settings, tmp_path)
+    write(admin_client, settings, disk)
+    with db_session(admin_client) as db:
+        db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one().private_to = 1
+        db.commit()
+    folder = disk / "music/AC_DC/Album"
+    folder.chmod(0)
+    try:
+        with pytest.raises(DiskError):
+            write(admin_client, settings, disk)
+    finally:
+        folder.chmod(0o755)
+    assert write(admin_client, settings, disk) == Result(there=1, removed=1)
+    assert not list(disk.rglob(f"*{VIDEO}*"))
+
+
+def test_a_disk_that_knows_no_upper_case(
+    admin_client: TestClient, settings: Settings, disk: Path, tmp_path: Path
+) -> None:
+    """On exFAT a song of "ABBA" lies in the folder of "Abba"."""
+    fill(admin_client, settings, tmp_path)
+    write(admin_client, settings, disk)
+    (disk / "music/AC_DC").rename(disk / "music/Ac_Dc")
+    assert write(admin_client, settings, disk, check=True) == Result(there=2)
+    with db_session(admin_client) as db:
+        db.scalars(select(Track).where(Track.youtube_id == VIDEO)).one().private_to = 1
+        db.commit()
+    assert write(admin_client, settings, disk) == Result(there=1, removed=1)
+    assert not (disk / "music/Ac_Dc").exists()

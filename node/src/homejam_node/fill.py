@@ -73,6 +73,8 @@ def _songs(folder: Path) -> Iterator[tuple[Path, str, str]]:
 
 def fill(music: MusicStore, disk: Path, say: Callable[[str], None], *, only_own: bool = False) -> Result:
     # Somebody may have copied only what is in it.
+    if (disk / FOLDER).is_symlink() or (disk / LIST).is_symlink():
+        raise FillError(f"{FOLDER} or {LIST} on the disk is a link to another place")
     folder = disk / FOLDER if (disk / FOLDER).is_dir() else disk
     if (problem := music.problem()) is not None:
         raise FillError(f"The folder of the node cannot be used: {problem}")

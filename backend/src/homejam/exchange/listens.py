@@ -3,7 +3,7 @@
 import csv
 import io
 import json
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -76,14 +76,17 @@ def read_feedback(found: Collection, items: Iterable[dict[str, Any]], recordings
             found.likes.append(Entry(song, moment(item.get("created"))))
 
 
-def write_listens(plays: Sequence[Play]) -> Iterator[tuple[str, Iterator[bytes]]]:
-    """Files by month, as the export of ListenBrainz has them. Its import reads the same archive."""
+def write_listens(
+    plays: Sequence[Play], seen: Callable[[Sequence[Play]], Iterator[Play]] = iter
+) -> Iterator[tuple[str, Iterator[bytes]]]:
+    """Files by month, as the export of ListenBrainz has them. Its import reads the same archive. `seen`
+    leaves out what the user must not get any longer, right before it is written."""
     months: dict[tuple[int, int], list[Play]] = {}
     for play in plays:
         months.setdefault((play.played_at.year, play.played_at.month), []).append(play)
 
     def lines(month: list[Play]) -> Iterator[bytes]:
-        for play in month:
+        for play in seen(month):
             song = play.song
             info: dict[str, Any] = {"submission_client": "Homejam", "media_player": "Homejam"}
             if song.duration_ms is not None:
@@ -169,7 +172,7 @@ def _name(value: object) -> object:
     return value.get("#text") or value.get("name") if isinstance(value, dict) else value
 
 
-def write_scrobbles(plays: Sequence[Play]) -> Iterator[bytes]:
+def write_scrobbles(plays: Iterable[Play]) -> Iterator[bytes]:
     """The columns that programs for the history of Last.fm know."""
 
     def line(values: Sequence[object]) -> bytes:
@@ -179,7 +182,7 @@ def write_scrobbles(plays: Sequence[Play]) -> Iterator[bytes]:
         return file.getvalue().encode()
 
     yield line(("uts", "utc_time", "artist", "artist_mbid", "album", "album_mbid", "track", "track_mbid"))
-    for play in reversed(plays):
+    for play in plays:
         when, song = play.played_at, play.song
         yield line(
             (
@@ -228,7 +231,7 @@ def read_scrobbler_log(found: Collection, data: bytes) -> None:
         found.plays.append(Play(found.add(song), when))
 
 
-def write_scrobbler_log(plays: Sequence[Play]) -> Iterator[bytes]:
+def write_scrobbler_log(plays: Iterable[Play]) -> Iterator[bytes]:
     yield f"{_LOG_HEAD}1.1\n#TZ/UTC\n#CLIENT/Homejam 1.0\n".encode()
     for play in plays:
         song = play.song

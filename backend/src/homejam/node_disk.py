@@ -16,11 +16,11 @@ import errno
 import hashlib
 import json
 import os
-import re
 import secrets
 import shutil
 import sys
 import time
+import unicodedata
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,8 +50,6 @@ LIST = "homejam-songs.jsonl"
 # `ServerState`: tells the disks of this server from those of others.
 _SERVER = "disk_server"
 _SAY_S = 10.0
-_NAMED = re.compile(r".*\[([A-Za-z0-9_-]{1,128})\]", re.DOTALL)
-_KINDS = {suffix: kind for kind, suffix in SUFFIXES.items()}
 _CANNOT_WRITE = (errno.ENOSPC, errno.EROFS, errno.EACCES, errno.EPERM, errno.EIO, errno.ENODEV)
 
 
@@ -63,10 +61,19 @@ class _UnreadableError(Exception):
     """The server does not have the song, or cannot read it."""
 
 
+class _TakenError(Exception):
+    """Somebody else has put another file in its place."""
+
+
 class Line(NamedTuple):
     path: str
     size: int
     sha256: str
+
+
+Key = tuple[str, str]
+# The newest line of a song is the last one.
+Listed = dict[Key, list[Line]]
 
 
 @dataclass
@@ -74,6 +81,8 @@ class Result:
     written: int = 0
     there: int = 0
     missing: int = 0
+    # Files of somebody else have their names.
+    taken: int = 0
     # Private or deleted since they were written.
     removed: int = 0
 
@@ -96,9 +105,6 @@ def songs_for(db: Session, settings: Settings, node_id: int | None) -> list[Copy
     return sorted(songs, key=lambda song: (not song.own, -song.plays))
 
 
-Key = tuple[str, str]
-
-
 class Disk:
     """`check` also reads what is on the disk already, which takes about as long as writing it."""
 
@@ -110,6 +116,7 @@ class Disk:
         self._root = root
         self._check = check
         self._server = ""
+        self._lines: Listed = {}
 
     def write(self, songs: list[Copy], say: Callable[[str], None]) -> Result:
         result = Result()
@@ -122,7 +129,7 @@ class Disk:
         with self._sessions() as db:
             self._server = _server_id(db)
         with self._open_list() as names:
-            listed = self._listed(names)
+            listed = self._lines = self._listed(names)
             here = self._without_hidden(listed, result)
             # Behind a line that is only half there.
             names.write(b"\n" if names.tell() else b"")
@@ -136,17 +143,21 @@ class Disk:
                     if place is None or source is None:
                         raise _UnreadableError
                     size = source.size if isinstance(source, FileView) else source.stat().st_size
-                    if self._is_there(listed.get(song.key), here.get(song.key, ()), size):
+                    lines = listed.get(song.key)
+                    if self._is_there(lines[-1] if lines else None, here.get(song.key, ()), size):
                         result.there += 1
                         continue
                     line = self._write(song, place, source, size, names)
                 except (_UnreadableError, FileNotFoundError):
                     result.missing += 1
                     continue
-                listed[song.key] = line
+                except _TakenError:
+                    result.taken += 1
+                    continue
+                listed.setdefault(song.key, []).append(line)
                 # It had another name before.
                 for path in here.get(song.key, ()):
-                    if path != self._root / line.path:
+                    if _folded(path.relative_to(self._root).as_posix()) != _folded(line.path):
                         self._remove(path)
                 result.written += 1
                 new += size
@@ -173,9 +184,9 @@ class Disk:
                 raise DiskError(f"{LIST} on the disk is no file") from exc
             raise
 
-    def _listed(self, file: BinaryIO) -> dict[Key, Line]:
+    def _listed(self, file: BinaryIO) -> Listed:
         """What was written before. The last line may be only half there, when the disk was pulled out."""
-        found = {}
+        found: Listed = {}
         file.seek(0)
         for line in file:
             with contextlib.suppress(ValueError, KeyError, TypeError):
@@ -186,32 +197,35 @@ class Disk:
                         "The disk has songs of another server. Take another one, or make a folder on it and "
                         "use that"
                     )
-                found[str(song["id"]), str(song["kind"])] = values
+                found.setdefault((str(song["id"]), str(song["kind"])), []).append(values)
         file.seek(0, os.SEEK_END)
         return found
 
-    def _without_hidden(self, listed: dict[Key, Line], result: Result) -> dict[Key, list[Path]]:
-        """The songs that are on the disk. Those that became private or were deleted since they were written
-        must not travel with it. Only what is in the list was written here."""
+    def _without_hidden(self, listed: Listed, result: Result) -> dict[Key, list[Path]]:
+        """The songs that were written here and are still there. Those that became private or were deleted
+        since then must not travel with the disk. What is not in the list belongs to somebody else."""
         root = self._root / FOLDER
         if root.is_symlink():
             raise DiskError(f"{FOLDER} on the disk is no folder")
         with self._sessions() as db:
             shared = shared_ids(db)
         hidden = {audio_id for audio_id, _ in listed if audio_id not in shared}
+        ours = {_folded(line.path): key for key, lines in listed.items() for line in lines}
         here: dict[Key, list[Path]] = {}
-        for folder, folders, names in os.walk(root, followlinks=False):
+        # A folder that cannot be read may have one of them: then their lines have to stay.
+        places = os.walk(root, onerror=_raise, followlinks=False) if root.exists() else ()
+        for folder, folders, names in places:
             folders.sort()
             for name in names:
                 path = Path(folder, name)
-                named, kind = _NAMED.fullmatch(path.stem), _KINDS.get(path.suffix)
-                if named is None or kind is None or path.is_symlink():
+                key = ours.get(_folded(path.relative_to(self._root).as_posix()))
+                if key is None or path.is_symlink():
                     continue
-                if named[1] in hidden:
+                if key[0] in hidden:
                     self._remove(path)
                     result.removed += 1
                 else:
-                    here.setdefault((named[1], kind), []).append(path)
+                    here.setdefault(key, []).append(path)
         if hidden:
             self._forget(hidden)
             for key in [key for key in listed if key[0] in hidden]:
@@ -244,19 +258,12 @@ class Disk:
             os.fsync(file.fileno())
 
     def _is_there(self, line: Line | None, here: Collection[Path], size: int) -> bool:
-        if line is None or line.size != size or self._root / line.path not in here:
+        if line is None or line.size != size:
             return False
-        path = self._root / line.path
-        if path.stat().st_size != size:
-            return False
-        if not self._check:
-            return True
-        try:
-            with path.open("rb") as file:
-                return hashlib.file_digest(file, "sha256").hexdigest() == line.sha256
-        except OSError:
-            # That part of the disk is broken. The new file gets another one.
-            return False
+        for path in here:
+            if _folded(path.relative_to(self._root).as_posix()) == _folded(line.path):
+                return path.stat().st_size == size and (not self._check or _is_same(path, line))
+        return False
 
     def _write(self, song: Copy, place: str, source: Path | FileView, size: int, names: BinaryIO) -> Line:
         *folders, name = map(safe_name, place.split("/"))
@@ -269,6 +276,9 @@ class Disk:
                 _sync(folder.parent)
             if folder.is_symlink() or not folder.is_dir():
                 raise DiskError(f"{folder.relative_to(self._root)} on the disk is no folder")
+        target = self._root / path
+        ours = {_folded(line.path) for line in self._lines.get(song.key, ())}
+        is_strange = target.exists(follow_symlinks=False) and _folded(path.as_posix()) not in ours
         part = folder / f".{song.audio_id}.part"
         digest = hashlib.sha256()
         written = 0
@@ -286,6 +296,8 @@ class Disk:
                 # It changed while it was read.
                 raise _UnreadableError
             line = Line(path.as_posix(), size, digest.hexdigest())
+            if is_strange and not _is_same(target, line):
+                raise _TakenError
             values = {
                 "id": song.audio_id,
                 "kind": song.kind,
@@ -297,7 +309,7 @@ class Disk:
             # Before the song has its name: without a line nobody would know whose it is.
             names.write(json.dumps(values, ensure_ascii=False).encode() + b"\n")
             names.flush()
-            part.replace(self._root / path)
+            part.replace(target)
             _sync(folder)
         finally:
             part.unlink(missing_ok=True)
@@ -315,6 +327,26 @@ def _disk_errors(result: Result) -> Iterator[None]:
                 "on it. The same command goes on from here"
             ) from exc
         raise
+
+
+def _folded(path: str) -> str:
+    """exFAT knows no difference between "Abba" and "ABBA": the second one lies in the folder of the first."""
+    return unicodedata.normalize("NFC", path).casefold()
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _is_same(path: Path, line: Line) -> bool:
+    try:
+        if path.is_symlink() or path.stat().st_size != line.size:
+            return False
+        with path.open("rb") as file:
+            return hashlib.file_digest(file, "sha256").hexdigest() == line.sha256
+    except OSError:
+        # That part of the disk is broken. The new file gets another one.
+        return False
 
 
 def _server_id(db: Session) -> str:
@@ -376,6 +408,8 @@ def main() -> None:
                 say(f"Done: {result.written} new on the disk, {result.there} were there before")
                 if result.missing:
                     say(f"{result.missing} are not on this server or cannot be read and were left out")
+                if result.taken:
+                    say(f"{result.taken} were left out: another file on the disk has the same name")
                 if result.removed:
                     say(f"{result.removed} are private or deleted now and are no longer on the disk")
             case _:

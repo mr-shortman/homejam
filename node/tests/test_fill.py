@@ -172,3 +172,49 @@ def test_two_processes_never_put_a_song_at_once(store: Store, disk: Path) -> Non
     ours.discard()
     theirs.discard()
     assert good.read_bytes() == b"fLaC srv"
+
+
+def put(music: MusicStore, place: str, content: bytes, **how: bool) -> None:
+    writer = music.writer("own", "flac", place, len(content), None, **how)
+    try:
+        writer.write(content)
+        writer.finish()
+    finally:
+        writer.discard()
+
+
+def test_the_node_and_fill_know_what_the_other_one_puts(store: Store) -> None:
+    node, ours = MusicStore(store), MusicStore(store, tidies=False)
+    node.scan()
+    ours.scan()
+    put(node, "D/Of the server", b"server")
+    with pytest.raises(StoreError):
+        put(ours, "D/Of the disk", b"disk!!", replaces=False)
+    assert [path.name for path in store.root.rglob("*own*")] == ["Of the server [own].flac"]
+    # The other way round: the server knows better, and there is still only one.
+    node.delete("own", "flac", forget=True)
+    put(ours, "D/Of the disk", b"disk!!", replaces=False)
+    assert node.listing() == [("own", "flac", 6)]
+    put(node, "D/New", b"server new")
+    assert [path.name for path in store.root.rglob("*own*")] == ["New [own].flac"]
+    # Private now: nobody may have it any longer.
+    node.delete("own", "flac", forget=True)
+    assert not list(store.root.rglob("*own*"))
+    assert MusicStore(store).listing() == []
+
+
+def test_every_copy_of_a_private_song_goes(store: Store) -> None:
+    for name in ("A/One [own].flac", "B/Two [own].flac"):
+        path = store.root / "music" / name
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"fLaC")
+    MusicStore(store).delete("own", "flac", forget=True)
+    assert not list(store.root.rglob("*own*"))
+
+
+def test_links_on_the_disk(store: Store, disk: Path, tmp_path: Path) -> None:
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (linked / "music").symlink_to(disk / "music")
+    with pytest.raises(FillError, match="link"):
+        fill(MusicStore(store, tidies=False), linked, quiet)

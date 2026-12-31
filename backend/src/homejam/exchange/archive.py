@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from homejam.errors import AppError
 from homejam.exchange.model import (
@@ -93,7 +93,7 @@ class Archive:
         if info is None:
             return
         with self._broken_is_invalid(), self._file.open(info) as member:
-            while line := member.readline(_MAX_LINE):
+            for line in short_lines(member):
                 self._left -= len(line)
                 if self._left < 0:
                     raise AppError(413, "too_large", "A list in the archive is too large")
@@ -360,6 +360,11 @@ def read_json(data: bytes) -> Any:
         return json.loads(data.decode("utf-8-sig"))
     except (ValueError, RecursionError) as exc:
         raise invalid_file("The file has broken JSON in it") from exc
+
+
+def short_lines(file: IO[bytes]) -> Iterator[bytes]:
+    """A line that is too long comes in pieces, which are no JSON."""
+    return iter(lambda: file.readline(_MAX_LINE), b"")
 
 
 def json_lines(lines: Iterable[bytes]) -> Iterator[dict[str, Any]]:

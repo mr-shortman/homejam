@@ -29,6 +29,72 @@ from homejam.visibility import ID_CHUNK
 _CHUNK = 1000
 
 
+def _open(db: Session, user_id: int, file: str) -> SpotifyImport | None:
+    """The review of this file that nobody has confirmed yet."""
+    waiting = select(SpotifyImport).where(
+        SpotifyImport.user_id == user_id, SpotifyImport.source == "file", SpotifyImport.status != "imported"
+    )
+    return next((one for one in db.scalars(waiting) if one.plan and one.plan.get("file") == file), None)
+
+
+def _places(db: Session, found: SpotifyImport) -> dict[tuple[object, ...], int]:
+    rows = db.execute(
+        select(
+            SpotifyImportTrack.position,
+            SpotifyImportTrack.spotify_track_id,
+            SpotifyImportTrack.title,
+            SpotifyImportTrack.artists,
+            SpotifyImportTrack.album,
+            SpotifyImportTrack.duration_ms,
+        ).where(SpotifyImportTrack.import_id == found.id)
+    )
+    return {identity(**row._mapping): row.position for row in rows}
+
+
+def settle(db: Session, user_id: int, file: str, known: Mapping[tuple[object, ...], int]) -> list[int]:
+    """Songs that waited in the review of this `file` and are in the library now, by `identity`: they go to
+    their places and leave the review. Comes before anything else of an import, because only the plan knows
+    the places. Returns the playlists that changed. The caller has the write lock and commits."""
+    found = _open(db, user_id, file)
+    if found is None:
+        return []
+    places, plan = _places(db, found), found.plan or {}
+    settled = {row: known[one] for one, row in places.items() if one in known}
+    if not settled:
+        return []
+    by_id: dict[int, Track] = {}
+    ids, gone = list(set(settled.values())), list(settled)
+    for start in range(0, len(ids), ID_CHUNK):
+        tracks = db.scalars(select(Track).where(Track.id.in_(ids[start : start + ID_CHUNK])))
+        by_id |= {track.id: track for track in tracks}
+    by_row = {row: by_id[track_id] for row, track_id in settled.items() if track_id in by_id}
+    changed = place(db, user_id, plan, by_row)
+    for start in range(0, len(gone), ID_CHUNK):
+        db.execute(
+            delete(SpotifyImportTrack).where(
+                SpotifyImportTrack.import_id == found.id,
+                SpotifyImportTrack.position.in_(gone[start : start + ID_CHUNK]),
+            )
+        )
+    if len(settled) == len(places):
+        db.execute(delete(SpotifyImport).where(SpotifyImport.id == found.id))
+        return changed
+    lists = [
+        {
+            **item,
+            "order": [one if isinstance(one, int) else settled.get(one[0], one) for one in item["order"]],
+        }
+        for item in plan["lists"]
+    ]
+    left = {
+        "lists": lists,
+        "likes": [one for one in plan["likes"] if one[0] not in settled],
+        "plays": [one for one in plan["plays"] if one[0] not in settled],
+    }
+    _keep(db, found, file, left)
+    return changed
+
+
 def join(
     db: Session,
     user_id: int,
@@ -36,23 +102,13 @@ def join(
     file: str,
     rows: Sequence[Mapping[str, Any]],
     plan: Mapping[str, Any],
-    known: Mapping[tuple[object, ...], int],
     now: datetime,
-) -> tuple[SpotifyImport | None, list[int]]:
+) -> SpotifyImport:
     """What waits for the search and then for the user. The same `file` again joins the review that is still
-    open, so nobody has to check a song twice. `known` are the songs that are in the library, by
-    `identity`: those that waited until now go to their places and leave the review. None when nothing waits.
-    Also returns the playlists that changed. The caller has the write lock and commits."""
-    waiting = select(SpotifyImport).where(
-        SpotifyImport.user_id == user_id, SpotifyImport.source == "file", SpotifyImport.status != "imported"
-    )
-    found = next((one for one in db.scalars(waiting) if one.plan and one.plan.get("file") == file), None)
-    before: Mapping[str, Any] = found.plan or {} if found is not None else {}
-    places: dict[tuple[object, ...], int] = {}
-    changed: list[int] = []
+    open, so nobody has to check a song twice. The caller has the write lock and commits."""
+    found = _open(db, user_id, file)
+    places = _places(db, found) if found is not None else {}
     if found is None:
-        if not rows:
-            return None, []
         found = SpotifyImport(
             user_id=user_id,
             source="file",
@@ -66,32 +122,9 @@ def join(
         )
         db.add(found)
         db.flush()
-    else:
-        there = db.execute(
-            select(
-                SpotifyImportTrack.position,
-                SpotifyImportTrack.spotify_track_id,
-                SpotifyImportTrack.title,
-                SpotifyImportTrack.artists,
-                SpotifyImportTrack.album,
-                SpotifyImportTrack.duration_ms,
-            ).where(SpotifyImportTrack.import_id == found.id)
-        )
-        places = {identity(**line._mapping): line.position for line in there}
-    position = max(places.values(), default=-1) + 1
-    settled = {places.pop(one): track_id for one, track_id in known.items() if one in places}
-    if settled:
-        tracks = db.scalars(select(Track).where(Track.id.in_(set(settled.values()))))
-        by_id = {track.id: track for track in tracks}
-        by_row = {row: by_id[track_id] for row, track_id in settled.items() if track_id in by_id}
-        changed = place(db, user_id, before, by_row)
-        db.execute(
-            delete(SpotifyImportTrack).where(
-                SpotifyImportTrack.import_id == found.id, SpotifyImportTrack.position.in_(settled)
-            )
-        )
     new = []
     wanted = [identity(**row) for row in rows]
+    position = max(places.values(), default=-1) + 1
     for row, one in zip(rows, wanted, strict=True):
         if one not in places:
             places[one] = position
@@ -99,21 +132,20 @@ def join(
             position += 1
     for start in range(0, len(new), _CHUNK):
         db.execute(insert(SpotifyImportTrack), new[start : start + _CHUNK])
-    if not places:
-        db.execute(delete(SpotifyImport).where(SpotifyImport.id == found.id))
-        return None, changed
-    joined = _joined(before, plan, [places[one] for one in wanted], settled)
-    found.plan = {"file": file, **joined}
-    pending = select(func.count()).where(
-        SpotifyImportTrack.import_id == found.id, SpotifyImportTrack.search_status == "pending"
-    )
-    left = db.scalar(pending) or 0
-    found.total, found.searched = len(places), len(places) - left
+    _keep(db, found, file, _joined(found.plan or {}, plan, [places[one] for one in wanted]))
+    return found
+
+
+def _keep(db: Session, found: SpotifyImport, file: str, plan: Mapping[str, Any]) -> None:
+    lists = [item for item in plan["lists"] if any(isinstance(one, list) for one in item["order"])]
+    found.plan = {"file": file, **plan, "lists": lists}
+    count = select(func.count(), func.count().filter(SpotifyImportTrack.search_status == "pending"))
+    total, left = db.execute(count.where(SpotifyImportTrack.import_id == found.id)).one()
+    found.total, found.searched = total, total - left
     found.status = "searching" if left else "review"
-    lists = {item["playlist_id"] for item in joined["lists"]}
-    found.playlist_id = lists.pop() if len(lists) == 1 else None
+    ids = {item["playlist_id"] for item in lists}
+    found.playlist_id = ids.pop() if len(ids) == 1 else None
     db.flush()
-    return found, changed
 
 
 def identity(
@@ -127,11 +159,9 @@ def identity(
     return title, tuple(artists), album, duration_ms, spotify_track_id
 
 
-def _joined(
-    before: Mapping[str, Any], plan: Mapping[str, Any], places: Sequence[int], settled: Mapping[int, int]
-) -> dict[str, Any]:
+def _joined(before: Mapping[str, Any], plan: Mapping[str, Any], places: Sequence[int]) -> dict[str, Any]:
     """Both plans, which come from the same file. `places` are the rows of the import by those of the new
-    one, `settled` the tracks of rows that wait no longer."""
+    one."""
     lists = [
         {
             **item,
@@ -141,25 +171,18 @@ def _joined(
     ]
     # Whoever imports a list again gets all of it.
     again = {item["playlist_id"] for item in lists}
-    kept = [
-        {
-            **item,
-            "order": [one if isinstance(one, int) else settled.get(one[0], one) for one in item["order"]],
-        }
-        for item in before.get("lists", ())
-        if item["playlist_id"] not in again
-    ]
-    likes = {row: date for row, date in before.get("likes", ()) if row not in settled}
+    kept = [item for item in before.get("lists", ()) if item["playlist_id"] not in again]
+    likes = {row: date for row, date in before.get("likes", ())}
     for row, date in plan["likes"]:
         likes.setdefault(places[row], date)
-    plays = {(row, date): rest for row, date, *rest in before.get("plays", ()) if row not in settled}
+    plays = {(row, date): rest for row, date, *rest in before.get("plays", ())}
     for row, date, *rest in plan["plays"]:
         key = (places[row], date)
         # This time it may be known from which playlist it was.
         if key not in plays or rest[-1] is not None:
             plays[key] = rest
     return {
-        "lists": [item for item in [*kept, *lists] if any(isinstance(one, list) for one in item["order"])],
+        "lists": [*kept, *lists],
         "likes": [list(one) for one in likes.items()],
         "plays": [[*key, *rest] for key, rest in plays.items()],
     }

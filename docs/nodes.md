@@ -112,6 +112,7 @@ the node has already stays as it is. From the disk only songs of this server dis
 - **Damaged songs** are not taken over. The server sends them over the internet, or `disk-for-node` writes them again: it asks whether it should compare
   what is on the disk already.
 - **A disk belongs to one server.** The songs of another one are left alone, and nothing is written next to them. Take another folder on the disk then.
+  Files the script did not write stay as they are.
 - **A node that only keeps uploaded songs** (`KEEP_MUSIC=own`) takes only those from the disk.
 
 - **The disk may keep what is on it.** exFAT and NTFS work when the user 1000 may write: mount them with `uid=1000`.

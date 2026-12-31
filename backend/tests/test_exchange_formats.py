@@ -386,10 +386,27 @@ def test_entities_do_not_grow(tmp_path: Path) -> None:
 
 
 def test_titles_are_no_formulas(tmp_path: Path) -> None:
-    titles = ("=1+2", "@SUM(A1)", "-1+cmd|' /C calc'!A0", "- Intro", "+44", "'=quoted", "+3+4", "-6/5")
+    titles = (
+        "=1+2",
+        "@SUM(A1)",
+        "-1+cmd|' /C calc'!A0",
+        "- Intro",
+        "+44",
+        "'=quoted",
+        "+3+4",
+        "-6/5",
+        "+A17",
+        "- bc 8",
+    )
     songs = [Song(title, ("=A",), "=B") for title in titles]
     table = b"".join(playlist_files.write_csv(SongList("x", [Entry(song) for song in songs]), str))
-    assert b"\n=" not in table and b",=" not in table and b"\n+44," in table and b"\n- Intro," in table
+    assert (
+        b"\n=" not in table
+        and b",=" not in table
+        and b"\n+44," in table
+        and b"\n+A17" not in table
+        and b"\n- Intro," in table
+    )
     found = read(tmp_path, "x.csv", table)
     assert [song.title for song in found.songs] == list(titles)
     assert (found.songs[0].artists, found.songs[0].album) == (("=A",), "=B")
@@ -475,3 +492,13 @@ def test_many_small_things(
     with pytest.raises(AppError) as error:
         read(tmp_path, name, content)
     assert error.value.code == "too_large"
+
+
+def test_a_line_that_is_too_long(tmp_path: Path) -> None:
+    def listen(title: str, **info: Any) -> str:
+        track = {"track_name": title, "artist_name": "A", "additional_info": info}
+        return json.dumps({"listened_at": 1_700_000_000, "track_metadata": track})
+
+    lines = [listen("One"), listen("Long", tags=["x"] * 100_000), listen("Two")]
+    found = read(tmp_path, "listens.jsonl", "\n".join(lines))
+    assert [play.song.title for play in found.plays] == ["One", "Two"]

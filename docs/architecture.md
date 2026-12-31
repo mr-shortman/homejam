@@ -906,7 +906,8 @@ listeners. Moving the server to a faster line was no option.
   The checksums in `homejam-songs.jsonl` are compared while copying, because nobody notices a damaged song later. For the server these files are like
   those of another server: it uses them, but does not delete them when it no longer has the song. Songs that became private go at the next connection.
   The disk may have been in strange hands: nothing follows a link on it, and `fill.py` never replaces a song that the node has. Every line of the list
-  names the server that wrote it (`disk_server`), because songs that became private or were deleted leave the disk, and those of others must not.
+  names the server that wrote it (`disk_server`), because songs that became private or were deleted leave the disk, and files of others must not.
+  The node goes on while `fill.py` copies: both write into the folder under one lock and note every song in `.arrived`, where the other one looks first.
 - **A disk that is away is no empty disk.** The node then answers with an error instead of an empty list, and the server keeps what it knows about the
   songs there for as long as those of a node that is away.
 - **Moving songs away from the server is opt-in** (`Copies.make_room`). Uploads need copies in two other places, other songs in one.
