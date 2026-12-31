@@ -25,7 +25,7 @@ KEYS="DATABASE_URL POSTGRES_PASSWORD ACCESS PUBLIC_URL SESSION_SECRET COMPOSE_FI
 HOMEJAM_DATA HOMEJAM_MEDIA HOMEJAM_PORT HOMEJAM_VERSION HOMEJAM_ANDROID MAX_PARALLEL_DOWNLOADS MAX_PARALLEL_UPLOADS MIN_FREE_SPACE_MB SOUND_SEARCH
 MUSIC_FOLDER MUSIC_FOLDER_2 MUSIC_FOLDER_3 MUSIC_FOLDER_4 MUSIC_FOLDER_5 LIBRARY_FOLDER
 IMPORT_FOLDER IMPORT_USER IMPORT_USER_ID IMPORT_PRIVATE ADMIN_USER ADMIN_PASSWORD
-NODE_NAME NODE_PLACE NODE_TOKEN NODE_FOLDER NODE_SERVER_URL BACKUP_MAX_GB BACKUP_KEY RESTORE_NODE LOAD_MUSIC
+NODE_NAME NODE_PLACE NODE_TOKEN NODE_FOLDER NODE_SERVER_URL BACKUP_MAX_GB BACKUP_KEY RESTORE_NODE DISK_FOLDER DISK_NODE LOAD_MUSIC
 KEEP_MUSIC MUSIC_MAX_GB NODE_PUBLIC_URL NODE_PORT NODE_PROXY EXISTING_MUSIC
 SERVER_URL ANALYZER_SERVER_URL BRIDGE_NAME BRIDGE_TOKEN LOCAL_OUTPUT LOCAL_NAME SNAPSERVER SNAPSERVER_BUFFER SNAPSERVER_FIFO SNAPSERVER_FIFO_HOST LAN_IP HTTP_PORT
 ANALYZER_NAME ANALYZER_TOKEN DEVICE THREADS DESCRIPTIONS BACKUP_FOLDER RESTIC_REPOSITORY $UNASKED"
@@ -34,7 +34,7 @@ YES=false BUILD=false GERMAN=false UPGRADE=false
 SERVER_TRIES=90 SERVER_START=""
 DOCKER="" TMP="" APP_TOKEN="" API_URL="" API_BODY="" API_STATUS="" REPLY_VALUE=""
 FOUND_ID="" FOUND_NAME="" FOUND_KIND="" FOUND_ON_HOST=false
-SNAP_ID="" SNAP_NAME=""
+SNAP_ID="" SNAP_NAME="" DISK=""
 NEW_DATA="" NEW_MEDIA=""
 
 # ---------------------------------------------------------------------------------------------------------------- text
@@ -1813,6 +1813,75 @@ in_node_folder() {
   $DOCKER run --rm --network none --user 0:0 --entrypoint sh -v "$1:/backup" "$IMAGES-node:${version:-latest}" -c "$2" </dev/null
 }
 
+# The first copy of a large collection takes days over the internet. With a disk it is a walk: `disk-for-node` next to the
+# server writes the songs, `fill-node` next to the node takes them. Both can be stopped and go on where they were.
+ask_disk() {
+  local folder=${1:-}
+  if [[ -z $folder ]]; then
+    ask DISK_FOLDER "Folder of the disk, where it is mounted" "Ordner der Platte, unter dem sie eingehängt ist" ""
+    folder=$REPLY_VALUE
+  fi
+  folder=${folder/#\~/$HOME}
+  while [[ $folder == ?*/ ]]; do folder=${folder%/}; done
+  [[ $folder == /* && $folder != *[:\"\$\\]* ]] || die "It has to be an absolute path without a colon." "Es muss ein absoluter Pfad ohne Doppelpunkt sein."
+  # A disk that is not mounted must not become a folder on the system disk.
+  [[ -d $folder ]] || die "$folder is not there. Is the disk mounted?" "$folder gibt es nicht. Ist die Platte eingehängt?"
+  DISK=$folder
+}
+
+cmd_disk_for_node() {
+  local names node command=write
+  need_server
+  need_installation
+  title "Songs for a node on a disk" "Songs für eine Node auf eine Platte"
+  running homejam || die "The server has to run: ./setup.sh start" "Der Server muss laufen: ./setup.sh start"
+  ask_disk "${1:-}"
+  case $DISK/ in "$(absolute "$(data_folder)")"/* | "$(absolute "$(media_folder)")"/*) die "This folder belongs to the server." "Dieser Ordner gehört dem Server." ;; esac
+  # Somebody else may have had the disk, and a link on it would lead to another place.
+  if [[ -L $DISK/music || -L $DISK/homejam-songs.jsonl ]]; then die "On the disk music or homejam-songs.jsonl is a link. Delete it first." "Auf der Platte ist music oder homejam-songs.jsonl eine Verknüpfung. Lösch sie zuerst."; fi
+  # exFAT and NTFS know no owners: there it only counts who may write.
+  in_folder "$DISK" 0:0 "mkdir -p music && chown -h $APP_ID:$APP_ID music; touch homejam-songs.jsonl && chown -h $APP_ID:$APP_ID homejam-songs.jsonl" </dev/null >/dev/null 2>&1 || true
+  in_folder "$DISK" "$APP_ID:$APP_ID" "[ -w music ] && [ -w homejam-songs.jsonl ]" </dev/null ||
+    die "The user $APP_ID cannot write to this disk. Mount it for this user, exFAT and NTFS with uid=$APP_ID." "Der Benutzer $APP_ID kann auf diese Platte nicht schreiben. Häng sie für diesen Benutzer ein, exFAT und NTFS mit uid=$APP_ID."
+  names=$(dc exec -T homejam python -m homejam.node_disk nodes </dev/null)
+  node=""
+  if [[ -n $names ]]; then
+    printf '%s\n' "$names" | sed 's/^/    /'
+    ask DISK_NODE "Number of the node that gets the disk: what it has already is left out (empty: all songs)" "Nummer der Node, die die Platte bekommt: Was sie schon hat, bleibt weg (leer: alle Songs)" ""
+    node=$REPLY_VALUE
+    case $node in *[!0-9]*) die "Unknown node" "Unbekannte Node" ;; esac
+  fi
+  if [[ -s $DISK/homejam-songs.jsonl ]] && confirm "Compare the songs that are on the disk already? Damaged ones are written again. It takes about as long as writing them." "Die Songs vergleichen, die schon auf der Platte sind? Beschädigte werden neu geschrieben. Das dauert etwa so lange wie das Schreiben."; then command=check; fi
+  say "Private songs are not among them. You can stop with Ctrl+C, the same command goes on." "Private Songs sind nicht dabei. Mit Strg+C kannst du anhalten, derselbe Befehl macht weiter."
+  dc run --rm -T --no-deps --entrypoint python -v "$DISK:/disk" homejam -m homejam.node_disk "$command" /disk ${node:+"$node"} </dev/null ||
+    die "Not all songs are on the disk, see above." "Es sind nicht alle Songs auf der Platte, siehe oben."
+  ok "The songs are on the disk" "Die Songs sind auf der Platte"
+  say "Unmount it, connect it to the computer of the node and run there: ./setup.sh fill-node FOLDER" "Häng sie aus, schließ sie an den Rechner der Node an und starte dort: ./setup.sh fill-node ORDNER"
+}
+
+cmd_fill_node() {
+  need_docker
+  has_part compose.node.yaml || die "There is no node on this computer. Set it up first: ./setup.sh node" "Auf diesem Rechner ist keine Node. Richte sie zuerst ein: ./setup.sh node"
+  local code=0
+  title "Songs from a disk" "Songs von einer Platte"
+  case $(env_get KEEP_MUSIC) in
+    all | own) ;;
+    *) die "This node keeps no songs. Change that first: ./setup.sh node" "Diese Node bewahrt keine Songs auf. Ändere das zuerst: ./setup.sh node" ;;
+  esac
+  ask_disk "${1:-}"
+  dc run --rm -T --no-deps -v "$DISK:/disk:ro" node python -m homejam_node fill /disk </dev/null || code=$?
+  # 3: only some songs on the disk are damaged.
+  [[ $code == 0 || $code == 3 ]] ||
+    die "Not all songs were taken over, see above. The same command goes on." "Es wurden nicht alle Songs übernommen, siehe oben. Derselbe Befehl macht weiter."
+  # It looks at its folder when it starts, and the server asks for the list with every new connection.
+  dc restart node
+  if [[ $code == 3 ]]; then
+    warn "Some songs are damaged on the disk, see above. The server sends them over the internet, or run disk-for-node again and let it compare the songs." "Einige Songs auf der Platte sind beschädigt, siehe oben. Der Server schickt sie über das Internet, oder starte disk-for-node noch einmal und lass die Songs vergleichen."
+    return
+  fi
+  ok "The node has the songs, and the server only sends what is missing" "Die Node hat die Songs, und der Server schickt nur noch, was fehlt"
+}
+
 # ----------------------------------------------------------------------------------------------------------------- apps
 
 app_address() {
@@ -2340,6 +2409,8 @@ Aufruf: ./setup.sh [Befehl] [--yes] [--build] [--lang en|de]
   restore DATEI         ein Backup zurückholen, auch auf einem neuen Rechner
   restore-apply         unterbrochene Wiederherstellung von einer Node fortsetzen
   restore node          dasselbe von einer Node, oder mit ihrem Ordner statt „node“
+  disk-for-node [ORDNER] Songs für eine Node auf eine externe Platte schreiben, statt tagelang übers Internet
+  fill-node [ORDNER]    die Songs von dieser Platte in die Node hier übernehmen
   remove                Container entfernen, die Musik bleibt
 
   --yes                 keine Fragen: Vorgaben und Umgebungsvariablen
@@ -2370,6 +2441,8 @@ Usage: ./setup.sh [command] [--yes] [--build] [--lang en|de]
   restore FILE          bring back a backup, also on a new computer
   restore-apply         resume an interrupted restore from a node
   restore node          the same from a node, or with its folder instead of "node"
+  disk-for-node [FOLDER] write the songs for a node to an external disk, instead of days over the internet
+  fill-node [FOLDER]    take the songs from that disk into the node here
   remove                remove the containers, the music stays
 
   --yes                 no questions: defaults and environment variables
@@ -2441,6 +2514,8 @@ run() {
     restore) cmd_restore "$@" ;;
     restore-apply) cmd_restore_apply ;;
     move) cmd_move ;;
+    disk-for-node) cmd_disk_for_node "$@" ;;
+    fill-node) cmd_fill_node "$@" ;;
     remove) cmd_remove ;;
     start) need_installation; start; if has_server; then wait_for_server; fi ;;
     stop) need_installation; dc stop ;;
@@ -2478,6 +2553,7 @@ main() {
   take_answers
   # A relative path in the arguments means the folder the user is in.
   if [[ ${1:-} == restore && -n ${2:-} && $2 != node && $2 != /* ]]; then set -- restore "$PWD/$2"; fi
+  if [[ (${1:-} == disk-for-node || ${1:-} == fill-node) && -n ${2:-} && $2 != [/~]* ]]; then set -- "$1" "$PWD/$2"; fi
   find_folder
   adopt_env
   # The cached latest image may still use SQLite.

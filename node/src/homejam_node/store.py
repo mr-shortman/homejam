@@ -136,7 +136,7 @@ class Store:
             parent, folder = folder, folder / name
             if not folder.is_dir():
                 folder.mkdir(mode=0o700, exist_ok=True)
-                _sync(parent)
+                sync_folder(parent)
         return self._inside(folder)
 
     def _path(self, kind: str, name: str) -> Path:
@@ -191,7 +191,7 @@ class Store:
                 self._folder(kind)
             for number in range(256):
                 (self.root / "data" / f"{number:02x}").mkdir(mode=0o700, exist_ok=True)
-            _sync(self.root / "data")
+            sync_folder(self.root / "data")
 
     def files(self, kind: str) -> list[tuple[str, int]]:
         self._ready()
@@ -270,15 +270,15 @@ class Store:
                     os.utime(target, (age, age))
                     path.unlink()
                     self._used -= size
-                    _sync(path.parent)
+                    sync_folder(path.parent)
                     return
                 self._used -= before
                 self._deleted -= before
             os.utime(path, (age, age))
             path.replace(target)
             self._deleted += size
-            _sync(target.parent)
-            _sync(path.parent)
+            sync_folder(target.parent)
+            sync_folder(path.parent)
 
     # --- what was deleted -----------------------------------------------------------------------------------
 
@@ -341,7 +341,7 @@ class Store:
                         continue
                     target.replace(self._folder(DAMAGED) / f"{kind}-{target.name}")
                 source.replace(target)
-                _sync(target.parent)
+                sync_folder(target.parent)
                 files += 1
             self.count()
         return BroughtBack(files, damaged)
@@ -424,7 +424,7 @@ class Writer:
                     return
                 self._store._used -= self._target.stat().st_size
             self._path.replace(self._target)
-            _sync(self._target.parent)
+            sync_folder(self._target.parent)
             self._store._used += self._size
 
     def discard(self) -> None:
@@ -472,7 +472,7 @@ def _is_good(path: Path, name: str) -> bool:
         return False
 
 
-def _sync(folder: Path) -> None:
+def sync_folder(folder: Path) -> None:
     """A rename is only safe from a power cut when the folder is written as well."""
     with contextlib.suppress(OSError):
         fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)

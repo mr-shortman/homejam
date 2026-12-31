@@ -6,6 +6,8 @@ import type { TrackEditChanges } from "../tracks/mutations";
 
 /** `url` of the import jobs made from own files. */
 export const UPLOAD_JOB_URL = "upload:";
+/** Songs from a file of another app. Its playlists may be older than the job, so they stay without it. */
+export const FILE_JOB_URL = "file:";
 
 export function useUploads() {
   return useQuery({ queryKey: ["uploads"], queryFn: () => api.get<Upload[]>("/api/uploads") });

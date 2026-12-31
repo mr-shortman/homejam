@@ -48,6 +48,30 @@ With [[Keeps songs that can be played]] and `KEEP_MUSIC=all`, the node saves ord
 
 The server can recover missing audio from a node. Turning off [[Songs also in the encrypted backup]] can save space, but restoring those songs then depends on the playable copies. Uploads that a node only has in another format, such as MP3 files, always stay in the backup.
 
+## The first copy on a disk {#disk}
+::also fill a node, external disk, usb disk, first copy takes days, slow upload, sneakernet, disk-for-node, fill-node
+
+A large collection takes days over the internet. With an external disk it is faster:
+
+1. **On the server:** mount the disk and run `./setup.sh disk-for-node /mnt/disk`. Choose the node, then songs it already has are left out.
+2. **On the node:** connect the disk and run `./setup.sh fill-node /mnt/disk`. Every song is checked. Afterwards the server only sends what is missing.
+
+You can stop both and run the same command again, it goes on where it was. When the disk is too small, take it to the node and come back for the rest. The user 1000 has to be allowed to write on the disk: mount exFAT and NTFS with `uid=1000`.
+
+Songs that are damaged on the disk are left out, and the server sends them over the internet. To write them again instead, run `disk-for-node` once more and let it compare the songs.
+
+If the server should not send anything meanwhile, turn off [[Keeps songs that can be played]] until the disk has arrived.
+
+:::details Without setup.sh
+In the folder of the server, then in the one of the node:
+
+```sh
+docker compose run --rm --no-deps --entrypoint python -v /mnt/disk:/disk homejam -m homejam.node_disk write /disk
+docker compose -f compose.node.yaml run --rm --no-deps -v /mnt/disk:/disk:ro node python -m homejam_node fill /disk
+docker compose -f compose.node.yaml restart node
+```
+:::
+
 ## Free up the server disk {#space}
 ::also move rarely played songs, offload, storage limit, remove node, empty a node
 

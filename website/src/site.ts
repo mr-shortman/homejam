@@ -29,7 +29,7 @@ export const AREAS: readonly Area[] = [
   {
     id: "use",
     chapters: [
-      { id: "music", pages: ["search", "spotify", "own-files", "folders", "downloads", "quality"] },
+      { id: "music", pages: ["search", "spotify", "import-export", "own-files", "folders", "downloads", "quality"] },
       { id: "listen", pages: ["player", "devices", "radio", "home", "explore", "offline", "party", "sound-search"] },
       { id: "library", pages: ["library", "playlists", "edit-songs", "private", "settings"] },
     ],

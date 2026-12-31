@@ -18,12 +18,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from homejam import api, paths
+from homejam.api.exchange import Waiting
 from homejam.config import Settings, check_settings, get_settings, mark_audio_dir
 from homejam.copies import Copies
 from homejam.db import make_engine, make_sessionmaker
 from homejam.downloader import YtDlpDownloader
 from homejam.errors import install_error_handlers
 from homejam.events import EventBus, publish_on_commit
+from homejam.exchange.hub import ExchangeHub
 from homejam.explore import ExploreHub
 from homejam.filing import Filer
 from homejam.folder_sizes import FolderSizes
@@ -166,6 +168,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         app.state.transfer_sender.stop()
+        app.state.exchange.stop()
         app.state.release_watch.stop()
         if scanner_task is not None:
             scanner_task.cancel()
@@ -295,6 +298,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.events,
     )
 
+    def wake_imports() -> None:
+        app.state.worker.wake()
+        app.state.matcher.wake()
+
+    app.state.exchange = ExchangeHub(
+        settings,
+        app.state.sessionmaker,
+        app.state.events,
+        downloader=lambda: app.state.downloader,
+        wake=wake_imports,
+    )
+    app.state.exports = Waiting()
     app.state.spotify_suggestions = SpotifySuggestions(
         settings, lambda: app.state.spotify_client, lambda: app.state.ytmusic
     )

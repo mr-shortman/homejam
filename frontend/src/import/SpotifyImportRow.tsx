@@ -14,26 +14,30 @@ const messages = defineMessages({
   en: {
     sourceLink: "Spotify link",
     sourceCsv: "CSV file",
+    sourceFile: "From a file",
     searching: "Searching {searched}/{total}",
     readyForReview: "Ready for review",
     open: "Open",
     review: "Review",
     delete: "Delete",
-    deleteTitle: "Delete this Spotify import?",
+    deleteTitle: "Delete this import?",
     deleteMessage: "Playlists and tracks that were already imported stay.",
   },
   de: {
     sourceLink: "Spotify-Link",
     sourceCsv: "CSV-Datei",
+    sourceFile: "Aus einer Datei",
     searching: "Suche {searched}/{total}",
     readyForReview: "Bereit zur Prüfung",
     open: "Öffnen",
     review: "Prüfen",
     delete: "Löschen",
-    deleteTitle: "Diesen Spotify-Import löschen?",
+    deleteTitle: "Diesen Import löschen?",
     deleteMessage: "Bereits importierte Playlists und Titel bleiben erhalten.",
   },
 });
+
+export const SOURCES = { link: "sourceLink", csv: "sourceCsv", file: "sourceFile" } as const;
 
 /** A Spotify import until its download starts: its progress, or the way to the review. */
 export function SpotifyImportRow({ item }: { item: SpotifyImport }) {
@@ -55,7 +59,7 @@ export function SpotifyImportRow({ item }: { item: SpotifyImport }) {
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold">{item.name}</div>
           <div className="text-sm text-text-muted">
-            {item.source === "link" ? t("sourceLink") : t("sourceCsv")} ·{" "}
+            {t(SOURCES[item.source])} ·{" "}
             {item.status === "searching"
               ? t("searching", { searched: item.searched, total: item.total })
               : t("readyForReview")}

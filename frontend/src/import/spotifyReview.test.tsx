@@ -308,7 +308,7 @@ describe("SpotifyReviewPage", () => {
     renderPageWithProbe();
     await screen.findByText("1 good · 1 to check · 1 without match");
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    const dialog = screen.getByRole("dialog", { name: "Delete this Spotify import?" });
+    const dialog = screen.getByRole("dialog", { name: "Delete this import?" });
     expect(
       within(dialog).getByText("Playlists and tracks that were already imported stay."),
     ).toBeTruthy();
