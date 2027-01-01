@@ -24,18 +24,26 @@ interface Part {
     fun drop()
 }
 
-/** Where songs lie as `{youtube_id}.m4a`: in the app, or in a folder the user chose. Methods may throw an [IOException]. */
+/**
+ * Where songs lie: in the app as `{youtube_id}.m4a`, or in a folder the user chose under the names of [DownloadNames]. A path is
+ * relative to the place and has one folder at most. Methods may throw an [IOException].
+ */
 interface SongPlace {
     val id: String
 
-    /** Size in bytes by YouTube id, or null when it cannot be reached: deleted, or on a card that is not there. */
+    /** Whether people look into it, so that its files need names and tags. */
+    val isNamed: Boolean
+
+    /** Size in bytes by path, or null when it cannot be reached: deleted, or on a card that is not there. */
     fun list(): Map<String, Long>?
 
     /** For the player. */
-    fun address(youtubeId: String): String
-    fun read(youtubeId: String): InputStream
-    fun begin(youtubeId: String): Part
-    fun delete(youtubeId: String)
+    fun address(path: String): String
+    fun read(path: String): InputStream
+    fun begin(path: String): Part
+
+    /** Its folder goes too when nothing else is in it. */
+    fun delete(path: String)
 
     /** Not used any more: an empty folder goes too. */
     fun leave()
@@ -46,34 +54,38 @@ interface SongPlace {
 
         /** Made inside of the folder the user picks, so everything in it is ours to delete. */
         const val FOLDER = "Homejam"
+
+        /** The path of a song in the app. In a folder only downloads from before they had names are called that. */
+        fun plain(youtubeId: String) = youtubeId + AUDIO
     }
 }
 
 class AppPlace(private val folder: File) : SongPlace {
     override val id = ID
+    override val isNamed = false
 
     init {
         folder.mkdirs()
         for (file in folder.listFiles().orEmpty()) if (!file.name.endsWith(SongPlace.AUDIO)) file.delete()
     }
 
-    private fun file(youtubeId: String) = File(folder, youtubeId + SongPlace.AUDIO)
+    private fun file(path: String) = File(folder, path)
 
     override fun list(): Map<String, Long>? =
-        folder.listFiles()?.filter { it.name.endsWith(SongPlace.AUDIO) }?.associate { it.name.removeSuffix(SongPlace.AUDIO) to it.length() }
+        folder.listFiles()?.filter { it.name.endsWith(SongPlace.AUDIO) }?.associate { it.name to it.length() }
 
-    override fun address(youtubeId: String): String = file(youtubeId).toURI().toString()
+    override fun address(path: String): String = file(path).toURI().toString()
 
-    override fun read(youtubeId: String): InputStream = file(youtubeId).inputStream()
+    override fun read(path: String): InputStream = file(path).inputStream()
 
-    override fun begin(youtubeId: String): Part {
-        val part = File(folder, youtubeId + SongPlace.PART)
+    override fun begin(path: String): Part {
+        val part = file(path + SongPlace.PART)
         return object : Part {
             override val output = part.outputStream()
 
             override fun finish(): Long {
                 output.close()
-                val target = file(youtubeId)
+                val target = file(path)
                 if (!part.renameTo(target)) throw IOException("Could not rename $part")
                 return target.length()
             }
@@ -85,8 +97,8 @@ class AppPlace(private val folder: File) : SongPlace {
         }
     }
 
-    override fun delete(youtubeId: String) {
-        file(youtubeId).delete()
+    override fun delete(path: String) {
+        file(path).delete()
     }
 
     override fun leave() = Unit
@@ -104,7 +116,9 @@ class FolderPlace(private val context: Context, override val id: String) : SongP
     /** What the user picked; the folder lies in it. */
     val picked: Uri = DocumentsContract.buildTreeDocumentUri(folder.authority, DocumentsContract.getTreeDocumentId(folder))
 
-    /** Ids of the documents by name. The system knows files only by them. */
+    override val isNamed = true
+
+    /** Ids of the documents by path, folders too. The system knows files only by them. */
     private val documents = ConcurrentHashMap<String, String>()
 
     /** What the providers of the system throw instead of an [IOException]. */
@@ -114,59 +128,82 @@ class FolderPlace(private val context: Context, override val id: String) : SongP
         throw IOException(e)
     }
 
-    private fun document(name: String): Uri =
-        DocumentsContract.buildDocumentUriUsingTree(folder, documents[name] ?: throw FileNotFoundException(name))
+    private fun document(path: String): Uri =
+        DocumentsContract.buildDocumentUriUsingTree(folder, documents[path] ?: throw FileNotFoundException(path))
 
     override fun list(): Map<String, Long>? = try {
         io {
             // A missing folder has no children either, so it is asked for first.
             val there = resolver.query(folder, arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } == true
-            if (there) songs() else null
+            if (there) files() else null
         }
     } catch (_: IOException) {
         null
     }
 
-    private fun songs(): Map<String, Long>? {
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, DocumentsContract.getDocumentId(folder))
-        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE)
+    private fun files(): Map<String, Long>? {
+        val sizes = mutableMapOf<String, Long>()
+        val found = mutableMapOf<String, String>()
+        val folders = mutableMapOf<String, String>()
+        look("", DocumentsContract.getDocumentId(folder), found, sizes, folders) ?: return null
+        for ((name, document) in folders) look("$name/", document, found, sizes, null) ?: return null
+        found += folders
+        documents.keys.retainAll(found.keys)
+        documents.putAll(found)
+        return sizes
+    }
+
+    /** Null when the provider does not answer. */
+    private fun look(
+        prefix: String, parent: String, found: MutableMap<String, String>, sizes: MutableMap<String, Long>, folders: MutableMap<String, String>?,
+    ): Unit? {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, parent)
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE, Document.COLUMN_MIME_TYPE)
         return resolver.query(children, columns, null, null, null)?.use { rows ->
-            val sizes = mutableMapOf<String, Long>()
-            val found = mutableMapOf<String, String>()
             while (rows.moveToNext()) {
                 val name = rows.getString(1) ?: continue
-                found[name] = rows.getString(0)
-                val youtubeId = name.removeSuffix(SongPlace.AUDIO)
-                if (youtubeId != name && OfflineFiles.valid(youtubeId)) sizes[youtubeId] = rows.getLong(2)
+                if (rows.getString(3) == Document.MIME_TYPE_DIR) {
+                    folders?.put(name, rows.getString(0))
+                } else {
+                    found[prefix + name] = rows.getString(0)
+                    if (!name.endsWith(SongPlace.PART)) sizes[prefix + name] = rows.getLong(2)
+                }
             }
-            documents.keys.retainAll(found.keys)
-            documents.putAll(found)
-            sizes
         }
     }
 
-    override fun address(youtubeId: String): String = document(youtubeId + SongPlace.AUDIO).toString()
+    override fun address(path: String): String = document(path).toString()
 
-    override fun read(youtubeId: String): InputStream = io {
-        resolver.openInputStream(document(youtubeId + SongPlace.AUDIO)) ?: throw FileNotFoundException(youtubeId)
+    override fun read(path: String): InputStream = io {
+        resolver.openInputStream(document(path)) ?: throw FileNotFoundException(path)
+    }
+
+    /** The folder a path lies in, made when it is not there. */
+    private fun parent(path: String): Uri {
+        val name = path.substringBeforeLast('/', "")
+        if (name.isEmpty()) return folder
+        if (!documents.containsKey(name)) {
+            val made = DocumentsContract.createDocument(resolver, folder, Document.MIME_TYPE_DIR, name) ?: throw IOException("No folder $name")
+            documents[name] = DocumentsContract.getDocumentId(made)
+        }
+        return document(name)
     }
 
     /** [Part.finish] and [Part.drop] close the stream. */
     @SuppressLint("Recycle")
-    override fun begin(youtubeId: String): Part = io {
-        val name = youtubeId + SongPlace.PART
-        remove(name)
+    override fun begin(path: String): Part = io {
+        remove(path + SongPlace.PART)
         // Any other type would make the system add an ending of its own.
-        val part = DocumentsContract.createDocument(resolver, folder, "application/octet-stream", name) ?: throw IOException("No file for $name")
+        val name = path.substringAfterLast('/') + SongPlace.PART
+        val part = DocumentsContract.createDocument(resolver, parent(path), "application/octet-stream", name) ?: throw IOException("No file for $name")
         object : Part {
             override val output = resolver.openOutputStream(part) ?: throw IOException("Could not open $part")
 
             override fun finish(): Long = io {
                 output.close()
-                val target = youtubeId + SongPlace.AUDIO
-                remove(target)
-                val song = DocumentsContract.renameDocument(resolver, part, target) ?: throw IOException("Could not rename $part")
-                documents[target] = DocumentsContract.getDocumentId(song)
+                remove(path)
+                val song = DocumentsContract.renameDocument(resolver, part, path.substringAfterLast('/')) ?: throw IOException("Could not rename $part")
+                documents[path] = DocumentsContract.getDocumentId(song)
                 resolver.openFileDescriptor(song, "r")?.use { it.statSize } ?: 0
             }
 
@@ -174,6 +211,7 @@ class FolderPlace(private val context: Context, override val id: String) : SongP
                 try {
                     output.close()
                     io { DocumentsContract.deleteDocument(resolver, part) }
+                    removeEmpty(path.substringBeforeLast('/', ""))
                 } catch (_: IOException) {
                     // The card is gone.
                 }
@@ -181,26 +219,39 @@ class FolderPlace(private val context: Context, override val id: String) : SongP
         }
     }
 
-    override fun delete(youtubeId: String) = remove(youtubeId + SongPlace.AUDIO)
+    override fun delete(path: String) {
+        remove(path)
+        removeEmpty(path.substringBeforeLast('/', ""))
+    }
 
-    private fun remove(name: String) {
-        if (!documents.containsKey(name)) return
+    private fun remove(path: String) {
+        if (!documents.containsKey(path)) return
         try {
-            io { DocumentsContract.deleteDocument(resolver, document(name)) }
+            io { DocumentsContract.deleteDocument(resolver, document(path)) }
         } catch (_: IOException) {
             // Somebody else deleted it, or the card is gone: then it is found again.
         }
-        documents.remove(name)
+        documents.remove(path)
+    }
+
+    private fun removeEmpty(name: String) {
+        if (name.isEmpty() || documents.keys.any { it.startsWith("$name/") }) return
+        try {
+            if (io { isEmpty(document(name)) }) remove(name)
+        } catch (_: IOException) {
+            // As above.
+        }
+    }
+
+    /** Deleting a folder takes along whatever is in it. */
+    private fun isEmpty(folder: Uri): Boolean {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, DocumentsContract.getDocumentId(folder))
+        return resolver.query(children, arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.count == 0 } == true
     }
 
     override fun leave() {
         try {
-            io {
-                val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, DocumentsContract.getDocumentId(folder))
-                // Deleting a folder takes along whatever is in it.
-                val empty = resolver.query(children, arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.count == 0 } == true
-                if (empty) DocumentsContract.deleteDocument(resolver, folder)
-            }
+            io { if (isEmpty(folder)) DocumentsContract.deleteDocument(resolver, folder) }
         } catch (_: IOException) {
             // Not ours any more.
         }

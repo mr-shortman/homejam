@@ -231,6 +231,16 @@
         }
       }
     },
+    "A folder for each playlist and album, with files like “Artist - Title”. A song in two playlists is there twice. Homejam deletes what you no longer download, so do not keep files of your own in here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Ordner pro Playlist und Album, darin Dateien wie „Künstler - Titel“. Ein Song in zwei Playlists liegt doppelt da. Homejam löscht, was du nicht mehr herunterlädst, also lege hier keine eigenen Dateien ab."
+          }
+        }
+      }
+    },
     "A new playlist": {
       "localizations": {
         "de": {
@@ -607,6 +617,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Weil du „%@“ gehört hast"
+          }
+        }
+      }
+    },
+    "Best quality": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beste Qualität"
           }
         }
       }
@@ -1161,6 +1181,16 @@
         }
       }
     },
+    "File format": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dateiformat"
+          }
+        }
+      }
+    },
     "Find music in the library, on YouTube and SoundCloud, or paste a link.": {
       "localizations": {
         "de": {
@@ -1177,6 +1207,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tanne"
+          }
+        }
+      }
+    },
+    "FLAC for songs the server has lossless, otherwise AAC. Large files, and the player has to read FLAC.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FLAC bei Songs, die der Server verlustfrei hat, sonst AAC. Große Dateien, und der Player muss FLAC lesen können."
           }
         }
       }
@@ -1457,6 +1497,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "In a folder you choose, downloads get readable names and tags, for example for DJ software.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In einem eigenen Ordner bekommen Downloads lesbare Namen und Tags, zum Beispiel für DJ-Software."
           }
         }
       }
@@ -2007,6 +2057,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Drück in einer Playlist oder in den Lieblingssongs zweimal auf Zufallswiedergabe: Passende Titel aus deiner Bibliothek werden dazugemischt. Das geht nur mit Titeln, deren Klang analysiert ist."
+          }
+        }
+      }
+    },
+    "Runs on nearly every device. The server converts every song, so it takes longer and loses a little quality.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läuft auf fast jedem Gerät. Der Server wandelt jeden Song um, das dauert länger und kostet etwas Qualität."
           }
         }
       }
@@ -2577,6 +2637,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pause"
+          }
+        }
+      }
+    },
+    "Small files without another conversion. Most players and DJ software read them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kleine Dateien ohne erneutes Umwandeln. Die meisten Player und DJ-Programme lesen sie."
           }
         }
       }

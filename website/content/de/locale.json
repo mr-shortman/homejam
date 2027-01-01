@@ -240,6 +240,7 @@
       ["nginx", "access#proxy"],
       ["portfreigabe fritzbox", "access#domain"],
       ["im Flugzeug hören", "offline"],
+      ["usb stick fürs dj mischpult", "offline#files"],
       ["ohne internet", "offline"],
       ["mein iPhone ist nicht erreichbar", "devices#sleep"],
       ["von Spotify importieren", "spotify"],

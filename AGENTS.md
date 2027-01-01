@@ -53,6 +53,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Offline: `offline/answers.ts`, `player/playOutbox.ts` | `OfflineLibrary` and `PlayOutbox` in Swift and Kotlin |
 | Changes without a connection: `offline/changes.ts`, `offline/sendChanges.ts` | `Changes` and `ChangeOutbox` in Swift and Kotlin, `shared/change-cases.json` |
 | Place of the downloads: `offline/places.ts` | `SongPlace.kt` with `OfflineFiles.kt`, `SongFolders.swift`; in `pwaCaching.ts` the reading of its database |
+| Names of the downloads in a folder: `offline/names.ts` | `DownloadNames.kt`, `DownloadNames.swift`, `shared/download-names.json` |
 | Format of the downloads: `OfflineSource` in `offline/files.ts` | nothing: `OfflinePlan.kt` keeps the old one on purpose |
 | Colors: `index.css` | `Oklch.swift`, `ui/Theme.kt` |
 | Crossfade: `player/crossfade.ts` | `Crossfade.kt`, `Crossfade.swift`, `mixer.py` of the bridge, `crossfade_ms` in `outputs.py`, for parties `PartyHub._plan` |

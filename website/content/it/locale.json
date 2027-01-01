@@ -240,6 +240,7 @@
       ["nginx", "access#proxy"],
       ["inoltro porte", "access#domain"],
       ["ascoltare in aereo", "offline"],
+      ["chiavetta usb per il mixer dj", "offline#files"],
       ["usare senza internet", "offline"],
       ["il mio iPhone non è raggiungibile", "devices#sleep"],
       ["importare da Spotify", "spotify"],

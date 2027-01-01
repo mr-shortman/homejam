@@ -51,7 +51,9 @@ class App : Application(), SingletonImageLoader.Factory {
         val places = settings.songPlaces.map { if (it == AppPlace.ID) AppPlace(File(root, "audio")) else FolderPlace(this, it) }
         OfflineFiles(root, places) { settings.songPlaces = it }
     }
-    val downloads: Downloads by lazy { Downloads(this, files, api, scope, ::offlineMode, settings::wifiOnly) }
+    val downloads: Downloads by lazy {
+        Downloads(this, files, api, scope, ::offlineMode, settings::wifiOnly) { settings.songFormat.takeIf { settings.me?.hasSongFiles == true } }
+    }
     private val streams: StreamCache by lazy { StreamCache(this) }
     val answers: AnswerCache by lazy { AnswerCache(File(cacheDir, "answers")) }
     val update: AppUpdate by lazy { AppUpdate(this, api, scope) }

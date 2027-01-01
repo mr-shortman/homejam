@@ -1,12 +1,14 @@
-/** Where the downloads lie: a setting, and a bar when the browser wants to be asked for the folder again. */
+/** Where the downloads lie and in which format: a setting, and a bar when the browser wants to be asked for the folder again. */
 import { useState } from "react";
 import { FolderLock } from "lucide-react";
 import { desktopShell } from "../desktop/shell";
 import { defineMessages, useT } from "../i18n";
 import { Button } from "../ui/Button";
+import { chooseSongFormat, useSongFormat } from "./format";
+import type { SongFormat } from "./names";
 import { askForAccess, canChooseFolder, chooseBrowserStorage, chooseFolder } from "./places";
 import { useOffline } from "./store";
-import { placeChanged } from "./sync";
+import { placeChanged, syncOffline } from "./sync";
 
 const messages = defineMessages({
   en: {
@@ -17,7 +19,16 @@ const messages = defineMessages({
     change: "Change",
     useBrowser: "Use the browser",
     useApp: "Use the app",
-    hint: "Your downloads move along when you change it.",
+    hint: "Your downloads move along when you change it. In a folder you choose they get readable names and tags, for example for DJ software: a folder for each playlist and album, with files like “Artist - Title”.",
+    folderHint:
+      "A folder for each playlist and album. A song in two playlists is there twice. Homejam deletes what you no longer download, so do not keep files of your own in here.",
+    format: "File format",
+    aac: "AAC (.m4a)",
+    best: "Best quality (FLAC, otherwise AAC)",
+    mp3: "MP3, 320 kbit/s",
+    aacHint: "Small files without another conversion. Most players and DJ software read them.",
+    bestHint: "Large files for songs the server has lossless. The player has to read FLAC.",
+    mp3Hint: "Runs on nearly every device. The server converts every song, so it takes longer and loses a little quality.",
     unsupported:
       "This browser does not let web pages use a folder. Chrome and Edge on a computer can do it, and so can the apps of Homejam.",
     oldShell: "Update the desktop app to choose a folder.",
@@ -34,7 +45,16 @@ const messages = defineMessages({
     change: "Ändern",
     useBrowser: "Browser verwenden",
     useApp: "App verwenden",
-    hint: "Wenn du ihn änderst, ziehen deine Downloads mit um.",
+    hint: "Wenn du ihn änderst, ziehen deine Downloads mit um. In einem eigenen Ordner bekommen sie lesbare Namen und Tags, zum Beispiel für DJ-Software: ein Ordner pro Playlist und Album, darin Dateien wie „Künstler - Titel“.",
+    folderHint:
+      "Ein Ordner pro Playlist und Album. Ein Song in zwei Playlists liegt doppelt da. Homejam löscht, was du nicht mehr herunterlädst, also lege hier keine eigenen Dateien ab.",
+    format: "Dateiformat",
+    aac: "AAC (.m4a)",
+    best: "Beste Qualität (FLAC, sonst AAC)",
+    mp3: "MP3, 320 kbit/s",
+    aacHint: "Kleine Dateien ohne erneutes Umwandeln. Die meisten Player und DJ-Programme lesen sie.",
+    bestHint: "Große Dateien bei Songs, die der Server verlustfrei hat. Der Player muss FLAC lesen können.",
+    mp3Hint: "Läuft auf fast jedem Gerät. Der Server wandelt jeden Song um, das dauert länger und kostet etwas Qualität.",
     unsupported:
       "Dieser Browser lässt Webseiten keinen Ordner verwenden. Chrome und Edge am Computer können das, ebenso die Apps von Homejam.",
     oldShell: "Aktualisiere die Desktop-App, um einen Ordner zu wählen.",
@@ -44,6 +64,39 @@ const messages = defineMessages({
     failed: "Dieser Ordner lässt sich nicht verwenden. Wähle einen anderen.",
   },
 });
+
+const FORMATS: SongFormat[] = ["aac", "best", "mp3"];
+
+function FormatSetting() {
+  const t = useT(messages);
+  const format = useSongFormat((state) => state.format);
+  return (
+    <div className="space-y-1">
+      <label htmlFor="settings-download-format" className="text-sm font-medium">
+        {t("format")}
+      </label>
+      <select
+        id="settings-download-format"
+        className="field max-w-xs"
+        aria-describedby="settings-download-format-hint"
+        value={format}
+        onChange={(event) => {
+          chooseSongFormat(event.target.value as SongFormat);
+          void syncOffline();
+        }}
+      >
+        {FORMATS.map((name) => (
+          <option key={name} value={name}>
+            {t(name)}
+          </option>
+        ))}
+      </select>
+      <p id="settings-download-format-hint" className="text-sm text-text-muted">
+        {t(`${format}Hint`)}
+      </p>
+    </div>
+  );
+}
 
 async function allowAccess(): Promise<void> {
   await askForAccess();
@@ -103,7 +156,10 @@ export function DownloadPlace() {
           {t("failed")}
         </p>
       )}
-      <p className="text-sm text-text-muted">{t(supported ? "hint" : inShell ? "oldShell" : "unsupported")}</p>
+      {folder !== null && <FormatSetting />}
+      <p className="text-sm text-text-muted">
+        {t(folder !== null ? "folderHint" : supported ? "hint" : inShell ? "oldShell" : "unsupported")}
+      </p>
     </div>
   );
 }

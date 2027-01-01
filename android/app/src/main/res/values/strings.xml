@@ -378,7 +378,16 @@
     <string name="storage_app">In the app</string>
     <string name="storage_choose">Choose a folder</string>
     <string name="storage_use_app">Use the storage of the app</string>
-    <string name="storage_note">Folders on a memory card work too. Your downloads move along when you change it.</string>
+    <string name="storage_note">Folders on a memory card work too. Your downloads move along when you change it. In a folder you choose they get readable names and tags, for example for DJ software.</string>
+    <string name="storage_folder_note">A folder for each playlist and album, with files like “Artist - Title”. A song in two playlists is there twice. Homejam deletes what you no longer download, so do not keep files of your own in here.</string>
+    <string name="song_format">File format</string>
+    <string name="song_format_aac">AAC (.m4a)</string>
+    <string name="song_format_best">Best quality</string>
+    <string name="song_format_mp3">MP3, 320 kbit/s</string>
+    <string name="song_format_aac_note">Small files without another conversion. Most players and DJ software read them.</string>
+    <string name="song_format_best_note">FLAC for songs the server has lossless, otherwise AAC. Large files, and the player has to read FLAC.</string>
+    <string name="song_format_mp3_note">Runs on nearly every device. The server converts every song, so it takes longer and loses a little quality.</string>
+    <string name="downloads_singles">Single tracks</string>
     <string name="storage_unreachable">The folder cannot be reached. Insert the memory card or choose another place.</string>
     <string name="storage_failed">This folder cannot be used. Choose another one.</string>
     <string name="downloads_clear">Delete all downloads</string>
