@@ -274,6 +274,9 @@ public enum MediaPath {
     /// A download is in no hurry: listeners go first on the line of the server.
     public static func download(_ track: Track) -> String { stream(track) + "&offline=1" }
 
+    /// The same with tags, for a folder of the user. `ending` is `m4a`, `flac` or `mp3`.
+    public static func file(_ track: Track, ending: String) -> String { "/api/tracks/\(track.id)/file.\(ending)" }
+
     public static func cover(_ coverId: String, large: Bool) -> String {
         "/api/covers/\(escaped(coverId))?size=\(large ? 600 : 120)"
     }

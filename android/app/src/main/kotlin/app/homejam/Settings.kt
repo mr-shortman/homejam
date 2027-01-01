@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import app.homejam.net.ApiJson
 import app.homejam.net.Me
+import app.homejam.offline.SongFormat
 import java.security.SecureRandom
 import kotlinx.serialization.encodeToString
 
@@ -79,6 +80,15 @@ class Settings(context: Context) {
     fun changeWifiOnly(on: Boolean) {
         wifiOnly = on
         store.edit { putBoolean("wifi_only", on) }
+    }
+
+    /** Of the downloads in a folder of the user. In the app they are always AAC. */
+    var songFormat: SongFormat by mutableStateOf(SongFormat.entries.find { it.name == store.getString("song_format", null) } ?: SongFormat.AAC)
+        private set
+
+    fun chooseSongFormat(format: SongFormat) {
+        songFormat = format
+        store.edit { putString("song_format", format.name) }
     }
 
     /** From where songs come first: `server`, the id of a node, or null when the server decides. Asked on many threads. */

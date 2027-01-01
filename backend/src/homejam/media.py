@@ -414,9 +414,19 @@ def tagged_suffix(codec: str) -> str | None:
     return _CONTAINERS[codec][0] if codec in _CONTAINERS else None
 
 
-def write_tagged(src: Path, dest: Path, codec: str, tags: dict[str, str], cover: Path | None) -> None:
+def write_tagged(
+    src: Path,
+    dest: Path,
+    codec: str,
+    tags: dict[str, str],
+    cover: Path | None,
+    *,
+    mp3_kbps: int | None = None,
+    check: bool = True,
+) -> None:
     """Write the audio of `src` to `dest` with these tags and this JPEG instead of its own. The packets are
-    copied, and that is checked: `dest` replaces the only original."""
+    copied, and that is checked: `dest` replaces the only original. With `mp3_kbps` an MP3 file is made of
+    any source, and `codec` is "mp3"."""
     _, container, takes_picture = _CONTAINERS[codec]
 
     def escaped(text: str) -> str:
@@ -425,6 +435,16 @@ def write_tagged(src: Path, dest: Path, codec: str, tags: dict[str, str], cover:
     lines = [f"{escaped(name)}={escaped(value)}" for name, value in tags.items()]
     described = dest.with_name(f"{dest.name}.txt")
     picture = ["-i", str(cover)] if cover is not None and takes_picture else []
+    encoding = [
+        "-c:a",
+        "libmp3lame",
+        "-b:a",
+        f"{mp3_kbps}k",
+        "-af",
+        "aformat=sample_rates=44100|48000:channel_layouts=stereo|mono",
+    ]
+    if mp3_kbps is None:
+        encoding = []
     try:
         described.write_text("\n".join([";FFMETADATA1", *lines, ""]), encoding="utf-8")
         run_ffmpeg(
@@ -445,6 +465,7 @@ def write_tagged(src: Path, dest: Path, codec: str, tags: dict[str, str], cover:
                 *(["-map", "2:v:0", "-disposition:v:0", "attached_pic"] if picture else []),
                 "-c",
                 "copy",
+                *encoding,
                 "-map_metadata",
                 "1",
                 "-map_metadata:s:a",
@@ -460,7 +481,7 @@ def write_tagged(src: Path, dest: Path, codec: str, tags: dict[str, str], cover:
         )
     finally:
         described.unlink(missing_ok=True)
-    if audio_hash(src) != audio_hash(dest):
+    if check and mp3_kbps is None and audio_hash(src) != audio_hash(dest):
         raise MediaError("The audio changed while its tags were written")
 
 

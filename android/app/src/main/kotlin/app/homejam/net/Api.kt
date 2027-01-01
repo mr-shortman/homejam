@@ -80,6 +80,9 @@ object MediaPath {
     /** A download is in no hurry: listeners go first on the line of the server. */
     fun download(trackId: Long, youtubeId: String) = stream(trackId, youtubeId) + "&offline=1"
 
+    /** The same with tags, for a folder of the user. [ending] is `m4a`, `flac` or `mp3`. */
+    fun file(trackId: Long, ending: String) = "/api/tracks/$trackId/file.$ending"
+
     fun cover(coverId: String, size: Int) = "/api/covers/${escaped(coverId)}?size=$size"
 
     /** To choose one: also what came with the audio of a track that shows another one. */
@@ -125,6 +128,9 @@ class Api(
 
     /** The server first asks YouTube Music for the tracks of every release, a few per second. */
     private val collecting = client.newBuilder().readTimeout(180, TimeUnit.SECONDS).callTimeout(200, TimeUnit.SECONDS).build()
+
+    /** The server may have to convert a song first. */
+    val downloads: OkHttpClient = client.newBuilder().readTimeout(90, TimeUnit.SECONDS).build()
     private val finder = client.newBuilder().followRedirects(true).callTimeout(10, TimeUnit.SECONDS).build()
     private val probes = client.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
 

@@ -2,10 +2,24 @@ package app.homejam
 
 import android.system.ErrnoException
 import android.system.OsConstants
+import app.homejam.net.Album
+import app.homejam.net.ApiJson
+import app.homejam.net.ArtistRef
+import app.homejam.net.SourceAudio
 import app.homejam.offline.AppPlace
 import app.homejam.offline.Download
+import app.homejam.offline.DownloadNames
+import app.homejam.offline.FolderNames
 import app.homejam.offline.OfflineFiles
+import app.homejam.offline.OfflineSource
+import app.homejam.offline.Part
+import app.homejam.offline.SongFormat
 import app.homejam.offline.SongPlace
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -103,14 +117,16 @@ class OfflineFilesTest {
 
         override fun list() = if (inserted) place.list() else null
 
-        override fun begin(youtubeId: String) = if (full) throw IOException(ErrnoException("write", OsConstants.ENOSPC)) else place.begin(youtubeId)
+        override fun begin(path: String) = if (full) throw IOException(ErrnoException("write", OsConstants.ENOSPC)) else place.begin(path)
 
-        override fun read(youtubeId: String) = if (youtubeId == broken) throw IOException("bad block") else place.read(youtubeId)
+        override fun read(path: String) = if (path == broken?.let(SongPlace::plain)) throw IOException("bad block") else place.read(path)
 
         override fun leave() {
             left = true
         }
     }
+
+    private fun Set<String>.ids() = map { it.removeSuffix(SongPlace.AUDIO) }.toSet()
 
     private fun fill() {
         files.writeWanted(listOf(one, two))
@@ -126,7 +142,7 @@ class OfflineFilesTest {
         assertEquals(one.youtubeId, files.text(one.youtubeId))
         files.move({ true }, {})
         assertFalse(files.hasToMove())
-        assertEquals(setOf(one.youtubeId, two.youtubeId), card.list()?.keys)
+        assertEquals(setOf(one.youtubeId, two.youtubeId), card.list()?.keys?.ids())
         assertEquals(0, File(folder.root, "audio").list()?.size)
         assertEquals(two.youtubeId, files.text(two.youtubeId))
 
@@ -176,7 +192,7 @@ class OfflineFilesTest {
         card.broken = one.youtubeId
         files.useApp()
         files.move({ true }, {})
-        assertEquals(setOf(one.youtubeId), card.list()?.keys)
+        assertEquals(setOf(one.youtubeId), card.list()?.keys?.ids())
         assertFalse(card.left)
         // Not again and again.
         assertFalse(files.hasToMove())
@@ -197,5 +213,149 @@ class OfflineFilesTest {
         files.rescan()
         assertTrue(files.reachable)
         assertEquals(setOf(one.youtubeId, two.youtubeId), files.stored().keys)
+    }
+
+    /** A folder the user looks into. */
+    private inner class Folder(private val name: String) : SongPlace {
+        private val root = File(folder.root, name)
+        override val id = name
+        override val isNamed = true
+
+        override fun list(): Map<String, Long>? =
+            root.walk().filter(File::isFile).associate { it.relativeTo(root).path to it.length() }
+
+        override fun address(path: String) = File(root, path).toURI().toString()
+        override fun read(path: String) = File(root, path).inputStream()
+        override fun begin(path: String): Part {
+            val file = File(root, "$path.part").apply { parentFile?.mkdirs() }
+            return object : Part {
+                override val output = file.outputStream()
+                override fun finish(): Long {
+                    file.renameTo(File(root, path))
+                    return File(root, path).length()
+                }
+
+                override fun drop() {
+                    file.delete()
+                }
+            }
+        }
+
+        override fun delete(path: String) {
+            File(root, path).delete()
+        }
+
+        override fun leave() {
+            root.deleteRecursively()
+        }
+
+        fun names() = list().orEmpty().keys
+    }
+
+    private fun load(files: OfflineFiles, vararg wanted: Download) {
+        files.writeWanted(wanted.toList())
+        for (track in files.readWanted()) {
+            files.settle(track)
+            while (true) {
+                val path = files.missingPaths(track).firstOrNull() ?: break
+                loaded += path
+                files.saveAudio(track.youtubeId, path) { it.text(track.youtubeId) }
+                files.settle(track)
+            }
+        }
+        files.clean()
+    }
+
+    private val loaded = mutableListOf<String>()
+
+    @Test
+    fun `has names in a folder of the user, and loads a song once`() {
+        val stick = Folder("stick")
+        files.use(stick)
+        load(files, one.copy(paths = listOf("Party/A - One.m4a", "Chill/A - One.m4a")), two.copy(paths = listOf("Party/A - Two.m4a")))
+        assertEquals(setOf("Party/A - One.m4a", "Chill/A - One.m4a", "Party/A - Two.m4a"), stick.names())
+        assertEquals(listOf("Party/A - One.m4a", "Party/A - Two.m4a"), loaded)
+        assertEquals(22L, files.stored()[one.youtubeId])
+
+        // It still knows after a restart which song is which.
+        val again = OfflineFiles(folder.root, listOf(stick))
+        assertEquals(one.youtubeId, again.text(one.youtubeId))
+        assertFalse(again.hasToMove())
+
+        // The playlist got another name, the other one is gone.
+        again.writeWanted(listOf(one.copy(paths = listOf("Party 2/A - One.m4a"))))
+        again.clean()
+        assertTrue(again.hasToMove())
+        assertEquals(one.youtubeId, again.text(one.youtubeId))
+        again.move({ true }, {})
+        assertFalse(again.hasToMove())
+        assertEquals(setOf("Party 2/A - One.m4a"), stick.names())
+        assertEquals(2, loaded.size)
+    }
+
+    @Test
+    fun `gets songs from the app again with tags, and brings them back without the server`() {
+        fill()
+        val stick = Folder("stick")
+        files.use(stick)
+        val named = arrayOf(one.copy(paths = listOf("Party/A - One.m4a")), two.copy(paths = listOf("Party/A - Two.mp3")))
+        files.writeWanted(named.toList())
+        assertFalse(files.hasToMove())
+        assertEquals(one.youtubeId, files.text(one.youtubeId))
+        load(files, *named)
+        assertEquals(0, File(folder.root, "audio").list()?.size)
+        assertTrue(files.hasToMove())
+        files.move({ true }, {})
+        assertEquals(listOf("stick"), files.placeIds())
+
+        // The app only takes AAC.
+        files.useApp()
+        assertTrue(files.hasToMove())
+        files.move({ true }, {})
+        assertEquals(listOf(SongPlace.plain(one.youtubeId)), File(folder.root, "audio").list()?.toList())
+        assertEquals(listOf(two.youtubeId), files.missing().map(Download::youtubeId) - one.youtubeId)
+        assertEquals(two.youtubeId, files.text(two.youtubeId))
+        assertNull(files.audio(two.youtubeId, onlyAac = true))
+        assertFalse(files.hasToMove())
+    }
+
+    @Test
+    fun `replaces the files from before they had names, and another song of the same name`() {
+        val stick = Folder("stick")
+        stick.begin(SongPlace.plain(one.youtubeId)).apply { output.text("old") }.finish()
+        files.use(stick)
+        assertEquals("old", files.text(one.youtubeId))
+        // An older server makes no files with tags.
+        load(files, one)
+        assertEquals(emptyList<String>(), loaded)
+        load(files, one.copy(paths = listOf("Party/A - One.m4a")))
+        assertEquals(setOf("Party/A - One.m4a"), stick.names())
+        load(files, two.copy(paths = listOf("Party/A - One.m4a")))
+        assertEquals(two.youtubeId, files.text(two.youtubeId))
+        assertFalse(files.has(one.youtubeId))
+    }
+
+    @Serializable
+    private class Names(val why: String, val format: String, val sources: List<Source>, val files: Map<String, Long>)
+
+    @Serializable
+    private class Source(val key: String, val name: String, val artist: String? = null, val tracks: List<JsonArray>)
+
+    @Test
+    fun `names follow the shared cases`() {
+        for (case in ApiJson.decodeFromString<List<Names>>(shared("download-names.json"))) {
+            val sources = case.sources.map { source ->
+                val tracks = source.tracks.map { (id, title, artist, flac) ->
+                    val audio = SourceAudio("x", sizeBytes = 0, lossless = false, flac = flac.jsonPrimitive.boolean)
+                    track(id.jsonPrimitive.long).copy(
+                        title = title.jsonPrimitive.content, artist = ArtistRef(1, artist.jsonPrimitive.content), sourceAudio = audio,
+                    )
+                }
+                val album = source.artist?.let { Album(1, source.name, artist = ArtistRef(1, it)) }
+                OfflineSource(source.key, source.name, tracks, album = album)
+            }
+            val paths = DownloadNames.paths(sources, SongFormat.valueOf(case.format.uppercase()), FolderNames("Liked", "Singles"))
+            assertEquals(case.why, case.files, paths.mapValues { it.value.id })
+        }
     }
 }

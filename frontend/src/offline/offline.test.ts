@@ -14,7 +14,8 @@ import {
 } from "./files";
 import { AUDIO_CACHE, offlineAudioUrl, storedIds } from "./places";
 import { loadOffline, clearOffline, disableSource, enableSource, syncOffline } from "./sync";
-import { missingTracks, useOffline, wantedTracks } from "./store";
+import { Shelf } from "./shelf";
+import { useOffline, wantedTracks } from "./store";
 
 function track(id: number, overrides: Partial<Track> = {}): Track {
   return {
@@ -140,6 +141,10 @@ async function cacheKeys(cachesStorage: FakeCaches, name: string): Promise<strin
   return (await cache.keys()).map((key) => pathOf(key.url));
 }
 
+async function save(item: Track): Promise<number> {
+  return await saveTrack((await Shelf.open())!, `${item.youtube_id}.m4a`, item);
+}
+
 let originalStorage: PropertyDescriptor | undefined;
 
 beforeEach(() => {
@@ -167,7 +172,7 @@ afterEach(() => {
 });
 
 describe("offline files", () => {
-  it("computes wanted and missing tracks", () => {
+  it("computes wanted tracks", () => {
     const a = track(1);
     const b = track(2);
     const pending = track(3, { status: "pending" });
@@ -176,10 +181,6 @@ describe("offline files", () => {
       "vid1",
       "vid2",
     ]);
-    expect(
-      missingTracks(sources, new Set(["vid1"])).map((item) => item.youtube_id),
-    ).toEqual(["vid2"]);
-    expect(offlineAudioUrl("abc")).toBe("/offline/audio/abc.m4a");
   });
 
   it("returns null for unreadable state", async () => {
@@ -201,7 +202,7 @@ describe("offline files", () => {
       if (input.includes("direct=1")) throw new TypeError("Failed to fetch");
       return new Response("song", { headers: { "Content-Length": "4" } });
     }));
-    expect(await saveTrack(track(1))).toBe(4);
+    expect(await save(track(1))).toBe(4);
     setDirectAvailable(false);
     expect(asked.map((url) => url.replace(/^.*\?v=[^&]*/, ""))).toEqual(["&offline=1&direct=1", "&offline=1"]);
   });
@@ -215,7 +216,7 @@ describe("offline files", () => {
       if (input.includes("/stream")) asked.push(input);
       return new Response(null, { status: 503 });
     }));
-    for (const id of [1, 2, 3, 4]) await expect(saveTrack(track(id))).rejects.toThrow();
+    for (const id of [1, 2, 3, 4]) await expect(save(track(id))).rejects.toThrow();
     setDirectAvailable(false);
     expect(asked).toHaveLength(4);
     expect(asked.every((url) => url.includes("direct=1"))).toBe(true);
@@ -224,7 +225,7 @@ describe("offline files", () => {
   it("throws ApiError with unknown_error when the stream is not ok", async () => {
     installFakeCaches();
     stubFetch({ "GET /api/tracks/1/stream": () => errorResponse(404, "track_not_found") });
-    await expect(saveTrack(track(1))).rejects.toMatchObject({
+    await expect(save(track(1))).rejects.toMatchObject({
       status: 404,
       code: "unknown_error",
     });
@@ -546,7 +547,6 @@ describe("offline sync", () => {
     await syncOffline();
     await disableSource("playlist:1");
     await clearOffline();
-    expect(await saveTrack(track(1))).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(offlineSupported()).toBe(false);
     expect(useOffline.getState().sources).toEqual([]);
@@ -662,7 +662,8 @@ describe("albums and single tracks", () => {
   });
 
   it("an album that is gone is removed, a track of two sources stays while one wants it", async () => {
-    installFakeCaches();
+    const audio = await installFakeCaches().open(AUDIO_CACHE);
+    for (const id of ["vid1", "vid2"]) await audio.put(offlineAudioUrl(id), new Response("song"));
     useOffline.setState({
       userId: 1,
       sources: [

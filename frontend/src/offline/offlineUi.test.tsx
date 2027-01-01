@@ -324,6 +324,7 @@ describe("DownloadsSection", () => {
       ],
       available: new Set(["vid00000001", "vid00000003"]),
       bytes: { vid00000001: 1536, vid00000002: 2048 },
+      missing: 1,
       status: "syncing",
     });
 

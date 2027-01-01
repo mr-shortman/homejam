@@ -15,6 +15,10 @@ export interface OfflineStoreState {
   /** The folder the songs lie in, null for the storage of the browser. */
   folder: string | null;
   access: PlaceAccess;
+  /** Files that still have to be loaded. More than what cannot be played yet: in a folder a song may get another format. */
+  missing: number;
+  /** Songs whose file could not be played. The next sync loads them again. */
+  broken: ReadonlySet<string>;
   markMissing: (youtubeId: string) => void;
 }
 
@@ -26,13 +30,15 @@ export const useOffline = create<OfflineStoreState>()((set) => ({
   status: "idle",
   folder: null,
   access: "ok",
+  missing: 0,
+  broken: new Set<string>(),
   markMissing: (youtubeId) =>
     set((state) => {
       const available = new Set(state.available);
       available.delete(youtubeId);
       const bytes = { ...state.bytes };
       delete bytes[youtubeId];
-      return { available, bytes };
+      return { available, bytes, broken: new Set(state.broken).add(youtubeId) };
     }),
 }));
 
@@ -66,15 +72,4 @@ export function wantedTracks(sources: OfflineSource[]): Map<string, Track> {
     }
   }
   return wanted;
-}
-
-export function missingTracks(
-  sources: OfflineSource[],
-  available: ReadonlySet<string>,
-): Track[] {
-  const missing: Track[] = [];
-  for (const track of wantedTracks(sources).values()) {
-    if (!available.has(track.youtube_id)) missing.push(track);
-  }
-  return missing;
 }

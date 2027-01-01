@@ -5,7 +5,6 @@ import { checkConnection, useConnection } from "../lib/connection";
 import type { AlbumDetail, Playlist, PlaylistDetail, Track } from "../lib/types";
 import {
   clearFiles,
-  deleteTrack,
   offlineSupported,
   readState,
   saveCovers,
@@ -16,9 +15,11 @@ import {
   type OfflineState,
 } from "./files";
 import { coverId } from "../tracks/coverId";
-import { accessTo, currentPlace, hasSongsToMove, moveSongs, storedIds } from "./places";
+import { folderNames, useSongFormat } from "./format";
+import { downloadPaths } from "./names";
+import { accessTo, currentPlace, plainPath, readPlaces, storedIds, workerKnowsNames } from "./places";
+import { Shelf } from "./shelf";
 import {
-  missingTracks,
   setOfflineLoading,
   useOffline,
   wantedTracks,
@@ -141,44 +142,65 @@ function removeSource(key: string): void {
   useOffline.setState({ sources });
 }
 
-async function deleteUnwanted(): Promise<void> {
-  const wanted = wantedTracks(useOffline.getState().sources);
-  for (const id of [...useOffline.getState().available]) {
-    if (wanted.has(id)) continue;
-    try {
-      await deleteTrack(id);
-    } catch {
-      continue;
-    }
-    const current = useOffline.getState();
-    const available = new Set(current.available);
-    available.delete(id);
-    const bytes = { ...current.bytes };
-    delete bytes[id];
-    useOffline.setState({ available, bytes });
-  }
+/** The files the user wants in the current place, by path. */
+function wantedFiles(shelf: Shelf): Map<string, Track> {
+  const { sources } = useOffline.getState();
+  if (!shelf.isPlain) return downloadPaths(sources, useSongFormat.getState().format, folderNames());
+  return new Map([...wantedTracks(sources)].map(([id, track]) => [plainPath(id), track]));
 }
 
-async function downloadMissing(): Promise<OfflineStatus | null> {
+/** Shows what is here now. */
+function report(shelf: Shelf): void {
+  const known = useOffline.getState().bytes;
+  const stored = shelf.stored();
+  const bytes = Object.fromEntries([...stored].map(([id, size]) => [id, size ?? known[id] ?? 0]));
+  useOffline.setState({ available: new Set(stored.keys()), bytes, missing: shelf.missing().length });
+}
+
+function want(shelf: Shelf): Map<string, Track> {
+  const wanted = wantedFiles(shelf);
+  shelf.want(new Map([...wanted].map(([path, track]) => [path, track.youtube_id])));
+  return wanted;
+}
+
+/** Copies, renames and deletes. Needs no network, so it also runs in the offline mode. False when there is no room for it. */
+async function tidy(shelf: Shelf): Promise<boolean> {
+  want(shelf);
+  try {
+    await shelf.settle();
+  } catch (error) {
+    if (isQuotaError(error)) return false;
+    // The rest is still where it was; the next sync goes on.
+  } finally {
+    report(shelf);
+  }
+  return true;
+}
+
+async function downloadMissing(shelf: Shelf): Promise<OfflineStatus | null> {
   const failed = new Set<string>();
   let saved = 0;
+  let { sources } = useOffline.getState();
+  let wanted = want(shelf);
   while (true) {
-    const { sources, available } = useOffline.getState();
-    const track = missingTracks(sources, available).find(
-      (candidate) => !failed.has(candidate.youtube_id),
-    );
-    if (!track) break;
+    if (useOffline.getState().sources !== sources) {
+      ({ sources } = useOffline.getState());
+      wanted = want(shelf);
+    }
+    const next = shelf.missing().find(([, id]) => !failed.has(id));
+    const track = next && wanted.get(next[0]);
+    if (!next || !track) break;
     try {
       download = new AbortController();
-      const size = await saveTrack(track, download.signal);
-      const current = useOffline.getState();
-      const nextAvailable = new Set(current.available);
-      nextAvailable.add(track.youtube_id);
-      const nextBytes = { ...current.bytes, [track.youtube_id]: size };
-      useOffline.setState({ available: nextAvailable, bytes: nextBytes });
+      const size = await saveTrack(shelf, next[0], track, download.signal);
+      if (shelf.isPlain) {
+        useOffline.setState(({ bytes }) => ({ bytes: { ...bytes, [track.youtube_id]: size } }));
+      }
+      report(shelf);
       saved += 1;
       if (saved % 10 === 0) await saveStateSafe();
     } catch (error) {
+      report(shelf);
       if (isQuotaError(error)) return "full";
       if (error instanceof ApiError) {
         failed.add(track.youtube_id);
@@ -232,32 +254,45 @@ async function refreshSingles(sources: OfflineSource[]): Promise<void> {
   }
 }
 
-/** Needs no network, so it also runs in the offline mode. False when the new place is full. */
-async function moveToPlace(): Promise<boolean> {
-  if (!(await hasSongsToMove())) return true;
-  useOffline.setState({ status: "moving" });
+/** The files on this device, null when their folder cannot be reached. */
+async function openShelf(): Promise<Shelf | null> {
+  let shelf: Shelf | null;
   try {
-    await moveSongs();
-  } catch (error) {
-    if (isQuotaError(error)) return false;
-    // The rest is still where it was; the next sync goes on.
+    shelf = await Shelf.open();
+  } catch {
+    // The drive was removed just now.
+    shelf = null;
   }
-  return true;
+  if (shelf === null) return null;
+  const { broken } = useOffline.getState();
+  if (broken.size > 0) {
+    for (const id of broken) await shelf.forget(id);
+    useOffline.setState({ broken: new Set() });
+  }
+  return shelf;
 }
 
 async function runOnce(): Promise<void> {
   if (useOffline.getState().userId === null) return;
-  const { access } = useOffline.getState();
   await readPlace();
-  // The drive was connected or removed.
-  if (useOffline.getState().access !== access) useOffline.setState({ available: await storedIds() });
-  if (!(await moveToPlace())) {
-    useOffline.setState({ status: "full" });
+  const shelf = await openShelf();
+  if (shelf !== null && !shelf.isPlain && !(await workerKnowsNames())) {
+    // `useOfflineSync` goes on when the new one is there.
+    useOffline.setState({ available: new Set(shelf.stored().keys()) });
     return;
   }
+  if (shelf === null) {
+    // What lies in an earlier place still plays.
+    useOffline.setState({ available: await storedIds() });
+  } else {
+    if ((await readPlaces()).length > 1) useOffline.setState({ status: "moving" });
+    if (!(await tidy(shelf))) {
+      useOffline.setState({ status: "full" });
+      return;
+    }
+  }
   if (useConnection.getState().offlineMode) {
-    const { sources, available } = useOffline.getState();
-    useOffline.setState({ status: missingTracks(sources, available).length > 0 ? "paused" : "idle" });
+    useOffline.setState({ status: useOffline.getState().missing > 0 ? "paused" : "idle" });
     return;
   }
   useOffline.setState({ status: "syncing" });
@@ -291,9 +326,10 @@ async function runOnce(): Promise<void> {
       } catch {
         // Only warms the service worker cache.
       }
-      await deleteUnwanted();
+      const settled = shelf === null || (await tidy(shelf));
       await saveNewCovers(before);
-      stopped = useOffline.getState().access === "ok" ? await downloadMissing() : "paused";
+      stopped = shelf === null ? "paused" : settled ? await downloadMissing(shelf) : "full";
+      await shelf?.leaveEmpty();
     }
     await saveStateSafe();
   } finally {
@@ -400,6 +436,13 @@ export function useOfflineSync(userId: number | null): void {
     return () => {
       cancelled = true;
     };
+  }, [userId]);
+
+  useEffect(() => {
+    if (userId === null) return;
+    const goOn = () => void syncOffline();
+    navigator.serviceWorker?.addEventListener?.("controllerchange", goOn);
+    return () => navigator.serviceWorker?.removeEventListener?.("controllerchange", goOn);
   }, [userId]);
 
   useEffect(() => {

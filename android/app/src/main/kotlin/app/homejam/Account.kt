@@ -513,8 +513,10 @@ class Account(private val app: App, me: Me) {
     private fun take(me: Me) {
         // The default was changed in the web app: it counts again.
         if (me.importPrivate != this.me.importPrivate) importsPrivate = null
+        val hadSongFiles = this.me.hasSongFiles
         this.me = me
         settings.update(me)
+        if (me.hasSongFiles != hadSongFiles) downloads.formatChanged()
         engine.update()
     }
 
