@@ -37,7 +37,7 @@ function notReachable(message: string): ApiError {
 }
 
 /** Every request goes through here, so nothing leaves the device in the offline mode. */
-async function request<T>(method: string, path: string, body?: Json | FormData): Promise<T> {
+async function request<T>(method: string, path: string, body?: Json | FormData | Blob): Promise<T> {
   if (useConnection.getState().offlineMode) throw notReachable("The offline mode is on");
   const timeoutMs = timeoutOf(method, path);
   if (timeoutMs === null) return send<T>(method, path, body);
@@ -60,12 +60,12 @@ async function request<T>(method: string, path: string, body?: Json | FormData):
 async function send<T>(
   method: string,
   path: string,
-  body?: Json | FormData,
+  body?: Json | FormData | Blob,
   signal?: AbortSignal,
 ): Promise<T> {
   const init: RequestInit = { method, credentials: "same-origin", headers: { "X-Client-Id": clientId } };
   if (signal !== undefined) init.signal = signal;
-  if (body instanceof FormData) {
+  if (body instanceof FormData || body instanceof Blob) {
     init.body = body;
   } else if (body !== undefined) {
     init.body = JSON.stringify(body);
@@ -138,7 +138,7 @@ export const api = {
   /** Only from the server. */
   getFresh: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: Json | FormData) => request<T>("POST", path, body),
-  put: <T>(path: string, body?: Json | FormData) => request<T>("PUT", path, body),
+  put: <T>(path: string, body?: Json | FormData | Blob) => request<T>("PUT", path, body),
   patch: <T>(path: string, body?: Json) => request<T>("PATCH", path, body),
   delete: <T>(path: string, body?: Json) => request<T>("DELETE", path, body),
 };

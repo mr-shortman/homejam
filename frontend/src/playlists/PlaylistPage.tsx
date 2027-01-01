@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate, useParams } from "react-router";
-import { GitFork, ListX, Merge, MoreHorizontal, Pencil, Share2 } from "lucide-react";
+import { FileDown, GitFork, ListX, Merge, MoreHorizontal, Pencil, Share2 } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
@@ -50,6 +50,7 @@ const messages = defineMessages({
     options: "Playlist options",
     fork: "Fork playlist",
     merge: "Merge playlists",
+    export: "Export",
     sortCustom: "Custom order",
     sortAdded: "Date added",
     sortTitle: "Title",
@@ -75,6 +76,7 @@ const messages = defineMessages({
     options: "Playlist-Optionen",
     fork: "Playlist forken",
     merge: "Playlists zusammenfügen",
+    export: "Exportieren",
     sortCustom: "Eigene Reihenfolge",
     sortAdded: "Hinzugefügt",
     sortTitle: "Titel",
@@ -182,6 +184,12 @@ export function PlaylistPage() {
     ...(detail.is_owner ? [editItem] : []),
     { label: t("fork"), icon: <GitFork size={16} aria-hidden="true" />, onSelect: () => setForkOpen(true), disabled: !online },
     { label: t("merge"), icon: <Merge size={16} aria-hidden="true" />, onSelect: () => setMergeOpen(true), disabled: !online },
+    {
+      label: t("export"),
+      icon: <FileDown size={16} aria-hidden="true" />,
+      onSelect: () => navigate(`/settings/exchange?playlist=${playlistId}`),
+      disabled: !online || detail.entries.length === 0,
+    },
   ];
 
   return (

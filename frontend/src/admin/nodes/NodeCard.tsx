@@ -26,6 +26,7 @@ const messages = defineMessages({
     loadsRefused: "Loads no music: LOAD_MUSIC is not true on the node.",
     songs: "{count} songs · {size}",
     songsWaiting: "{count} to come ({size})",
+    songsDisk: "This much is faster on a disk: ./setup.sh disk-for-node on the server, then ./setup.sh fill-node on the node.",
     songsLeaving: "Is being emptied: {count} songs still come back.",
     songsEmpty: "Emptied. You can remove it now.",
     keep: "Keep this node",
@@ -77,6 +78,7 @@ const messages = defineMessages({
     loadsRefused: "Lädt keine Musik: Auf der Node steht LOAD_MUSIC nicht auf true.",
     songs: "{count} Songs · {size}",
     songsWaiting: "{count} kommen noch ({size})",
+    songsDisk: "So viel geht auf einer Platte schneller: ./setup.sh disk-for-node auf dem Server, dann ./setup.sh fill-node auf der Node.",
     songsLeaving: "Wird geleert: {count} Songs kommen noch zurück.",
     songsEmpty: "Geleert. Du kannst sie jetzt entfernen.",
     keep: "Node behalten",
@@ -298,6 +300,9 @@ function Load({ load }: { load: MusicLoad }) {
   return <p className="text-xs text-text-muted tabular-nums">{texts[load.state]}</p>;
 }
 
+/** A day at 1 MB/s: from here on a walk with a disk is faster than the line of a home. */
+const DISK_BYTES = 80 * 1024 ** 3;
+
 /** Copies of songs that can be played, and whether listeners get them from there. */
 function Songs({ node }: { node: BackupNode }) {
   const t = useT(messages);
@@ -319,6 +324,7 @@ function Songs({ node }: { node: BackupNode }) {
       music.songs === 0 && !node.keeps_music && t("songsOff"),
     ].filter(Boolean);
     if (facts.length > 0) lines.push(facts.join(" · "));
+    if (music.waiting_bytes >= DISK_BYTES) lines.push(t("songsDisk"));
   }
   if (music.reach === "ok") {
     lines.push([t("reach_ok"), music.listeners > 0 && t("listeners", { count: count(music.listeners) })].filter(Boolean).join(" · "));

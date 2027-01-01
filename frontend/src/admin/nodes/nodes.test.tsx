@@ -388,6 +388,7 @@ describe("NodesSection", () => {
     [{ listeners: 3 }, {}, /^Sends songs directly to listeners · 3 listening$/],
     [{ reach: "no_answer" }, {}, /^Listeners cannot reach it: https:\/\/b\.example does not answer/],
     [{ takes: null, songs: 0 }, {}, /KEEP_MUSIC is not set/],
+    [{ waiting: 9000, waiting_bytes: 600 * 1024 ** 3 }, {}, /^This much is faster on a disk/],
     [{ waiting: 5 }, { leaving: true }, /^Is being emptied: 5 songs still come back/],
   ])("says what a node has of the songs: %o", async (music, more, expected) => {
     mockFetch({ ...admin, "GET /api/nodes": () => state([node({ music: songs(music), ...more })]) });

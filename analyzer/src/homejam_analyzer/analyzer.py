@@ -2,18 +2,14 @@
 
 import contextlib
 import logging
-import os
-import shutil
-import tempfile
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from pathlib import Path
+from collections.abc import Callable
 
 import httpx
 
+from homejam_analyzer.ahead import Ahead, working_folder
 from homejam_analyzer.audio import AudioError
 from homejam_analyzer.models import Listener, Models, NotEnoughMemory
 from homejam_analyzer.server import Refused, Server, SongGone
@@ -22,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 # Few at a time: what is reserved here nobody else can do, and new songs come first with every request.
 BATCH = 5
+# So many of them wait for the next request: then its songs are loading while these are listened to.
+LEFT_OVER = 2
 IDLE_S = 60
 # Without a connection: 5 s, 10 s, 20 s, … up to 5 minutes.
 FIRST_PAUSE_S = 5
@@ -30,25 +28,6 @@ LONGEST_PAUSE_S = 300
 MODEL_PAUSE_S = 300
 # After this time without a song the memory goes back to the system.
 UNLOAD_AFTER_S = 120
-
-
-FOLDER = "homejam-analyzer-"
-
-
-@contextmanager
-def working_folder() -> Iterator[Path]:
-    """Songs are only here while the analyzer listens to them."""
-    with tempfile.TemporaryDirectory(prefix=f"{FOLDER}{os.getpid()}-") as folder:
-        yield Path(folder)
-
-
-def delete_leftovers() -> None:
-    """What an analyzer that was killed could not delete itself."""
-    for folder in Path(tempfile.gettempdir()).glob(f"{FOLDER}*"):
-        pid = folder.name.removeprefix(FOLDER).partition("-")[0]
-        # In a container every start has the same number.
-        if pid.isdecimal() and (int(pid) == os.getpid() or not Path(f"/proc/{pid}").exists()):
-            shutil.rmtree(folder, ignore_errors=True)
 
 
 class Analyzer:
@@ -60,6 +39,7 @@ class Analyzer:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._server = server
+        self._ahead = Ahead(server)
         self._models = models
         self._stop = stop
         self._clock = clock
@@ -87,6 +67,7 @@ class Analyzer:
                     self._stop.wait(pause)
                     pause = min(pause * 2, LONGEST_PAUSE_S)
         finally:
+            self._ahead.close()
             self._unload()
 
     def step(self) -> bool:
@@ -107,6 +88,8 @@ class Analyzer:
                 self._block(key)
                 logger.warning("%s Next try in %d minutes.", error, MODEL_PAUSE_S // 60)
             except (Refused, httpx.HTTPError):
+                # The other songs have most likely failed the same way.
+                self._ahead.clear()
                 raise
             except Exception:
                 # For example a download from Hugging Face that broke off. The other model may still work.
@@ -115,16 +98,23 @@ class Analyzer:
         return False
 
     def _block(self, key: str) -> None:
+        self._ahead.clear()
         self._unload()
         self._blocked_until[key] = self._clock() + MODEL_PAUSE_S
 
     def _batch(self, key: str) -> bool:
         work = self._server.work(key, BATCH)
+        self._ahead.want(work.audio_ids)
+        # The server hands out the ones that are left over again, together with the next songs. Songs that it
+        # cannot send do not count: they would come first every time.
+        enough = BATCH - LEFT_OVER if len(work.audio_ids) == BATCH else BATCH
+        done = 0
         for index, audio_id in enumerate(work.audio_ids):
-            if self._stop.is_set():
+            if self._stop.is_set() or done == enough:
                 break
             started = self._clock()
             if self._song(key, audio_id):
+                done += 1
                 self._pace.add(key, self._clock() - started, work.remaining - index - 1)
             self._last_song = self._clock()
         return bool(work.audio_ids)
@@ -132,9 +122,7 @@ class Analyzer:
     def _song(self, key: str, audio_id: str) -> bool:
         listener = self._load(key)
         try:
-            with working_folder() as folder:
-                file = folder / "song.m4a"
-                self._server.load(audio_id, file)
+            with self._ahead.song(audio_id) as file:
                 result = listener.listen(file)
             self._server.store(audio_id, key, result)
             return True

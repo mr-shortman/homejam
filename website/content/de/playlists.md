@@ -2,7 +2,7 @@
 title: Playlists
 description: Anlegen, teilen, zusammen füllen.
 also: playlist, playlist erstellen, mixtape, wiedergabeliste
-source: f41a264012bd
+source: eeb6cfb44e92
 ---
 ![Eine Playlist mit ihren Songs](playlist)
 
@@ -43,6 +43,11 @@ Zieh Songs am Griff, um sie zu ordnen. Sortieren nach Datum, Titel, Künstler, A
 | [[Playlists zusammenfügen]] | Mehrere in eine neue oder in diese. Die Quellen bleiben, nichts steht doppelt da |
 
 Kopierte Songs behalten das Datum, an dem sie hinzugefügt wurden.
+
+## Mitnehmen {#export}
+::also playlist exportieren, playlist als datei, m3u, sicherung einer playlist
+
+[[Exportieren]] im Menü einer Playlist macht eine Datei für [andere Apps oder ein anderes Homejam](import-export#export), mit oder ohne die Songs.
 
 ## Name, Bild, löschen {#edit}
 ::also playlist cover, playlist umbenennen, beschreibung, playlist löschen

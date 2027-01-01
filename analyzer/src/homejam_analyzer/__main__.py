@@ -8,7 +8,8 @@ import threading
 import time
 import warnings
 
-from homejam_analyzer.analyzer import Analyzer, delete_leftovers
+from homejam_analyzer.ahead import delete_leftovers
+from homejam_analyzer.analyzer import Analyzer
 from homejam_analyzer.config import ConfigError, load_config
 from homejam_analyzer.server import Server
 

@@ -13,6 +13,7 @@ const messages = defineMessages({
     playback: "Playback",
     devices: "Devices",
     offline: "Offline",
+    exchange: "Import and export",
     account: "Account",
     admin: "Admin",
     attention: "needs your attention",
@@ -23,13 +24,14 @@ const messages = defineMessages({
     playback: "Wiedergabe",
     devices: "Geräte",
     offline: "Offline",
+    exchange: "Import und Export",
     account: "Konto",
     admin: "Verwaltung",
     attention: "braucht dich",
   },
 });
 
-export const SETTINGS_SECTIONS = ["appearance", "playback", "devices", "offline", "account"] as const;
+export const SETTINGS_SECTIONS = ["appearance", "playback", "devices", "offline", "exchange", "account"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 interface SettingsLayoutProps {

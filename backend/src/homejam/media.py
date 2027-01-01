@@ -310,6 +310,37 @@ def to_m4a(
     os.replace(part, dest)
 
 
+def to_small_mono(src: Path, dest: Path) -> None:
+    """What the models of an analyzer hear of a song: one channel, at most 24 kHz. Without tags. They notice
+    the noise of an encoder more than people do: with 64 kbit/s their results are other ones (measured)."""
+    run_ffmpeg(
+        [
+            *_AUDIO_INPUT,
+            "-i",
+            str(src),
+            "-vn",
+            "-map",
+            "0:a:0",
+            "-ac",
+            "1",
+            "-ar",
+            "24000",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "96k",
+            "-aac_coder",
+            "fast",
+            *_STRIP_METADATA,
+            "-movflags",
+            "+faststart",
+            "-f",
+            "mp4",
+            str(dest),
+        ]
+    )
+
+
 def to_flac(
     src: Path,
     dest: Path,

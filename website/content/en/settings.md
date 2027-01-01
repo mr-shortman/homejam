@@ -46,6 +46,11 @@ The round button with your initial at the top right opens the settings. What con
 | [[Download only over Wi-Fi]] | Phone apps: saves your data plan |
 | [[Android app]], [[Install app]] | [Get the apps](apps) |
 
+## Import and export {#exchange}
+::also import setting, export setting, data export
+
+Bring music and lists from other apps, or [take your own along](import-export).
+
 ## Account {#account}
 ::also log out, change server, password setting, private setting, token
 

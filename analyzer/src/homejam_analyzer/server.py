@@ -1,6 +1,7 @@
 """The server, as the analyzer sees it. The analyzer always calls; nobody can reach it from outside."""
 
 import hashlib
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -62,10 +63,13 @@ class Server:
         answer = self._check(self._http.post("/work", json={"model": model, "limit": limit})).json()
         return Work(answer["audio_ids"], answer["remaining"])
 
-    def load(self, audio_id: str, target: Path) -> None:
+    def load(self, audio_id: str, target: Path, dropped: threading.Event) -> None:
+        """Safe to call from several threads. Ends early when nobody wants the song any more."""
         with self._http.stream("GET", f"/audio/{audio_id}") as response, target.open("wb") as file:
             self._check(response)
             for chunk in response.iter_bytes():
+                if dropped.is_set():
+                    return
                 file.write(chunk)
 
     def store(self, audio_id: str, model: str, result: Result) -> None:

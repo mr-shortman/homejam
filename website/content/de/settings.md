@@ -2,7 +2,7 @@
 title: Jede Einstellung erklärt
 description: Alle Schalter der App, in ihrer Reihenfolge.
 also: einstellungen, optionen, schalter, konfiguration der app
-source: 2c5ff9a03959
+source: cbd6f8c565d3
 ---
 Der runde Knopf mit deinem Anfangsbuchstaben oben rechts öffnet die Einstellungen. Was dein Konto betrifft, gilt auf allen Geräten, was ein Gerät betrifft, bleibt dort.
 
@@ -46,6 +46,11 @@ Der runde Knopf mit deinem Anfangsbuchstaben oben rechts öffnet die Einstellung
 | [[Downloads auf diesem Gerät]] | Was da ist und wie viel Platz es braucht |
 | [[Nur im WLAN herunterladen]] | Handy-Apps: spart Datenvolumen |
 | [[Android-App]], [[App installieren]] | [Die Apps holen](apps) |
+
+## Import und Export {#exchange}
+::also import einstellung, export einstellung, daten exportieren
+
+Musik und Listen aus anderen Apps holen, oder [die eigenen mitnehmen](import-export).
 
 ## Konto {#account}
 ::also abmelden, server wechseln, passwort einstellung, privat einstellung, token

@@ -95,6 +95,7 @@ Before upgrading from SQLite or the older music layout, make a [full backup](doc
 | `./setup.sh backup` | Everything into one file now, or every night encrypted to another disk or computer |
 | `./setup.sh move` | Move the database or the music to another disk, for example to an SSD and an HDD |
 | `./setup.sh restore FILE` | Bring a backup back, also on a new computer. `restore node` takes it from a [node](docs/nodes.md) |
+| `./setup.sh disk-for-node FOLDER` | Write the songs for a [node](docs/nodes.md#the-first-copy-on-a-disk) to an external disk. `fill-node FOLDER` takes them over there |
 | `./setup.sh status` | What runs, address, free space |
 | `./setup.sh logs` | What the server says, `logs bridge` for one part |
 | `./setup.sh server` | Change the address, folders and limits |

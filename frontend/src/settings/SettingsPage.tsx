@@ -12,6 +12,7 @@ import { api } from "../lib/api";
 import { formatRelative } from "../lib/format";
 import { useConnection } from "../lib/connection";
 import { DownloadsSection } from "../offline/DownloadsSection";
+import { ExchangeSection } from "../exchange/ExchangeSection";
 import { OfflineModeSetting } from "../offline/OfflineModeSetting";
 import type { Me, SessionInfo } from "../lib/types";
 import { desktopShell } from "../desktop/shell";
@@ -185,6 +186,7 @@ export function SettingsPage() {
           {!desktopShell() && <AppSection />}
         </>
       )}
+      {section === "exchange" && <ExchangeSection />}
       {section === "account" && (
         <>
           <section className="card flex items-center gap-4">
