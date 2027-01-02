@@ -2,7 +2,8 @@
 import { Pause, Play, Plus } from "lucide-react";
 import { defineMessages, useT } from "../i18n";
 import { youtubeMusicUrl } from "../lib/youtube";
-import type { YtMusicTrack } from "../lib/types";
+import type { Track, YtMusicTrack } from "../lib/types";
+import { partySync } from "../party/sync";
 import { Button, IconButton, type ButtonSize } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { playList, useInstant, useIsCurrent, useIsLoading, type InstantSong } from "./instant";
@@ -25,10 +26,17 @@ const messages = defineMessages({
   },
 });
 
-type Song = InstantSong & { youtube_id?: string | null };
+type Song = InstantSong & { youtube_id?: string | null; track?: Track | null };
 
 function request({ url, title, artists, album, channel, duration_s }: Song): InstantSong {
   return { url, title, artists, album, channel, duration_s };
+}
+
+/** Adds the song to the queue of everybody. One of the library needs no search. */
+function add(song: Song, now = false): void {
+  if (!song.track) void useInstant.getState().addToParty(request(song), now);
+  else if (now) void partySync.playNow(song.track);
+  else usePlayer.getState().playContext([song.track], 0, { type: "tracks", id: null });
 }
 
 export function useInParty(): boolean {
@@ -40,7 +48,7 @@ export function useInParty(): boolean {
  */
 export function InstantTitle({ song, onPlay }: { song: Song; onPlay?: () => void }) {
   const t = useT(messages);
-  const { play, addToParty } = useInstant.getState();
+  const { play } = useInstant.getState();
   const inParty = useInParty();
   const isCurrent = useIsCurrent(song);
   const isPlaying = usePlayer((state) => isCurrent && state.isPlaying);
@@ -54,7 +62,7 @@ export function InstantTitle({ song, onPlay }: { song: Song; onPlay?: () => void
       aria-label={t(adds ? "addToParty" : isPlaying ? "pause" : "play", { title })}
       onClick={() => {
         if (isCurrent) usePlayer.getState().toggle();
-        else if (inParty) void addToParty(request(song));
+        else if (inParty) add(song);
         else if (onPlay) onPlay();
         else void play(request(song));
       }}
@@ -67,9 +75,8 @@ export function InstantTitle({ song, onPlay }: { song: Song; onPlay?: () => void
 /** Only in a party, where a tap on the song does not play it at once. */
 export function PlayNowButton({ song }: { song: Song }) {
   const t = useT(messages);
-  const { addToParty } = useInstant.getState();
   return (
-    <IconButton label={t("playNow", { title: song.title })} onClick={() => void addToParty(request(song), true)}>
+    <IconButton label={t("playNow", { title: song.title })} onClick={() => add(song, true)}>
       <Play size={18} fill="currentColor" aria-hidden="true" />
     </IconButton>
   );
@@ -120,7 +127,7 @@ export function PlayListButton({ songs, size = "lg" }: PlayListButtonProps) {
     <Button
       variant="primary"
       size={size}
-      disabled={songs.every((song) => song.youtube_id === null)}
+      disabled={songs.every((song) => !song.track && song.youtube_id === null)}
       onClick={() => playList(songs)}
     >
       {isLoading ? <Spinner className="size-5" /> : <Play size={20} fill="currentColor" aria-hidden="true" />}

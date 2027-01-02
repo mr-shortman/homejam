@@ -26,11 +26,21 @@ Songs that are in the library stand in their playlists at once. The others are s
 
 A ZIP archive with several of these files works as well.
 
-:::note What the history needs
-Only plays of songs in your library count. Import the file again when you have more of them: nothing is counted twice.
-:::
+Plays of songs in your library join your history. Import the file again when you have more of them: nothing is counted twice.
 
 **Playlists with the same name** get the new songs. If you would rather have a second one, choose [[Make new ones]].
+
+## Your history from Spotify {#history}
+::also spotify history, listening history, extended streaming history, better recommendations, endsong, streaming history json
+
+Homejam learns from it what you like. Songs you don't have count as well: nothing is downloaded for them, but your [mixes and suggestions](explore#lists) get better.
+
+1. Open [Spotify's privacy page](https://www.spotify.com/account/privacy/) and request the **extended streaming history**. It has everything you ever heard and takes up to 30 days. The account data comes sooner, but only has the last year.
+2. Spotify sends you an e-mail with a ZIP archive. Don't unpack it.
+3. Import it as described above and leave [[What you heard]] ticked.
+4. Choose [[See your mixes]].
+
+Other histories, for example from Last.fm, work the same way. Homejam only remembers how often you heard a song in which month. Nobody else sees it. To delete it, open [[Settings → Account]] and use [[Heard in other apps]].
 
 ## Export {#export}
 ::also export library, export playlist, download playlist with songs, usb stick, dj software, serato, traktor, scrobble to last.fm

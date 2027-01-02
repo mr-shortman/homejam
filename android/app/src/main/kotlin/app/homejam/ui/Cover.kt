@@ -66,6 +66,17 @@ fun PlaylistCover(list: Playlist, modifier: Modifier = Modifier, large: Boolean 
     }
 }
 
+/** The pictures of four songs of YouTube Music, or the first one. */
+@Composable
+fun RemoteCovers(urls: List<String>, modifier: Modifier = Modifier, shape: Shape = Shapes.card) {
+    if (urls.size < 4) return Remote(urls.firstOrNull(), modifier, shape)
+    Column(modifier.aspectRatio(1f).clip(shape)) {
+        for (row in urls.take(4).chunked(2)) {
+            Row(Modifier.weight(1f)) { for (url in row) Remote(url, Modifier.weight(1f), NoShape) }
+        }
+    }
+}
+
 private val NoShape = androidx.compose.ui.graphics.RectangleShape
 
 /** A picture from anywhere. The login goes only to the own server (`Api`). */

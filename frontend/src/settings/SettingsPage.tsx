@@ -23,6 +23,7 @@ import { CrossfadeSetting } from "./CrossfadeSetting";
 import { DesktopSection } from "./DesktopSection";
 import { DevicesSection } from "./DevicesSection";
 import { PrivateImportSetting } from "./PrivateImportSetting";
+import { HeardElsewhereSetting } from "./HeardElsewhereSetting";
 import { RadioHistorySetting } from "./RadioHistorySetting";
 import { RadioListSetting } from "./RadioListSetting";
 import { ServerSection } from "./ServerSection";
@@ -207,6 +208,7 @@ export function SettingsPage() {
           <AnalyzePrivateSetting user={user} />
           <RadioListSetting user={user} />
           <RadioHistorySetting />
+          <HeardElsewhereSetting />
           <section className="space-y-3">
             <h2>{t("password")}</h2>
             <form className="max-w-sm space-y-3" onSubmit={handlePasswordSubmit}>

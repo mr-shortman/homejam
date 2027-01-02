@@ -31,6 +31,22 @@ import Testing
         #expect(any.map { chosen in chosen.then?.contains { $0.title == chosen.title } } == false)
     }
 
+    @Test func aSongOfTheLibraryIsNamedByItsId() {
+        let mine = YtMusicTrack(youtubeId: "upload", title: "Mine", artists: ["Band"], track: track(9))
+        let start = ListStart([mine, song(2), mine])
+        #expect(start?.song.track?.id == 9)
+        #expect(start?.then.map(\.youtubeId) == ["video2", nil])
+        #expect(start?.then.map(\.trackId) == [nil, 9])
+    }
+
+    @Test func aListKnowsWhichWeekItIsFrom() throws {
+        func list(_ kind: String) -> ExploreList { ExploreList(id: 1, kind: kind, day: "2026-11-02", number: 1, artists: [], covers: []) }
+        let monday = try #require(list("week").date)
+        #expect(!list("week").isOfLastWeek(now: monday.addingTimeInterval(6.9 * 24 * 3600)))
+        #expect(list("week").isOfLastWeek(now: monday.addingTimeInterval(7 * 24 * 3600)))
+        #expect(!list("day").isOfLastWeek(now: monday.addingTimeInterval(8 * 24 * 3600)))
+    }
+
     @Test func anOlderServerHasNoCard() throws {
         #expect(try JSONDecoder().decode(HomeData.self, from: Data("{}".utf8)).exploreCovers == nil)
     }

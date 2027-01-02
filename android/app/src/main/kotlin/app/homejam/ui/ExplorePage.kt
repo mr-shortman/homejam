@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,6 +32,7 @@ import app.homejam.R
 import app.homejam.errorText
 import app.homejam.net.ApiException
 import app.homejam.net.Explore
+import app.homejam.net.ExploreList
 import app.homejam.net.Mix
 import app.homejam.net.MixRef
 import app.homejam.net.Mood
@@ -43,6 +45,9 @@ import app.homejam.net.escaped
 import app.homejam.net.youtubeUrl
 import app.homejam.player.PlayerRole
 import kotlinx.coroutines.delay
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /** So many songs stand there before the user asks for the others. */
 private const val SONGS_SHOWN = 10
@@ -74,14 +79,14 @@ fun ExploreCard(covers: List<String>) {
     }
 }
 
-/** What is not in the library yet. A tap plays it, the plus keeps it. */
+/** Mixes made for the user, and what is not in the library yet. A tap plays it, the plus keeps it. */
 @Composable
 fun ExplorePage() = Loaded<Explore>("/api/explore", "library", "radio") { today ->
     val account = LocalAccount.current
     val language = language()
     val moods = rememberAnswer<List<MoodGroup>>("/api/explore/moods?language=$language")
     var all by rememberSaveable { mutableStateOf(false) }
-    if (today.loading) {
+    if (today.loading || today.listsLoading) {
         LaunchedEffect(today) {
             while (true) {
                 delay(ASK_AGAIN_MS)
@@ -101,6 +106,15 @@ fun ExplorePage() = Loaded<Explore>("/api/explore", "library", "radio") { today 
             item("problem") { Trouble(ApiException(503, today.problem)) }
         } else if (today.songs.isEmpty()) {
             item("nothing") { Label(text(R.string.explore_nothing), Modifier.padding(16.dp), role = Role.MUTED) }
+        }
+        shelf("lists", { text(R.string.explore_lists) }, today.lists, { it.id.toString() }) { _, list -> ListTile(list) }
+        if (today.listsLoading) {
+            item("mixing") {
+                Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Spinner()
+                    Label(text(R.string.explore_mixing), role = Role.MUTED)
+                }
+            }
         }
         if (today.songs.isNotEmpty()) {
             item("songs-title") {
@@ -160,7 +174,7 @@ fun PlayListButton(songs: List<YtMusicTrack>, modifier: Modifier = Modifier) {
     val busy = account.instant.let { link -> link != null && songs.any { it.youtubeId != null && youtubeUrl(it.youtubeId) == link } }
     MainButton(
         text(R.string.play), { account.playList(songs) }, modifier, icon = Icons.PlayFilled, busy = busy,
-        enabled = account.connectivity.online && songs.any { it.youtubeId != null },
+        enabled = account.connectivity.online && songs.any { it.isAvailable },
     )
 }
 
@@ -184,6 +198,42 @@ private fun ArtistPanel(artist: NewArtist) {
     }
 }
 
+@Composable
+private fun listTitle(list: ExploreList): String = when {
+    list.isDay -> text(R.string.explore_day_mix, list.number)
+    list.isOfLastWeek() -> text(R.string.explore_last_week)
+    else -> text(R.string.explore_week)
+}
+
+/** Opens the list; the button on the cover plays it. */
+@Composable
+private fun ListTile(list: ExploreList) {
+    val account = LocalAccount.current
+    val ui = LocalUi.current
+    val key = "list ${list.id}"
+    val title = listTitle(list)
+    Tile(title, list.artists.joinToString(", "), Modifier.width(TILE_WIDTH), onClick = { ui.open(Route.ExploreList(list.id)) }) {
+        Box(it, Alignment.BottomEnd) {
+            RemoteCovers(list.covers, Modifier.fillMaxWidth())
+            PlayOnCover(title, key) { account.playExploreList(list.id, key) }
+        }
+    }
+}
+
+/** A party plays single songs only. */
+@Composable
+private fun PlayOnCover(title: String, key: String, play: () -> Unit) {
+    val account = LocalAccount.current
+    if (account.player.role == PlayerRole.PARTY) return
+    Box(Modifier.padding(8.dp)) {
+        if (account.instant == key) {
+            Box(Modifier.size(46.dp).ground(Role.ACCENT, Shapes.round), Alignment.Center) { Spinner(22.dp, Role.ON_ACCENT) }
+        } else {
+            IconButton(Icons.PlayFilled, "${text(R.string.play)}: $title", play, ground = Role.ACCENT, role = Role.ON_ACCENT)
+        }
+    }
+}
+
 /** Opens the album; the button on the cover plays it. */
 @Composable
 private fun ReleaseTile(release: NewRelease) {
@@ -196,18 +246,7 @@ private fun ReleaseTile(release: NewRelease) {
     ) {
         Box(it, Alignment.BottomEnd) {
             Remote(release.thumbnailUrl, Modifier.fillMaxWidth(), Shapes.card)
-            if (account.player.role != PlayerRole.PARTY) {
-                Box(Modifier.padding(8.dp)) {
-                    if (account.instant == key) {
-                        Box(Modifier.size(46.dp).ground(Role.ACCENT, Shapes.round), Alignment.Center) { Spinner(22.dp, Role.ON_ACCENT) }
-                    } else {
-                        IconButton(
-                            Icons.PlayFilled, "${text(R.string.play)}: ${release.title}", { account.playAlbum(release.browseId, key) },
-                            ground = Role.ACCENT, role = Role.ON_ACCENT,
-                        )
-                    }
-                }
-            }
+            PlayOnCover(release.title, key) { account.playAlbum(release.browseId, key) }
         }
     }
 }
@@ -247,5 +286,40 @@ fun MixPage(id: String) = Loaded<Mix>("/api/explore/mixes/${escaped(id)}?languag
         }
         item("note") { Label(text(R.string.explore_mix_note), Modifier.padding(16.dp), Type.second, Role.MUTED) }
         items(mix.songs.size, { "song-$it" }) { MusicTrackRow(mix.songs, it) }
+    }
+}
+
+/** A mix of the day or the songs of a week, to listen to, and to keep all of it as a playlist. */
+@Composable
+fun ExploreListPage(id: Long) = Loaded<ExploreList>("/api/explore/lists/$id", "library") { list ->
+    val account = LocalAccount.current
+    val title = listTitle(list)
+    val day = remember(list.day) { LocalDate.parse(list.day).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) }
+    var makesPlaylist by remember { mutableStateOf(false) }
+    ListPage(title) {
+        item("head") {
+            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().hero().padding(16.dp), Arrangement.spacedBy(16.dp)) {
+                Row(Modifier, Arrangement.spacedBy(16.dp), Alignment.Bottom) {
+                    RemoteCovers(list.covers, Modifier.size(124.dp))
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+                        Label(text(R.string.explore_lists), style = Type.second)
+                        Heading(title, style = Type.large, lines = 3)
+                        Label("${plural(R.plurals.tracks, list.songs.size)} · $day", style = Type.second)
+                    }
+                }
+                Label(list.artists.joinToString(", "), style = Type.second)
+                Row(Modifier, Arrangement.spacedBy(8.dp)) {
+                    PlayListButton(list.songs)
+                    QuietButton(text(R.string.radio_playlist), { makesPlaylist = true })
+                }
+            }
+        }
+        item("note") {
+            Label(text(if (list.isDay) R.string.explore_day_note else R.string.explore_week_note), Modifier.padding(16.dp), Type.second, Role.MUTED)
+        }
+        items(list.songs.size, { "song-$it" }) { MusicTrackRow(list.songs, it) }
+    }
+    if (makesPlaylist) {
+        PlaylistForm(text(R.string.explore_playlist_note), "$title · $day", { account.makePlaylist(list, it) }) { makesPlaylist = false }
     }
 }

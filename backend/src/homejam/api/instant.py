@@ -1,6 +1,8 @@
 """Hearing a song at once that is not in the library: it is borrowed like one of a radio and loaded before all
 others. Of a list the songs after it follow (`follow.py`)."""
 
+from __future__ import annotations
+
 import asyncio
 import time
 from collections.abc import Sequence
@@ -8,7 +10,7 @@ from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlalchemy.orm import Session, sessionmaker
 
 from homejam.api.imports import get_downloader, get_preview_cache
@@ -24,7 +26,7 @@ from homejam.radio_rules import RadioEntry
 from homejam.schemas import TrackOut, track_out
 from homejam.security import current_user
 from homejam.soundcloud import SoundcloudRef
-from homejam.visibility import is_visible
+from homejam.visibility import get_visible_track, is_visible
 from homejam.worker import Worker
 from homejam.youtube_url import VIDEO_ID_RE, UrlError
 
@@ -39,13 +41,20 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 
 
 class NextSongIn(BaseModel):
-    """A song of YouTube Music."""
+    """A song of YouTube Music, or a track of the library."""
 
-    youtube_id: str = Field(pattern=VIDEO_ID_RE.pattern)
+    youtube_id: str | None = Field(default=None, pattern=VIDEO_ID_RE.pattern)
+    track_id: int | None = Field(default=None, ge=0, le=2**63 - 1)
     title: Name
     artists: list[Name] = Field(min_length=1, max_length=50)
     album: Name | None = None
     duration_s: int | None = Field(default=None, ge=0, le=7 * 24 * 3600)
+
+    @model_validator(mode="after")
+    def _has_source(self) -> NextSongIn:
+        if self.youtube_id is None and self.track_id is None:
+            raise ValueError("youtube_id or track_id is needed")
+        return self
 
 
 class SongIn(BaseModel):
@@ -161,6 +170,24 @@ async def play_now(
     if out.status == "failed":
         raise AppError(422, out.error_code or "unknown_error", "The song could not be loaded")
     if out.status == "ready" and body.then is not None:
-        songs = [RadioEntry(**song.model_dump()) for song in body.then]
-        await run_in_threadpool(follow.remember, user_id, out.id, songs)
+        await run_in_threadpool(follow.remember, user_id, out.id, _entries(body.then))
     return out
+
+
+def _entries(songs: Sequence[NextSongIn]) -> list[RadioEntry]:
+    return [RadioEntry(**{**song.model_dump(), "youtube_id": song.youtube_id or ""}) for song in songs]
+
+
+class ThenIn(BaseModel):
+    track_id: int = Field(ge=0, le=2**63 - 1)
+    then: list[NextSongIn] = Field(max_length=MAX_NEXT)
+
+
+@router.post("/instant/then", status_code=204)
+def play_then(
+    body: ThenIn, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> None:
+    """What follows a track of the library in a list. The app plays the track itself at once, with the context
+    `explore` and its id."""
+    follow: FollowHub = request.app.state.follow
+    follow.remember(user.id, get_visible_track(db, body.track_id, user.id).id, _entries(body.then))

@@ -15,6 +15,7 @@ import app.homejam.net.ChangedEvent
 import app.homejam.net.Connectivity
 import app.homejam.net.CoverColor
 import app.homejam.net.KnownVersions
+import app.homejam.net.ExploreList
 import app.homejam.net.InstantSong
 import app.homejam.net.NextSong
 import app.homejam.net.YtMusicAlbum
@@ -781,28 +782,59 @@ class Account(private val app: App, me: Me) {
      */
     fun playList(songs: List<YtMusicTrack>, index: Int? = null) {
         if (player.role == PlayerRole.PARTY && index == null) return
-        val (song, following) = startOf(songs, index) ?: return
+        val (first, following) = startOf(songs, index) ?: return
+        // A party adds it to its queue.
+        if (first.track != null) return if (player.role == PlayerRole.PARTY) sync.playContext(listOf(first.track)) else playTrack(first.track, following)
+        val song = InstantSong.of(first) ?: return
         if (player.role == PlayerRole.PARTY) return addToParty(song, now = false)
         choose(song.url) { isWanted -> playFirst(song, following, isWanted) }
+    }
+
+    /** A song of the library plays at once. What follows it in the list comes from the server, like after any other. */
+    private fun playTrack(track: Track, following: List<NextSong>) {
+        forgetInstant()
+        sync.playContext(listOf(track), 0, PlayerContext(PlayerContext.EXPLORE, track.id))
+        attempt {
+            api.send("POST", "/api/instant/then", buildJsonObject {
+                put("track_id", track.id)
+                put("then", ApiJson.encodeToJsonElement(following))
+            })
+        }
+    }
+
+    /** Like [playAlbum], for a list made for the user. */
+    fun playExploreList(id: Long, key: String) = choose(key) { isWanted ->
+        val list: ExploreList = api.get("/api/explore/lists/$id")
+        val (first, following) = startOf(list.songs, null) ?: return@choose
+        if (!isWanted()) return@choose
+        if (first.track != null) playTrack(first.track, following)
+        else InstantSong.of(first)?.let { playFirst(it, following, isWanted) }
+    }
+
+    /** A new playlist with the songs of a list. The server imports those that are not in the library. */
+    suspend fun makePlaylist(list: ExploreList, name: String): Playlist {
+        val made: Playlist = api.request("POST", "/api/explore/lists/${list.id}/playlist", buildJsonObject { put("name", name) })
+        live.bump(listOf("library", "playlists"))
+        return made
     }
 
     /** Plays a list whose songs have to be looked up first; [key] stands in [instant] meanwhile. */
     fun playAlbum(id: String, key: String) = choose(key) { isWanted ->
         val album: YtMusicAlbum = api.get("/api/ytmusic/albums/${escaped(id)}")
-        val (song, following) = startOf(album.tracks, null) ?: return@choose
-        playFirst(song, following, isWanted)
+        val (first, following) = startOf(album.tracks, null) ?: return@choose
+        InstantSong.of(first)?.let { playFirst(it, following, isWanted) }
     }
 
     private suspend fun playFirst(song: InstantSong, following: List<NextSong>, isWanted: () -> Boolean) =
         if (me.canExplore) play(song.copy(then = following), isWanted) { PlayerContext(PlayerContext.EXPLORE, it.id) }
         else play(song, isWanted) { PlayerContext("search") }
 
-    private fun startOf(songs: List<YtMusicTrack>, index: Int?): Pair<InstantSong, List<NextSong>>? {
+    private fun startOf(songs: List<YtMusicTrack>, index: Int?): Pair<YtMusicTrack, List<NextSong>>? {
         val shuffle = player.state.shuffle
-        val available = songs.filter { it.youtubeId != null }
+        val available = songs.filter { it.isAvailable }
         val first = if (index != null) available.indexOf(songs[index]) else if (shuffle) available.indices.randomOrNull() ?: -1 else 0
         val song = available.getOrNull(first) ?: return null
-        return InstantSong.of(song)?.let { it to NextSong.after(first, available, shuffle) }
+        return song to NextSong.after(first, available, shuffle)
     }
 
     private fun choose(key: String, run: suspend (isWanted: () -> Boolean) -> Unit) {

@@ -313,7 +313,7 @@ def test_an_old_file_becomes_a_new_one_beside_the_library(
         db.flush()
         renew_file(engine, file)
         db.commit()
-    assert version_of(file) == "0037"
+    assert version_of(file) == "0038"
     reading = open_file(file)
     with Session(reading) as there, Session(engine) as here:
         assert there.scalars(select(Track)).one().artist.name == "Beyoncé"

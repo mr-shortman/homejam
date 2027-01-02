@@ -355,6 +355,8 @@ fun MusicTrackRow(song: YtMusicTrack) = MusicRow(song, null, true, null)
 @Composable
 fun MusicTrackRow(songs: List<YtMusicTrack>, index: Int, numbered: Boolean = false, swipes: Boolean = true) {
     val account = LocalAccount.current
+    val track = songs[index].track
+    if (track != null) return TrackRow(track) { account.playList(songs, index) }
     MusicRow(songs[index], if (numbered) index + 1 else null, swipes) { account.playList(songs, index) }
 }
 

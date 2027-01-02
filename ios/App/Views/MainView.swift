@@ -10,7 +10,7 @@ enum Route: Hashable {
     case musicAlbum(String), musicArtist(String)
     /// What is not in the library: songs and artists for today, moods and genres.
     case explore
-    case mood(String), mix(String)
+    case mood(String), mix(String), exploreList(Int)
     case imports, importDetail(Int), settings
 }
 
@@ -114,6 +114,7 @@ struct MainView: View {
                 case .explore: ExploreView()
                 case .mood(let id): MoodView(id: id)
                 case .mix(let id): MixView(id: id)
+                case .exploreList(let id): ExploreListView(id: id)
                 case .imports: ImportsView()
                 case .importDetail(let id): ImportView(id: id)
                 case .settings: SettingsView()

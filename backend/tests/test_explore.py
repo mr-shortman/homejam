@@ -50,6 +50,13 @@ class FakeMusic:
         self.error: YtMusicError | None = None
         self.radios: list[str] = []
         self.languages: list[str] = []
+        # What the search finds, by the title.
+        self.catalog: dict[str, YtmTrack] = {}
+        self.searches: list[str] = []
+
+    def search_songs(self, query: str) -> tuple[YtmTrack, ...]:
+        self.searches.append(query)
+        return tuple(song for title, song in self.catalog.items() if query.endswith(f"- {title}"))
 
     def _check(self) -> None:
         if self.error is not None:
@@ -215,11 +222,23 @@ def test_only_the_own_taste_counts(bob: Explorer) -> None:
     assert bob.music.radios == ["mine0000001"]
 
 
-def test_uploads_are_not_asked_about(bob: Explorer) -> None:
-    bob.song(1, "Mine", uploaded=True)
+def test_own_files_are_searched_for_unless_they_are_private(bob: Explorer) -> None:
+    bob.song(1, "Mine", uploaded=True, private_to=bob.id)
     page = bob.look()
     assert (page["loading"], page["songs"], page["problem"]) == (False, [], None)
-    assert bob.music.radios == []
+    bob.song(2, "Mine", uploaded=True)
+    bob.music.catalog["Mine 2"] = YtmTrack("found000002", "Mine 2", ("Mine",), None, 201, None)
+    assert bob.look()["loading"] is True
+    assert len(bob.look()["songs"]) == SONGS
+    assert set(bob.music.radios) == {"found000002"}
+    assert set(bob.music.searches) == {"Mine - Mine 2"}
+
+
+def test_own_files_that_nobody_knows(bob: Explorer) -> None:
+    bob.song(1, "Mine", uploaded=True)
+    assert bob.look()["loading"] is True
+    page = bob.look()
+    assert (page["loading"], page["songs"], page["problem"]) == (False, [], "ytmusic_not_found")
 
 
 def test_a_cut_song_asks_with_the_whole_one(bob: Explorer) -> None:
@@ -245,7 +264,11 @@ def test_the_app_hears_when_the_page_is_there(bob: Explorer) -> None:
     bob.song(1, "Mine")
     events = bob.bus.subscribe(bob.id, False)
     bob.look()
-    assert [event.data["topic"] for event in drain(events) if event.type == "changed"] == ["radio"]
+    assert [event.data["topic"] for event in drain(events) if event.type == "changed"] == [
+        # The page, and then its lists.
+        "radio",
+        "radio",
+    ]
 
 
 def test_the_page_is_ready_for_those_who_look_at_it(bob: Explorer) -> None:

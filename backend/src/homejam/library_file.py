@@ -178,7 +178,7 @@ def _type(there: TypeEngine[Any]) -> TypeEngine[Any]:
     """Types that both databases convert to the same values in Python."""
     if isinstance(there, sa.JSON):
         return sa.JSON(none_as_null=True)
-    for known in (sa.Boolean, sa.BigInteger, sa.Float, sa.DateTime, sa.LargeBinary, sa.String):
+    for known in (sa.Boolean, sa.BigInteger, sa.Float, sa.Date, sa.DateTime, sa.LargeBinary, sa.String):
         if isinstance(there, known):
             return known()
     raise TypeError(f"No type for {there!r}")

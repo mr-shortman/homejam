@@ -70,6 +70,11 @@ why. Names, fields and limits are in the code; when this document and the code d
 - **The explore page is the place for what is not in the library** (`explore.py`, decided 2026-12-29). It has a page of its own, to which a card
   on the home page leads: about 30 songs and eight artists for today, new releases, and the moods and genres of YouTube Music. The
   home page itself still suggests only what is there. What somebody explores is only for them: friends do not see it.
+- **It also has lists made for the user** (`explore_lists.py`, decided 2026-12-31): up to four mixes for the day, two thirds of them songs the user knows, and
+  one list for the week with new songs only. The songs that are not in the library are on loan like all of this page, until somebody keeps them or the whole list
+  as a playlist.
+- **What somebody heard in other apps counts as well** (`heard.py`, decided 2026-12-31), also for songs that are not in the library. It comes from an imported history, only
+  shapes what is suggested to this user, is loaded or searched for by nothing else, and can be deleted in the settings.
 - **After a song of a list the others play** (`follow.py`): of the explore page, a mix, and an album of YouTube Music. Two are loaded in
   advance, not the whole list as for a radio, because most lists are left after some songs. With only one, whoever skips quickly would
   run out of them, and "next" at the end of the queue begins it anew. In a party a tap adds only the one song: the queue belongs to everybody.
@@ -282,7 +287,8 @@ merged or backed up instead. In the web and the desktop app only.
   in five playlists should be checked once, and the same file again joins the review that is still open (`review.join`, by the
   content and not by the name). Songs that came another way meanwhile leave it. The rest is there at once; `SpotifyImport.plan` remembers where the others go, and `review.py`
   puts each one behind the song before it, also when the user changed the playlist meanwhile.
-- **Plays of unknown songs are left out,** not searched for: a history has thousands of songs that somebody heard once.
+- **Plays of unknown songs do not get into the history of the user,** and are not searched for: there are thousands of songs that somebody heard once.
+  They are only remembered for the suggestions (§6, `heard.py`).
 - **Hearts of artists count from the import on.** They are subscriptions (§1), and an old date would load the releases of years.
 - **Files arrive in pieces of 4 MB** and wait in the temporary folder, one per user. A restart forgets them, which costs an upload and nothing else.
 
@@ -665,6 +671,19 @@ shows it.
 - **The page stays the same for a day** (UTC) and is stored, because making it takes 25 to 30 requests and some seconds. It is made when somebody
   opens it, and prepared by the hourly tick for those who did in the last two weeks. For all others nothing is asked. Songs and artists
   come back only when nothing else is left, those from the longest ago first.
+- **What the user likes is one number per song** (`taste.py`): plays and likes here, and what an imported history says. A play counts half after six months, but
+  never less than 0.15 of a new one, otherwise the history of years would mean nothing. The root of it keeps a song that ran a hundred times from
+  standing for all others.
+- **A history is kept by months, not by plays** (`HeardSong.months`). That is enough for the taste and says less about somebody. The larger number of a month counts, so files that
+  overlap and the same file again change nothing. A song that is in the library is in there as well and in `PlayHistory`: `taste.py` takes the larger number here, too.
+- **Own files and songs heard elsewhere are searched for once on YouTube Music,** to ask for what goes with them. Private files never, because their titles would leave the server.
+- **The mixes follow from the radios of 16 songs of the user:** songs whose radios name the same artists belong together. That needs no genres, no analyzer
+  and no request besides the ones for the new songs. Groups that have nothing in common never become one mix, even if there are more than four; then the ones
+  the user hears most tend to have their turn. The numbers in `explore_lists.py` were measured with 20 artists of five genres.
+- **The lists are made after the page,** which nobody should wait for. Trouble with them only means that they are missing for a while.
+- **An import of a history throws away what was made today,** and what is being made right now (`renew`): the user looks at the page to see the difference.
+- **A song of the library plays at once,** the app only tells the server what follows it (`/api/instant/then`). `then` names songs of the library by their ids, because own files
+  have no video.
 - **The apps hear with the topic `radio` that it is there.** A topic of its own would be unknown to older apps. In case it gets lost they
   ask every five seconds.
 - **A mix is the radio of a playlist, not the playlist** (`YtMusicClient.mix`). Without an account the playlists for moods and genres contain
@@ -937,6 +956,7 @@ listeners. Moving the server to a faster line was no option.
 ## 12. Not yet tried on real devices
 
 - Explore page: on an iPhone, on a real Android phone, and how long it takes to make on the Raspberry Pi.
+- Lists of the explore page: the iOS views were never compiled, and nobody has looked at them in the Android app. The history of a real Spotify account.
 - Search results that play at once: in Safari on an iPhone as the very first sound after opening the app, and in the iOS app.
 - iPhone: controlling with the screen locked, commands in the background, transfer to an iPhone, waking up after 5 minutes of lock.
 - Chromecast, Sonos and DLNA: play, seek, volume, groups, takeover by the speaker's own app, and whether they go on to the next track by

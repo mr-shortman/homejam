@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, ClassVar
 
 from sqlalchemy import (
@@ -10,6 +10,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -45,6 +46,7 @@ SPOTIFY_SOURCES = ("link", "csv", "file")
 SPOTIFY_IMPORT_STATUSES = ("searching", "review", "imported")
 SEARCH_STATUSES = ("pending", "done", "failed")
 RADIO_RESULTS = ("heard", "skipped", "kept")
+EXPLORE_LISTS = ("day", "week")
 OUTPUT_KINDS = ("local", "cast", "sonos", "dlna", "snapcast")
 BACKUP_STATUSES = ("running", "done", "failed", "paused", "cancelled", "interrupted")
 
@@ -418,8 +420,52 @@ class ExplorePage(Base):
     # The last time the user looked at a new one: for others nothing is prepared.
     opened_at: Mapped[datetime] = mapped_column(DateTime)
     data: Mapped[dict[str, Any]] = mapped_column(JSON)
-    # Videos and channels of this page and of those before it, the newest last.
+    # Videos and channels of this page and of those before it, also of the lists, the newest last.
     shown: Mapped[list[str]] = mapped_column(JSON)
+    # When the mixes of the day were made, also when there was nothing to make them of.
+    lists_made_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class ExploreList(Base):
+    """A mix of the day or the list of the week (`explore_lists.py`)."""
+
+    __tablename__ = "explore_lists"
+    __table_args__ = (
+        UniqueConstraint("user_id", "kind", "day", "number", name="uq_explore_lists_place"),
+        _in_check("kind", EXPLORE_LISTS, "ck_explore_lists_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(TEXT)
+    # The Monday for the list of a week.
+    day: Mapped[date] = mapped_column(Date)
+    # The first mix is about what the user hears most.
+    number: Mapped[int]
+    # Names of artists it is about.
+    artists: Mapped[list[str]] = mapped_column(JSON)
+    # Either the id and the source of a track, or a song of YouTube Music.
+    songs: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+
+
+class HeardSong(Base):
+    """What a user heard in other apps, from a file they imported (`heard.py`), whether it is in the
+    library or not. Only for this user, and only to know what they like."""
+
+    __tablename__ = "heard_songs"
+    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_heard_songs_key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # Artist and title, normalized.
+    key: Mapped[str] = mapped_column(TEXT)
+    title: Mapped[str] = mapped_column(TEXT)
+    artist: Mapped[str] = mapped_column(TEXT)
+    album: Mapped[str | None] = mapped_column(TEXT)
+    # As the file says, or as it was found for the explore page.
+    youtube_id: Mapped[str | None] = mapped_column(TEXT)
+    # How often in which month: {"2024-05": 12}.
+    months: Mapped[dict[str, int]] = mapped_column(JSON)
 
 
 class Bridge(Base):

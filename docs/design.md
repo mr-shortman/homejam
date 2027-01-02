@@ -151,8 +151,10 @@ With "reduce motion" in the system nothing moves; colors change at once.
    cards; a card opens its page, only a single song plays. Then a wide card on the colored ground leads to the explore page, with some of its
    covers where there is room. New releases of liked artists follow, also those that are not in the library. Below stands "For you" with a title as large as the one of the page: songs like one that was
    heard, albums, songs never heard, songs to begin a radio with. A row without content is left out.
-18. **The explore page is for listening, not for collecting:** a tap on a song plays it and then the rest of its list, the plus keeps it. "New for you"
-   comes first with ten songs and a button for the others, then artists side by side, each with their best songs, new releases with a play
+18. **The explore page is for listening, not for collecting:** a tap on a song plays it and then the rest of its list, the plus keeps it. "Made for you"
+   comes first: the mixes of the day, then the list of this week and the one of last week, as cards with four pictures, some names of artists and a play button.
+   On the page of such a list songs of the library look like everywhere else in the phone apps, and in the web app they have a tick instead of the plus. "New for you"
+   follows with ten songs and a button for the others, then artists side by side, each with their best songs, new releases with a play
    button on the cover, and moods and genres as plain fields without colors of their own. While the songs are still being looked for, the
    rest of the page is there already.
 

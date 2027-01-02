@@ -56,9 +56,17 @@
     <string name="recently_played">Recently played</string>
     <string name="recent_artists">Recently heard artists</string>
     <string name="explore">Explore</string>
-    <string name="explore_note">New songs every day, artists like yours, moods and genres</string>
+    <string name="explore_note">Mixes made for you, new songs every day, artists like yours</string>
     <string name="explore_searching">Looking for songs that go with yours …</string>
     <string name="explore_nothing">Listen to some music first. Then you find songs here that go with it.</string>
+    <string name="explore_lists">Made for you</string>
+    <string name="explore_mixing">Putting your mixes together …</string>
+    <string name="explore_day_mix">Daily mix %d</string>
+    <string name="explore_week">Your week</string>
+    <string name="explore_last_week">Last week</string>
+    <string name="explore_day_note">Songs you know and some new ones that go with them. Tomorrow there are others.</string>
+    <string name="explore_week_note">Only songs you do not have yet. Every Monday there are others.</string>
+    <string name="explore_playlist_note">The songs of the list become a playlist of their own, which stays. What is not in your library yet is downloaded.</string>
     <string name="explore_songs">New for you</string>
     <string name="explore_songs_note">Not in your library, others every day</string>
     <string name="explore_all">Show all %d</string>
@@ -575,6 +583,7 @@
     <string name="error_sound_search_failed">The search by sound does not work right now. Try again later.</string>
     <string name="error_ytmusic_unavailable">YouTube Music could not be reached. Try again later.</string>
     <string name="error_ytmusic_rate_limited">YouTube Music is limiting requests right now. Try again in a few minutes.</string>
+    <string name="error_explore_list_not_found">This list is not there any more. Today there are new ones.</string>
     <string name="error_ytmusic_not_found">YouTube Music does not have this any more.</string>
     <string name="error_soundcloud_unavailable">SoundCloud could not be reached. Try again later.</string>
     <string name="error_too_many_borrowed">There are too many borrowed songs in your queue. Clear the queue and try again.</string>

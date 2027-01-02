@@ -217,6 +217,8 @@
     ],
     "endings": ["ungen", "ung", "ern", "est", "end", "en", "er", "em", "es", "et", "e", "n", "s", "t"],
     "cases": [
+      ["mix der woche", "explore#lists"],
+      ["spotify verlauf importieren", "import-export#history"],
       ["von SQLite umsteigen", "database#upgrade"],
       ["externen PostgreSQL Server verwenden", "database#external"],
       ["Datenbank ist leer", "database#startup"],

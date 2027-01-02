@@ -18,6 +18,7 @@ const LIBRARY_KEYS: QueryKey[] = [
   ["radio"],
   ["explore", "today"],
   ["explore", "mix"],
+  ["explore", "list"],
 ];
 
 /** Every query that may show data of the topic. */
@@ -36,7 +37,7 @@ export const TOPIC_KEYS: Record<Topic, QueryKey[]> = {
   spotify_imports: [["spotify-imports"], ["spotify-import"]],
   uploads: [["uploads"], ["music-folders"]],
   // Songs that are not in the library: the server also says with it that the explore page is there.
-  radio: [["radio"], ["explore", "today"]],
+  radio: [["radio"], ["explore", "today"], ["explore", "heard"]],
 };
 
 export class KnownVersions {

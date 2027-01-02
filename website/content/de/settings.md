@@ -2,7 +2,7 @@
 title: Jede Einstellung erklärt
 description: Alle Schalter der App, in ihrer Reihenfolge.
 also: einstellungen, optionen, schalter, konfiguration der app
-source: cbd6f8c565d3
+source: cb617248b0fc
 ---
 Der runde Knopf mit deinem Anfangsbuchstaben oben rechts öffnet die Einstellungen. Was dein Konto betrifft, gilt auf allen Geräten, was ein Gerät betrifft, bleibt dort.
 
@@ -62,6 +62,7 @@ Musik und Listen aus anderen Apps holen, oder [die eigenen mitnehmen](import-exp
 | [[Songs privat importieren]] | Vorgabe des Schalters bei [jedem Import](private) |
 | [[Meine privaten Songs analysieren lassen]] | Lässt die [Suche nach Klang](private#analyze) sie finden |
 | [[Radios bei den Playlists anzeigen]] | Aus blendet [alle Radios](radio#list) aus |
+| [[In anderen Apps gehört]] | Löscht den [importierten Hörverlauf](import-export#history). Steht nur da, wenn du einen hast |
 | [[Gedächtnis des Radios]] | Vergisst, was du [gehört und übersprungen](radio#learning) hast |
 | [[Passwort]] | [Ändern](accounts#password) |
 | [[Aktive Sitzungen]] | [Wo du angemeldet bist](accounts#sessions) |

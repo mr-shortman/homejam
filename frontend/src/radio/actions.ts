@@ -205,12 +205,12 @@ export function useKeepRadio() {
 }
 
 /** A new playlist with all songs of a radio, which keeps them. */
-export function useRadioPlaylist() {
+export function useRadioPlaylist(radio: Radio) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ radio, name }: { radio: Radio; name: string }) =>
+    mutationFn: (name: string) =>
       api.post<Playlist>(`/api/radios/${radio.seed_track_id}/playlist`, { name }),
-    onSuccess: (_, { radio }) => {
+    onSuccess: () => {
       markKept(radio);
       invalidateTrackCaches(queryClient);
     },

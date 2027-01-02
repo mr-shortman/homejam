@@ -166,6 +166,7 @@ describe("import", () => {
       likes: 0,
       plays: 60,
       plays_left_out: 0,
+      songs_heard: 60,
       albums: 0,
       albums_left_out: 0,
       artists: 0,

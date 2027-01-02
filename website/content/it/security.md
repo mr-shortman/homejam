@@ -2,7 +2,7 @@
 title: Sicurezza
 description: Come viene protetto il server e cosa spetta a te.
 also: sicuro, hacker, esposizione a internet, protezione, privacy
-source: ce43ce92c034
+source: f299bd128511
 ---
 ## Cosa fa Homejam da solo {#built-in}
 ::also forza bruta, limite richieste, protezioni, limite accessi
@@ -31,7 +31,7 @@ Homejam non raccoglie dati di telemetria. I servizi musicali esterni vedono l’
 
 | Servizio | Quando | Cosa |
 |---|---|---|
-| YouTube, YouTube Music | Ricerche, download, radio, Esplora e novità | Termini di ricerca, ID di brani e artisti |
+| YouTube, YouTube Music | Ricerche, download, radio, Esplora e novità | Termini di ricerca, ID di brani e artisti. Per Esplora anche i titoli dei tuoi file condivisi e dei brani delle [cronologie importate](import-export#history) |
 | SoundCloud | Ricerca, link e riproduzione | Termini di ricerca e link ai brani |
 | Spotify | Importazione di playlist, radio, Esplora e artisti simili | ID di playlist, brani o artisti, titoli e nomi degli artisti. Spotify fornisce suggerimenti, mai l’audio |
 | MusicBrainz, Cover Art Archive | CD, ricerca di una registrazione | ID del disco, ISRC, titolo e artista o ID della pubblicazione |

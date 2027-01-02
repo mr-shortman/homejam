@@ -49,6 +49,28 @@ function place(): string {
   return `${role === "party"} ${context.type} ${context.id}`;
 }
 
+/** The songs after the first one of a list, as the server takes them. */
+function followers(songs: YtMusicTrack[]) {
+  return songs
+    .filter((song) => song.artists.length > 0)
+    .slice(0, MAX_NEXT)
+    .map(({ youtube_id, title, artists, album, duration_s, track }) => ({
+      ...(track ? { track_id: track.id } : { youtube_id }),
+      title,
+      artists,
+      album,
+      duration_s,
+    }));
+}
+
+/** Plays a song of the library at once. What follows it in the list comes from the server, like after any other. */
+function playTrack(track: Track, then: YtMusicTrack[]): void {
+  usePlayer.getState().playContext([track], 0, { type: "explore", id: track.id });
+  api.post<void>("/api/instant/then", { track_id: track.id, then: followers(then) }).catch((error: unknown) => {
+    useToast.getState().show(errorMessage(error, useLocale.getState().locale));
+  });
+}
+
 export const useInstant = create<InstantState>()((set, get) => {
   /** Counts what the user chooses: only the last choice plays. */
   let choices = 0;
@@ -97,10 +119,7 @@ export const useInstant = create<InstantState>()((set, get) => {
       }),
     play: (song, then) =>
       choose(song.url, async (isWanted) => {
-        const following = then
-          ?.filter((next) => next.artists.length > 0)
-          .slice(0, MAX_NEXT)
-          .map(({ youtube_id, title, artists, album, duration_s }) => ({ youtube_id, title, artists, album, duration_s }));
+        const following = then && followers(then);
         for (let tries = 0; tries < MAX_TRIES && isWanted(); tries += 1) {
           const track = await api.post<Track>("/api/instant", { ...song, again: tries > 0, then: following });
           if (track.status !== "ready") continue;
@@ -113,9 +132,10 @@ export const useInstant = create<InstantState>()((set, get) => {
   };
 });
 
-type Source = { url: string; youtube_id?: string | null };
+type Source = { url: string; youtube_id?: string | null; track?: Track | null };
 
 function isFrom(track: Track, song: Source): boolean {
+  if (song.track) return track.id === song.track.id;
   // A cut has an id of its own.
   return track.soundcloud_url ? track.soundcloud_url === song.url : (track.cut?.source_id ?? track.youtube_id) === song.youtube_id;
 }
@@ -136,18 +156,25 @@ export function useIsCurrent(song: Source): boolean {
 export function playList(songs: YtMusicTrack[], index?: number): void {
   const { shuffle, role } = usePlayer.getState();
   if (role === "party" && index === undefined) return;
-  const available = songs.filter((song) => song.youtube_id !== null);
+  const available = songs.filter((song) => song.track || song.youtube_id !== null);
   const wanted = index === undefined ? undefined : songs[index];
   const first = wanted ? available.indexOf(wanted) : shuffle ? Math.floor(Math.random() * available.length) : 0;
   const song = available[first];
-  if (!song?.youtube_id) return;
+  if (!song) return;
+  const then = [...(shuffle ? available.slice(0, first) : []), ...available.slice(first + 1)];
+  if (song.track) {
+    // A party only adds it to its queue.
+    if (role === "party") usePlayer.getState().playContext([song.track], 0, { type: "tracks", id: null });
+    else playTrack(song.track, then);
+    return;
+  }
+  if (!song.youtube_id) return;
   const { title, artists, album, duration_s } = song;
   const instant = { url: youtubeMusicUrl(song.youtube_id), title, artists, album, duration_s };
   if (role === "party") {
     void useInstant.getState().addToParty(instant);
     return;
   }
-  const then = [...(shuffle ? available.slice(0, first) : []), ...available.slice(first + 1)];
   void useInstant.getState().play(instant, then);
 }
 

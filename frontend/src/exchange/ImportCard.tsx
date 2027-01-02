@@ -47,7 +47,7 @@ const messages = defineMessages({
     likes: "Liked songs",
     others: "Songs that are in none of these lists",
     plays: "What you heard",
-    playsHint: "{count} plays, {known} of them of songs in the library. Plays of songs you do not have are left out.",
+    playsHint: "{count} plays, {known} of them of songs in the library. The others count for your mixes and suggestions as well.",
     albums: "Favorite albums",
     albumsHint: "{count}. Only those that are in the library",
     artists: "Favorite artists",
@@ -66,7 +66,7 @@ const messages = defineMessages({
     extended: "Playlists with new songs: {count}",
     addedLikes: "Liked songs: {count}",
     addedPlays: "Plays: {count}",
-    leftPlays: "Plays left out, because the songs are not in the library: {count}. Import the file again once you have them, nothing is counted twice",
+    leftPlays: "Plays of songs that are not in the library: {count}. They only count for your mixes and suggestions",
     addedAlbums: "Favorite albums: {count}",
     leftAlbums: "Albums left out, because they are not in the library: {count}",
     addedArtists: "Favorite artists: {count}",
@@ -77,6 +77,7 @@ const messages = defineMessages({
     review: "Check matches",
     openPlaylist: "Open playlist",
     downloads: "Downloads",
+    explore: "See your mixes",
     mixed: "several formats",
     spotify: "your data from Spotify",
     takeout: "Google Takeout",
@@ -112,7 +113,7 @@ const messages = defineMessages({
     likes: "Lieblingssongs",
     others: "Songs, die in keiner dieser Listen sind",
     plays: "Hörverlauf",
-    playsHint: "{count} Wiedergaben, davon {known} von Songs in der Bibliothek. Die von Songs, die du nicht hast, fallen weg.",
+    playsHint: "{count} Wiedergaben, davon {known} von Songs in der Bibliothek. Auch die anderen zählen für deine Mixe und Vorschläge.",
     albums: "Lieblingsalben",
     albumsHint: "{count}. Nur die, die in der Bibliothek sind",
     artists: "Lieblingskünstler",
@@ -131,7 +132,7 @@ const messages = defineMessages({
     extended: "Playlists mit neuen Songs: {count}",
     addedLikes: "Lieblingssongs: {count}",
     addedPlays: "Wiedergaben: {count}",
-    leftPlays: "Weggelassene Wiedergaben, weil die Songs nicht in der Bibliothek sind: {count}. Importiere die Datei noch einmal, wenn du sie hast, nichts zählt doppelt",
+    leftPlays: "Wiedergaben von Songs, die nicht in der Bibliothek sind: {count}. Sie zählen nur für deine Mixe und Vorschläge",
     addedAlbums: "Lieblingsalben: {count}",
     leftAlbums: "Weggelassene Alben, weil sie nicht in der Bibliothek sind: {count}",
     addedArtists: "Lieblingskünstler: {count}",
@@ -141,6 +142,7 @@ const messages = defineMessages({
     reviewSongs: "Songs, die gerade gesucht werden: {count}. Prüfe die Treffer, dann kommen sie in ihre Playlists.",
     review: "Treffer prüfen",
     openPlaylist: "Playlist öffnen",
+    explore: "Deine Mixe ansehen",
     downloads: "Downloads",
     mixed: "mehrere Formate",
     spotify: "deine Daten von Spotify",
@@ -518,6 +520,11 @@ function Done({ result, discardButton }: { result: ExchangeResult; discardButton
         {result.playlist_id !== null && (
           <Link to={`/playlists/${result.playlist_id}`} className="chip">
             {t("openPlaylist")}
+          </Link>
+        )}
+        {result.songs_heard > 0 && (
+          <Link to="/explore" className="chip">
+            {t("explore")}
           </Link>
         )}
         {result.songs > 0 && (

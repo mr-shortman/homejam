@@ -209,6 +209,7 @@ describe("applyServerEvent", () => {
       ["radio"],
       ["explore", "today"],
       ["explore", "mix"],
+      ["explore", "list"],
       ["jobs"],
       ["job"],
       ["ytmusic", "artist"],

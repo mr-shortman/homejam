@@ -13,6 +13,7 @@ an ordinary ZIP archive with JSON (UTF-8) in it. `backend/src/homejam/exchange/a
 | `favorites.json` | `{"albums": [{"artist", "title", "added_at"}], "artists": [{"name", "added_at"}]}` |
 | `settings.json` | Settings of the account, as in the table `users` |
 | `radio.json` | What the user did with songs of the radio: `[{"youtube_id", "seed_id", "result", "played_ms", "updated_at"}]` |
+| `heard.jsonl` | What was heard in other apps before, also songs that are not in the library, one per line: `{"title", "artist", "album", "youtube_id", "months": {"2024-05": 12}}`. The same play may be in `plays.jsonl` |
 | `covers/…jpg` | Pictures of songs and playlists |
 | `audio/…` | The songs as FLAC or M4A files without tags, when the export has them |
 

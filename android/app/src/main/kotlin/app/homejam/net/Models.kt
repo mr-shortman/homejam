@@ -1,5 +1,7 @@
 package app.homejam.net
 
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -435,7 +437,11 @@ data class YtMusicTrack(
     val durationS: Int? = null,
     val thumbnailUrl: String? = null,
     val existingTrackId: Long? = null,
-)
+    /** Only in lists of the explore page: the song of the library, which plays without being loaded. */
+    val track: Track? = null,
+) {
+    val isAvailable: Boolean get() = youtubeId != null || track != null
+}
 
 @Serializable
 data class YtMusicRelease(
@@ -502,7 +508,32 @@ data class Explore(
     val songs: List<YtMusicTrack> = emptyList(),
     val artists: List<NewArtist> = emptyList(),
     val releases: List<NewRelease> = emptyList(),
+    /** The mixes of today, the list of this week and the one of last week. */
+    val lists: List<ExploreList> = emptyList(),
+    /** They are being made; the rest is there already. */
+    val listsLoading: Boolean = false,
 )
+
+/** A mix of the day ([number] counts from 1), or the new songs of the week that begins at [day]. */
+@Serializable
+data class ExploreList(
+    val id: Long,
+    val kind: String,
+    val day: String,
+    val number: Int = 0,
+    /** Some artists it is about. */
+    val artists: List<String> = emptyList(),
+    /** Pictures of up to four songs. */
+    val covers: List<String> = emptyList(),
+    /** Only on its own page. */
+    val songs: List<YtMusicTrack> = emptyList(),
+) {
+    val isDay: Boolean get() = kind == "day"
+
+    /** The days of the server are those of UTC. */
+    fun isOfLastWeek(today: LocalDate = LocalDate.now(ZoneOffset.UTC)): Boolean =
+        !isDay && !LocalDate.parse(day).plusDays(7).isAfter(today)
+}
 
 @Serializable
 data class NewArtist(
@@ -586,11 +617,13 @@ data class InstantSong(
 
 @Serializable
 data class NextSong(
-    val youtubeId: String,
+    val youtubeId: String? = null,
     val title: String,
     val artists: List<String>,
     val album: String? = null,
     val durationS: Int? = null,
+    /** Instead of the source, for a song of the library. */
+    val trackId: Long? = null,
 ) {
     companion object {
         /** The server takes no more. */
@@ -599,8 +632,9 @@ data class NextSong(
         /** What plays after the song at [index]: the rest of the list, or with the shuffle all others. */
         fun after(index: Int, songs: List<YtMusicTrack>, shuffle: Boolean): List<NextSong> =
             songs.filterIndexed { at, _ -> at > index || shuffle && at != index }.mapNotNull { song ->
-                val id = song.youtubeId ?: return@mapNotNull null
-                NextSong(id, song.title, song.artists.ifEmpty { return@mapNotNull null }, song.album, song.durationS)
+                if (!song.isAvailable || song.artists.isEmpty()) return@mapNotNull null
+                val id = song.youtubeId.takeIf { song.track == null }
+                NextSong(id, song.title, song.artists, song.album, song.durationS, song.track?.id)
             }.take(MOST)
     }
 }

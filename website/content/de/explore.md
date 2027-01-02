@@ -1,21 +1,31 @@
 ---
 title: Neue Musik entdecken
-description: Hör in Songs außerhalb deiner Bibliothek rein, probiere einen Mix aus und behalte deine Favoriten.
+description: Hör Mixe, die für dich gemacht sind, finde Songs außerhalb deiner Bibliothek und behalte deine Favoriten.
 also: entdecken, tägliche empfehlungen, neue musik finden, vorschläge
-source: ae5d49b57933
+source: 84166ea605b5
 ---
 Öffne auf der Startseite [[Entdecken]]. Dafür musst du online sein. Tippe auf einen Titel, um ihn zu hören. Mit dem **Plus** daneben holst du den Song in deine Bibliothek.
 
 ![Entdecken mit den Songs des Tages und Künstlern, die dir gefallen könnten](explore)
 
+## Listen für dich {#lists}
+::also tages-mix, mix der woche, für dich gemacht, persönliche playlist, deine woche, wöchentliche playlist
+
+- **Tages-Mixe:** bis zu vier am Tag, jeder um Künstler, die zusammenpassen. Zwei Drittel sind Songs, die du kennst, der Rest ist neu.
+- **[[Deine Woche]]:** 30 Songs, die du noch nicht hast, meist von Künstlern, die du nicht kennst. Jeden Montag gibt es andere, und die Liste der letzten Woche bleibt noch eine Woche.
+
+Öffne eine Liste und tippe auf [[Abspielen]]. Neue Songs sind [geliehen](radio#keep), bis du sie mit dem **Plus** behältst. Willst du die ganze Liste behalten, wähle [[Zur Playlist machen]]: Homejam lädt, was fehlt.
+
+Je mehr Homejam über dich weiß, desto besser passen die Listen. Kommst du von Spotify, [nimm deinen Hörverlauf mit](import-export#history).
+
 ## Jeden Tag eine neue Auswahl {#today}
-::also neu für dich, mix des tages, empfehlungen fehlen, ähnliche künstler, woher kommen die vorschläge
+::also neu für dich, empfehlungen fehlen, ähnliche künstler, woher kommen die vorschläge
 
 - Unter **[[Neu für dich]]** findest du bis zu 30 Songs, die du noch nicht hast. Du siehst zuerst zehn. Mit der Abspieltaste startest du die ganze Liste.
 - **[[Künstler zum Kennenlernen]]** stellt dir bis zu acht Künstler vor. Zu jedem gibt es ein paar Songs und den Namen eines ähnlichen Künstlers, den du schon kennst.
 - Unter **[[Neuerscheinungen]]** siehst du, was [deine Künstler](home#subscribe) veröffentlicht haben und dir noch fehlt. Mit der Abspieltaste auf dem Cover hörst du ins Album rein.
 
-Für die tägliche Auswahl zählen deine letzten Hörgewohnheiten und Likes. Was andere hören, spielt keine Rolle. Homejam holt sich Vorschläge von YouTube Music und, wenn verfügbar, von Spotify. Du brauchst bei beiden kein Konto. Ist die Auswahl noch leer, hör erst ein paar Songs.
+Für die Auswahl zählt, was du hörst und likst, das Letzte am meisten, und auch der [Hörverlauf aus anderen Apps](import-export#history). Was andere hören, spielt keine Rolle. Homejam holt sich Vorschläge von YouTube Music und, wenn verfügbar, von Spotify. Du brauchst bei beiden kein Konto. Ist die Auswahl noch leer, hör erst ein paar Songs.
 
 ## Stimmungen und Genres {#mixes}
 ::also mix, musikrichtung, musik zum sport, entspannen, ohne analyzer

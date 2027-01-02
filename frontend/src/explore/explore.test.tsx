@@ -2,12 +2,13 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
-import type { Explore, Mix, Track, YtMusicTrack } from "../lib/types";
+import type { Explore, ExploreList, Mix, Track, YtMusicTrack } from "../lib/types";
 import { useInstant } from "../player/instant";
 import { resetPlayer, usePlayer } from "../player/store";
 import { mockFetch, renderWithProviders } from "../test/render";
 import { ExploreCard } from "./ExploreCard";
 import { ExplorePage } from "./ExplorePage";
+import { ListPage } from "./ListPage";
 import { MixPage } from "./MixPage";
 import { MoodPage } from "./MoodPage";
 
@@ -47,6 +48,8 @@ function renderAt(route: string) {
       <Route path="/explore" element={<ExplorePage />} />
       <Route path="/explore/moods/:id" element={<MoodPage />} />
       <Route path="/explore/mixes/:id" element={<MixPage />} />
+      <Route path="/explore/lists/:id" element={<ListPage />} />
+      <Route path="/playlists/:id" element={<p>Playlist page</p>} />
       <Route path="/ytmusic/albums/:id" element={<p>Album page</p>} />
     </Routes>,
     { route },
@@ -191,6 +194,97 @@ describe("ExplorePage", () => {
       expect(asked).not.toHaveBeenCalled();
       expect(usePlayer.getState().queue[0]?.id).toBe(5);
     });
+  });
+});
+
+describe("lists made for the user", () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const lastWeek = new Date(Date.now() - 8 * 24 * 3600_000).toISOString().slice(0, 10);
+  const mix: ExploreList = { id: 5, kind: "day", day: today, number: 1, artists: ["Band", "Star"], covers: [], song_count: 3 };
+  const mine = { id: 9, title: "Mine", youtube_id: "upload", status: "ready", artist: { id: 1, name: "Band" } } as Track;
+  const listed = [song(1), song(2, { title: "Mine", youtube_id: "upload", existing_track_id: 9, track: mine }), song(3)];
+
+  function renderList(route: string, more: Parameters<typeof mockFetch>[0] = {}) {
+    mockFetch({
+      "GET /api/explore": () =>
+        explore({
+          lists: [mix, { ...mix, id: 6, kind: "week", number: 0 }, { ...mix, id: 7, kind: "week", number: 0, day: lastWeek }],
+        }),
+      "GET /api/explore/moods": () => MOODS,
+      "GET /api/explore/lists/5": () => ({ ...mix, songs: listed }),
+      "POST /api/instant": ready,
+      ...more,
+    });
+    return renderAt(route);
+  }
+
+  it("stand first on the page", async () => {
+    renderList("/explore");
+    expect((await screen.findByRole("link", { name: "Daily mix 1" })).getAttribute("href")).toBe("/explore/lists/5");
+    expect(screen.getByRole("link", { name: "Your week" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Last week" })).toBeTruthy();
+    expect(screen.getAllByRole("heading", { level: 2 })[0]?.textContent).toBe("Made for you");
+  });
+
+  it("are not missed while they are made, nor by an older server", async () => {
+    let answer = explore({ lists: [], lists_loading: true });
+    mockFetch({ "GET /api/explore": () => answer, "GET /api/explore/moods": () => MOODS });
+    const { queryClient } = renderAt("/explore");
+    expect(await screen.findByText(/^Putting your mixes/)).toBeTruthy();
+    expect(screen.getByText("Tune 1")).toBeTruthy();
+    answer = explore();
+    await act(() => queryClient.invalidateQueries({ queryKey: ["explore", "today"] }));
+    await waitFor(() => expect(screen.queryByText(/^Putting your mixes/)).toBeNull());
+    expect(screen.queryByText("Made for you")).toBeNull();
+  });
+
+  it("play from the card", async () => {
+    renderList("/explore");
+    fireEvent.click(await screen.findByRole("button", { name: "Play Daily mix 1" }));
+    await waitFor(() => expect(usePlayer.getState().queue[0]?.title).toBe("Tune 1"));
+  });
+
+  it("play a song of the library at once, and the server learns what follows", async () => {
+    const then = vi.fn();
+    renderList("/explore/lists/5", { "POST /api/instant/then": then });
+    fireEvent.click(await screen.findByRole("button", { name: "Play Mine" }));
+    expect(usePlayer.getState().queue.map((track) => track.id)).toEqual([9]);
+    expect(usePlayer.getState().context).toEqual({ type: "explore", id: 9 });
+    await waitFor(() => expect(then).toHaveBeenCalled());
+    const body = JSON.parse(String((then.mock.calls[0]?.[0] as RequestInit).body)) as unknown;
+    expect(body).toEqual({
+      track_id: 9,
+      then: [{ youtube_id: "ytm00000003", title: "Tune 3", artists: ["Band"], album: "Record", duration_s: 200 }],
+    });
+    // It is the one that plays now.
+    expect(screen.getByRole("button", { name: "Pause Mine" })).toBeTruthy();
+  });
+
+  it("name the songs of the library by their ids", async () => {
+    const asked = vi.fn(ready);
+    renderList("/explore/lists/5", { "POST /api/instant": asked });
+    fireEvent.click(await screen.findByRole("button", { name: "Play" }));
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    const body = JSON.parse(String(asked.mock.calls[0]?.[0]?.body)) as { then: { track_id?: number; youtube_id?: string }[] };
+    expect(body.then.map((next) => next.track_id ?? next.youtube_id)).toEqual([9, "ytm00000003"]);
+  });
+
+  it("become a playlist", async () => {
+    const made = vi.fn(() => ({ id: 3 }));
+    renderList("/explore/lists/5", { "POST /api/explore/lists/5/playlist": made });
+    fireEvent.click(await screen.findByRole("button", { name: "Make a playlist" }));
+    expect((screen.getByLabelText<HTMLInputElement>("Name")).value).toMatch(/^Daily mix 1 · /);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(await screen.findByText("Playlist page")).toBeTruthy();
+    expect(made).toHaveBeenCalled();
+  });
+
+  it("say when they are gone", async () => {
+    renderList("/explore/lists/4", {
+      "GET /api/explore/lists/4": () =>
+        new Response(JSON.stringify({ error: { code: "explore_list_not_found", message: "" } }), { status: 404 }),
+    });
+    expect((await screen.findByRole("alert")).textContent).toContain("not there any more");
   });
 });
 

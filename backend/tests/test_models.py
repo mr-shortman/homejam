@@ -408,7 +408,7 @@ def test_startup_creates_spotify_schema(client: TestClient) -> None:
     with app_for(client).state.engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         columns = {column["name"] for column in inspect(connection).get_columns("playlists")}
-    assert version == "0037"
+    assert version == "0038"
     assert "source_spotify_playlist_id" in columns
 
 

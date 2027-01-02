@@ -471,6 +471,26 @@ class RadioHub:
         self._wake_worker()
         return playlist
 
+    def make_playlist_of(self, db: Session, user: User, name: str, entries: Sequence[RadioEntry]) -> Playlist:
+        """A new private playlist with songs that were suggested. Those that are not in the library are
+        imported."""
+        with self._lock:
+            begin_write(db)
+            now = self.now()
+            playlist = Playlist(
+                owner_id=user.id, name=name, visibility="private", created_at=now, updated_at=now
+            )
+            db.add(playlist)
+            db.flush()
+            self._import(
+                db, user, [entry for entry in entries if entry.track_id is None], playlist, name, None
+            )
+            track_ids = [entry.track_id for entry in entries if entry.track_id is not None]
+            add_tracks(db, playlist, list(dict.fromkeys(track_ids)), user)
+            db.commit()
+        self._wake_worker()
+        return playlist
+
     def _keep_all(self, db: Session, user: User, radio: RunningRadio, playlist: Playlist | None) -> list[int]:
         """The tracks of the first song and of all entries on the page. The caller commits."""
         # What the worker has not begun becomes a part of the import, which the user sees.
@@ -482,7 +502,9 @@ class RadioHub:
         for track in there.values():
             keep_track(db, track, user.import_private)
         entries = [entry for entry in radio.state.entries if _is_shown(entry, there)]
-        self._import(db, user, radio, [entry for entry in entries if entry.track_id not in there], playlist)
+        seed = radio.state.seed
+        missing = [entry for entry in entries if entry.track_id not in there]
+        self._import(db, user, missing, playlist, f"Radio: {seed.title}", seed.youtube_id)
         self._save(db, radio)
         track_ids = [entry.track_id for entry in entries if entry.track_id is not None]
         return [seed_id, *track_ids] if seed_id in there else track_ids
@@ -491,11 +513,12 @@ class RadioHub:
         self,
         db: Session,
         user: User,
-        radio: RunningRadio,
         entries: Sequence[RadioEntry],
         playlist: Playlist | None,
+        title: str,
+        video_id: str | None,
     ) -> None:
-        """A normal import of the songs that were only suggested. The radio plays them like those it loads."""
+        """A normal import of the songs that were only suggested. A radio plays them like those it loads."""
         private = user.import_private
         usable = usable_tracks(db, user.id, [entry.youtube_id for entry in entries], private)
         wanted: list[tuple[RadioEntry, Track]] = []
@@ -511,12 +534,12 @@ class RadioHub:
             entry.state = "waiting" if track.status == "ready" else "loading"
         if not wanted:
             return
-        video_id = radio.state.seed.youtube_id or wanted[0][0].youtube_id
+        video_id = video_id or wanted[0][0].youtube_id
         job = ImportJob(
             user_id=user.id,
             url=f"{KEPT_RADIO_URL}{video_id}&v={video_id}",
             type="playlist",
-            title=f"Radio: {radio.state.seed.title}",
+            title=title,
             status="queued",
             playlist_id=playlist.id if playlist is not None else None,
             private=private,

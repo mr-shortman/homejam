@@ -60,6 +60,25 @@ struct PlaylistCover: View {
     }
 }
 
+/// The pictures of four songs of YouTube Music, or the first one.
+struct ForeignCovers: View {
+    let urls: [String]
+    var radius: CGFloat = 16
+
+    var body: some View {
+        if urls.count >= 4 {
+            Grid(horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow { ForeignCover(url: urls[0], radius: 0); ForeignCover(url: urls[1], radius: 0) }
+                GridRow { ForeignCover(url: urls[2], radius: 0); ForeignCover(url: urls[3], radius: 0) }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .clipShape(.rect(cornerRadius: radius))
+        } else {
+            ForeignCover(url: urls.first, radius: radius)
+        }
+    }
+}
+
 /// A square picture from the server; a note while there is none.
 struct ServerImage: View {
     var path: String?
