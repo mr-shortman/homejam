@@ -45,6 +45,7 @@ import app.homejam.net.SongNode
 import app.homejam.offline.DownloadStatus
 import app.homejam.offline.Downloads
 import app.homejam.offline.OfflineSource
+import app.homejam.offline.SongFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.put
@@ -303,8 +304,35 @@ private fun StoragePlace(downloads: Downloads) {
     if (downloads.folder != null) {
         QuietButton(text(R.string.storage_use_app), { scope.launch { downloads.useApp() } }, Modifier.fillMaxWidth())
     }
-    Label(text(R.string.storage_note), style = Type.second, role = Role.MUTED)
+    val account = LocalAccount.current
+    if (downloads.folder != null && account.me.hasSongFiles) {
+        Label(text(R.string.storage_folder_note), style = Type.second, role = Role.MUTED)
+        SongFormats(account.settings.songFormat) {
+            account.settings.chooseSongFormat(it)
+            downloads.formatChanged()
+        }
+    } else {
+        Label(text(R.string.storage_note), style = Type.second, role = Role.MUTED)
+    }
 }
+
+@Composable
+private fun SongFormats(chosen: SongFormat, onChoose: (SongFormat) -> Unit) = Column(Modifier, Arrangement.spacedBy(8.dp)) {
+    Label(text(R.string.song_format), style = Type.title)
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+        for ((format, name) in FORMAT_NAMES) Chip(text(name), format == chosen, { onChoose(format) })
+    }
+    val note = when (chosen) {
+        SongFormat.AAC -> R.string.song_format_aac_note
+        SongFormat.BEST -> R.string.song_format_best_note
+        SongFormat.MP3 -> R.string.song_format_mp3_note
+    }
+    Label(text(note), style = Type.second, role = Role.MUTED)
+}
+
+private val FORMAT_NAMES = listOf(
+    SongFormat.AAC to R.string.song_format_aac, SongFormat.BEST to R.string.song_format_best, SongFormat.MP3 to R.string.song_format_mp3,
+)
 
 @Composable
 private fun DeviceName() {

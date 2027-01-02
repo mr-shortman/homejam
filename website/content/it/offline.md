@@ -2,7 +2,7 @@
 title: Ascoltare offline
 description: In aereo, in cantina o per risparmiare dati mobili.
 also: offline, usare senza internet, ascoltare in aereo, modalità aereo, scaricare sul telefono, senza connessione, viaggio, treno
-source: 14bb5745c8b9
+source: bc43623afebe
 ---
 ## Conservare la musica sul dispositivo {#download}
 ::also scaricare playlist, salvare offline, scaricare album sul telefono, brani preferiti offline
@@ -40,8 +40,35 @@ Con [[Settings → Offline → Offline mode]] l’app si comporta come se non ci
 
 In [[Settings → Offline → Storage location]] puoi scegliere una cartella, per esempio su un altro disco o su una scheda di memoria. I download si spostano lì. Homejam crea al suo interno una cartella tutta sua. Non metterci file tuoi.
 
+- Quando passi dalla memoria dell’app a una cartella, i brani vengono scaricati di nuovo, perché lì i file ricevono nomi e tag.
 - Nel browser funziona solo con Chrome ed Edge su computer.
 - Se la cartella non è disponibile, per esempio perché il disco è scollegato, l’app aspetta senza eliminare nulla.
+
+## Download per software DJ e altri lettori {#files}
+::also mixer dj, chiavetta usb, rekordbox, serato, traktor, nomi di file leggibili, mp3, flac, tag, esportare playlist, copiare musica su chiavetta, formato file
+
+::apps web, desktop, android, iphone
+
+Scegli una cartella come [posizione di salvataggio](#place), per esempio su una chiavetta USB. Ogni playlist e ogni album scaricato diventa una cartella con file che anche altri programmi possono leggere:
+
+```
+Homejam/
+  Party 2026/
+    Daft Punk - One More Time.m4a
+    Peggy Gou - Nanana.m4a
+  Sunset/
+    Daft Punk - One More Time.m4a
+```
+
+I file contengono titolo, artista, album e copertina. Un brano presente in due playlist viene salvato due volte. In [[File format]] scegli il formato per questo dispositivo:
+
+| | Adatto a |
+|---|---|
+| AAC | quasi tutti i lettori e i software DJ; file piccoli, senza un’altra conversione |
+| Best quality | FLAC per i brani che il server ha in versione lossless, altrimenti AAC. Il lettore deve supportare FLAC |
+| MP3, 320 kbit/s | quasi tutti i dispositivi. Il server converte ogni brano: ci vuole più tempo e si perde un po’ di qualità |
+
+La cartella segue le tue playlist: se togli un brano da una playlist, sparisce anche dalla sua cartella. Per una scaletta che non deve cambiare, copia i file altrove.
 
 ## Dati mobili {#data}
 ::also consumo dati, solo wifi, dati mobili, cache, quanti giga

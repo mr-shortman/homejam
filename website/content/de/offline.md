@@ -2,7 +2,7 @@
 title: Offline hören
 description: Im Flugzeug, im Keller, oder um Datenvolumen zu sparen.
 also: offline, ohne internet, flugzeug, flugmodus, aufs handy laden, kein netz, reise, bahn, unterwegs
-source: 14bb5745c8b9
+source: bc43623afebe
 ---
 ## Musik auf dem Gerät behalten {#download}
 ::also playlist herunterladen, offline speichern, album aufs handy, lieblingssongs offline
@@ -40,8 +40,36 @@ Ist eine Änderung später nicht mehr möglich, etwa weil die Playlist gelöscht
 
 Unter [[Einstellungen → Offline → Speicherort]] wählst du einen Ordner, etwa auf einem anderen Laufwerk oder einer Speicherkarte. Deine Downloads ziehen dorthin um. Homejam legt darin einen eigenen Ordner an; leg nichts von dir hinein.
 
+- Aus dem Speicher der App kommend werden die Songs noch einmal geladen, denn in deinem Ordner bekommen die Dateien Namen und Tags.
+
 - In Browsern geht das nur mit Chrome und Edge am Rechner.
 - Ist der Ordner weg, etwa weil das Laufwerk nicht verbunden ist, wartet die App darauf und löscht nichts.
+
+## Downloads für DJ-Software und andere Player {#files}
+::also dj mischpult, usb-stick, rekordbox, serato, traktor, lesbare dateinamen, mp3, flac, tags, playlist exportieren, musik auf stick kopieren, dateiformat
+
+::apps web, desktop, android, iphone
+
+Wähle einen Ordner als [Speicherort](#place), etwa auf einem USB-Stick. Jede heruntergeladene Playlist und jedes Album ist darin ein Ordner mit Dateien, die andere Programme lesen können:
+
+```
+Homejam/
+  Party 2026/
+    Daft Punk - One More Time.m4a
+    Peggy Gou - Nanana.m4a
+  Sunset/
+    Daft Punk - One More Time.m4a
+```
+
+Titel, Künstler, Album und Cover stehen in den Dateien. Ein Song in zwei Playlists liegt doppelt da. Unter [[Dateiformat]] wählst du für dieses Gerät:
+
+| | Gut für |
+|---|---|
+| AAC | die meisten Player und DJ-Programme; klein und nicht noch einmal umgewandelt |
+| Beste Qualität | FLAC bei Songs, die der Server verlustfrei hat, sonst AAC. Der Player muss FLAC lesen können |
+| MP3, 320 kbit/s | fast jedes Gerät. Der Server wandelt jeden Song um, das dauert länger und kostet etwas Qualität |
+
+Der Ordner folgt deinen Playlists: Nimmst du einen Song aus einer Playlist, verschwindet er auch aus ihrem Ordner. Für ein Set, das sich nicht ändern darf, kopiere die Dateien woandershin.
 
 ## Mobile Daten {#data}
 ::also datenverbrauch, nur wlan, mobile daten, cache, wie viel datenvolumen

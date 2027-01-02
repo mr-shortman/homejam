@@ -105,10 +105,13 @@ export class FakeFolder {
     return "granted";
   }
 
-  /** Names of the files in a folder inside of this one. */
+  /** Paths of the files in a folder inside of this one. */
   list(folder: string): string[] {
     const found = this.children.get(folder);
-    return found instanceof FakeFolder ? [...found.children.keys()].sort() : [];
+    if (!(found instanceof FakeFolder)) return [];
+    return [...found.children]
+      .flatMap(([name, child]) => (child instanceof FakeFolder ? found.list(name).map((path) => `${name}/${path}`) : [name]))
+      .sort();
   }
 }
 

@@ -242,6 +242,7 @@
       ["nginx", "access#proxy"],
       ["port forwarding", "access#domain"],
       ["listen on a plane", "offline"],
+      ["usb stick for my dj mixer", "offline#files"],
       ["use without internet", "offline"],
       ["my iPhone is not reachable", "devices#sleep"],
       ["import from Spotify", "spotify"],

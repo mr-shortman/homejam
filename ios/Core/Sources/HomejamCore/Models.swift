@@ -28,6 +28,8 @@ public struct Me: Codable, Hashable, Sendable {
     public var crossfadeS: Int?
     /// The server has the explore page and goes on with lists; older ones do not say it.
     public var canExplore: Bool?
+    /// The server has `MediaPath.file`; older ones do not say it.
+    public var hasSongFiles: Bool?
     /// A node can send songs directly, see `DirectSongs`. Older servers do not say it.
     public var directSongs: Bool?
 }

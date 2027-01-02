@@ -204,8 +204,6 @@ private func radio(_ entries: [RadioEntry], seed: Track? = song(1)) -> Radio {
     plan.set(OfflineSource(id: OfflineSource.liked, name: "Liked", tracks: [track(1), track(2, ready: false)]))
     plan.set(OfflineSource(id: OfflineSource.playlist(7), name: "Mix", tracks: [track(1), track(3)]))
     #expect(plan.wanted.map(\.id) == [1, 3])
-    #expect(plan.missing(stored: ["yt1", "yt9"]).map(\.id) == [3])
-    #expect(plan.unwanted(stored: ["yt1", "yt9"]) == ["yt9"])
     plan.remove(OfflineSource.liked)
     #expect(plan.wanted.map(\.id) == [1, 3])
 }

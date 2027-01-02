@@ -299,6 +299,7 @@ def test_me_out_fields() -> None:
         "import_private": False,
         "analyze_private": False,
         "can_explore": True,
+        "has_song_files": True,
         "direct_songs": False,
         "show_radios": True,
         "smart_shuffle_every": 3,

@@ -385,7 +385,16 @@
     <string name="storage_app">In der App</string>
     <string name="storage_choose">Ordner wählen</string>
     <string name="storage_use_app">Speicher der App verwenden</string>
-    <string name="storage_note">Auch Ordner auf einer Speicherkarte gehen. Wenn du ihn änderst, ziehen deine Downloads mit um.</string>
+    <string name="storage_note">Auch Ordner auf einer Speicherkarte gehen. Wenn du ihn änderst, ziehen deine Downloads mit um. In einem eigenen Ordner bekommen sie lesbare Namen und Tags, zum Beispiel für DJ-Software.</string>
+    <string name="storage_folder_note">Ein Ordner pro Playlist und Album, darin Dateien wie „Künstler - Titel“. Ein Song in zwei Playlists liegt doppelt da. Homejam löscht, was du nicht mehr herunterlädst, also lege hier keine eigenen Dateien ab.</string>
+    <string name="song_format">Dateiformat</string>
+    <string name="song_format_aac">AAC (.m4a)</string>
+    <string name="song_format_best">Beste Qualität</string>
+    <string name="song_format_mp3">MP3, 320 kbit/s</string>
+    <string name="song_format_aac_note">Kleine Dateien ohne erneutes Umwandeln. Die meisten Player und DJ-Programme lesen sie.</string>
+    <string name="song_format_best_note">FLAC bei Songs, die der Server verlustfrei hat, sonst AAC. Große Dateien, und der Player muss FLAC lesen können.</string>
+    <string name="song_format_mp3_note">Läuft auf fast jedem Gerät. Der Server wandelt jeden Song um, das dauert länger und kostet etwas Qualität.</string>
+    <string name="downloads_singles">Einzelne Titel</string>
     <string name="storage_unreachable">Der Ordner ist nicht erreichbar. Lege die Speicherkarte ein oder wähle einen anderen Ort.</string>
     <string name="storage_failed">Dieser Ordner lässt sich nicht verwenden. Wähle einen anderen.</string>
     <string name="downloads_clear">Alle Downloads löschen</string>

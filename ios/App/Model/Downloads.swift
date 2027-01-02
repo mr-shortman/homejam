@@ -11,6 +11,12 @@ final class Downloads: NSObject {
     private(set) var plan: OfflinePlan
     /// Bytes per YouTube id of everything that is on the device.
     private(set) var stored: [String: Int] = [:]
+    /// The next file to load of every song that is not complete, by YouTube id. It may play all the same, in another format.
+    private(set) var lacking: [String: String] = [:]
+    /// Of the files in a folder of the user. In the app they are always AAC.
+    private(set) var format = UserDefaults.standard.string(forKey: "downloadFormat").flatMap(SongFormat.init) ?? .aac
+    /// The server makes files with tags; older ones do not.
+    private(set) var hasSongFiles: Bool
     private(set) var failed: Set<String> = []
     /// The folder the songs lie in, nil for the storage of the app.
     private(set) var folder: String?
@@ -37,8 +43,9 @@ final class Downloads: NSObject {
     nonisolated private static let covers = Files.folder("covers")
     nonisolated private static let planFile = Files.root.appending(path: "downloads.json")
 
-    init(api: API, userId: Int, paused: Bool) {
+    init(api: API, userId: Int, paused: Bool, hasSongFiles: Bool) {
         self.api = api
+        self.hasSongFiles = hasSongFiles
         self.paused = paused
         songs = FolderChoice.shared.songs
         let saved = (try? Data(contentsOf: Self.planFile)).flatMap { try? Json.decode(OfflinePlan.self, from: $0) }
@@ -47,7 +54,10 @@ final class Downloads: NSObject {
         let configuration = URLSessionConfiguration.background(withIdentifier: "app.homejam.downloads")
         configuration.httpMaximumConnectionsPerHost = 2
         configuration.httpShouldSetCookies = false
+        // The server may have to convert a song first.
+        configuration.timeoutIntervalForRequest = 120
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        want()
         readFolder()
         // Downloads belong to a user of one server; another one starts empty. Needs the folder, to delete what is in it.
         if saved?.userId != userId { clear() } else { move() }
@@ -55,7 +65,7 @@ final class Downloads: NSObject {
 
     var waitsForWifi: Bool { wifiOnly && !hasWifi && !paused }
     var usedBytes: Int { stored.values.reduce(0, +) }
-    var missing: Int { plan.missing(stored: Set(stored.keys)).count }
+    var missing: Int { lacking.count }
 
     func audioFile(_ youtubeId: String) -> URL? {
         stored[youtubeId] == nil ? nil : songs.file(youtubeId)
@@ -90,6 +100,19 @@ final class Downloads: NSObject {
     func markBroken(_ youtubeId: String) {
         songs.delete(youtubeId)
         stored[youtubeId] = nil
+        reconcile()
+    }
+
+    func setFormat(_ next: SongFormat) {
+        format = next
+        UserDefaults.standard.set(next.rawValue, forKey: "downloadFormat")
+        failed = []
+        reconcile()
+    }
+
+    func setHasSongFiles(_ on: Bool) {
+        guard on != hasSongFiles else { return }
+        hasSongFiles = on
         reconcile()
     }
 
@@ -152,7 +175,24 @@ final class Downloads: NSObject {
     private func readFolder() {
         folder = FolderChoice.shared.title
         reachable = songs.isReachable
-        stored = songs.stored()
+        _ = songs.stored()
+        readSongs()
+    }
+
+    private func readSongs() {
+        stored = songs.known
+        lacking = plan.wanted.reduce(into: [:]) { $0[$1.youtubeId] = songs.missing($1.youtubeId) }
+    }
+
+    /// Tells the folders what every song is called in them.
+    private func want() {
+        var paths: [String: [String]] = plan.wanted.reduce(into: [:]) { $0[$1.youtubeId] = [] }
+        if hasSongFiles {
+            let names = DownloadNames.paths(
+                plan.sources, format: format, liked: String(localized: "Liked songs"), singles: String(localized: "Single tracks"))
+            for (path, track) in names { paths[track.youtubeId, default: []].append(path) }
+        }
+        songs.want(paths)
     }
 
     // MARK: Where the songs lie
@@ -203,11 +243,10 @@ final class Downloads: NSObject {
 
     /// Deletes what no list wants any more and asks iOS for what is missing.
     private func reconcile() {
+        want()
         checkFolder()
-        for id in plan.unwanted(stored: Set(stored.keys)) {
-            songs.delete(id)
-            stored[id] = nil
-        }
+        songs.clean()
+        readSongs()
         // Several tracks can show the same cover, and a track can get another one.
         let covers = Set(plan.wanted.compactMap(\.cover))
         for file in (try? FileManager.default.contentsOfDirectory(at: Self.covers, includingPropertiesForKeys: nil)) ?? []
@@ -216,7 +255,7 @@ final class Downloads: NSObject {
         }
         move()
         Task {
-            let wanted = Set(plan.wanted.map { "audio:\($0.youtubeId)" } + covers.map { "cover:\($0)" })
+            let wanted = Set(lacking.map(Self.taskName) + covers.map { "cover:\($0)" })
             var running: Set<String> = []
             for task in await session.allTasks {
                 let name = task.taskDescription ?? ""
@@ -228,8 +267,11 @@ final class Downloads: NSObject {
             for cover in covers where coverFile(cover) == nil {
                 load("cover:\(cover)", MediaPath.cover(cover, large: true), running)
             }
-            for track in plan.missing(stored: Set(stored.keys)) where !failed.contains(track.youtubeId) {
-                load("audio:\(track.youtubeId)", MediaPath.download(track), running)
+            for track in plan.wanted where !failed.contains(track.youtubeId) {
+                guard let path = lacking[track.youtubeId] else { continue }
+                let ending = path.split(separator: ".").last.map(String.init) ?? "m4a"
+                let source = path.contains("/") ? MediaPath.file(track, ending: ending) : MediaPath.download(track)
+                load(Self.taskName(track.youtubeId, path), source, running)
             }
         }
     }
@@ -244,8 +286,16 @@ final class Downloads: NSObject {
         task.resume()
     }
 
+    /// `audio:{id}`, with the path in a folder of the user behind it.
+    private static func taskName(_ youtubeId: String, _ path: String) -> String {
+        path.contains("/") ? "audio:\(youtubeId):\(path)" : "audio:\(youtubeId)"
+    }
+
     private func finished(_ youtubeId: String, bytes: Int?) {
         if let bytes { stored[youtubeId] = bytes } else { failed.insert(youtubeId) }
+        lacking[youtubeId] = songs.missing(youtubeId)
+        // The last song of an earlier folder.
+        if lacking.isEmpty { move() }
     }
 }
 
@@ -253,14 +303,14 @@ extension Downloads: URLSessionDownloadDelegate {
     nonisolated func urlSession(
         _ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL
     ) {
-        let parts = (downloadTask.taskDescription ?? "").split(separator: ":", maxSplits: 1).map(String.init)
-        guard parts.count == 2 else { return }
+        let parts = (downloadTask.taskDescription ?? "").split(separator: ":", maxSplits: 2).map(String.init)
+        guard parts.count >= 2 else { return }
         let (kind, id) = (parts[0], parts[1])
         var bytes: Int?
         if (downloadTask.response as? HTTPURLResponse)?.statusCode == 200 {
             // The file is gone when this function returns.
             if kind == "audio" {
-                bytes = songs.save(location, as: id)
+                bytes = songs.save(location, as: id, path: parts.count == 3 ? parts[2] : nil)
             } else {
                 let target = Self.covers.appending(path: "\(id).jpg")
                 try? FileManager.default.removeItem(at: target)

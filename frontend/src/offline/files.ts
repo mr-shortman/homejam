@@ -4,7 +4,8 @@ import type { Album, Playlist, Track } from "../lib/types";
 import { directFailed, directUrl, isDirect } from "../player/direct";
 import { trackUrl } from "../player/queue";
 import { coverId } from "../tracks/coverId";
-import { deleteSong, deleteSongs, saveSong } from "./places";
+import { deleteSongs } from "./places";
+import type { Shelf } from "./shelf";
 
 export const COVERS_CACHE = "bs-covers";
 export const META_CACHE = "bs-offline-meta";
@@ -91,8 +92,12 @@ export async function savePlaylistCover({ id, has_custom_cover: custom, updated_
 }
 
 /** From a node when one has the song, otherwise from the server, which lets listeners go first. */
-async function fetchSong(track: Track, signal?: AbortSignal): Promise<Response> {
+async function fetchSong(track: Track, path: string, signal?: AbortSignal): Promise<Response> {
   const options: RequestInit = { credentials: "same-origin", cache: "no-store", signal };
+  if (path.includes("/")) {
+    // For a folder of the user, with tags in it: only the server makes such files.
+    return await fetch(`/api/tracks/${track.id}/file.${path.slice(path.lastIndexOf(".") + 1)}`, options);
+  }
   const url = `${trackUrl(track)}&offline=1`;
   const first = directUrl(url, track.youtube_id);
   try {
@@ -106,9 +111,10 @@ async function fetchSong(track: Track, signal?: AbortSignal): Promise<Response> 
   return await fetch(url, options);
 }
 
-export async function saveTrack(track: Track, signal?: AbortSignal): Promise<number> {
+/** Loads the song to `path` of the shelf. */
+export async function saveTrack(shelf: Shelf, path: string, track: Track, signal?: AbortSignal): Promise<number> {
   if (!hasCaches()) return 0;
-  const response = await fetchSong(track, signal);
+  const response = await fetchSong(track, path, signal);
   if (!response.ok) {
     throw new ApiError(
       response.status,
@@ -120,15 +126,10 @@ export async function saveTrack(track: Track, signal?: AbortSignal): Promise<num
   const parsed = header === null ? 0 : Number.parseInt(header, 10);
   const size = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 
-  await saveSong(track.youtube_id, response.body, size);
+  await shelf.save(path, track.youtube_id, response.body, size);
 
   await saveCovers(track, signal);
   return size;
-}
-
-export async function deleteTrack(youtubeId: string): Promise<void> {
-  if (!hasCaches()) return;
-  await deleteSong(youtubeId);
 }
 
 export async function readState(): Promise<OfflineState | null> {

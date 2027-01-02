@@ -39,8 +39,36 @@ If a change is not possible any more later, for example because the playlist was
 
 [[Settings → Offline → Storage location]] lets you choose a folder, for example on another drive or a memory card. Your downloads move there. Homejam makes a folder of its own in it; do not put anything of yours in there.
 
+- Coming from the storage of the app, the songs are loaded once more, because files in your folder get names and tags.
+
 - In browsers this only works in Chrome and Edge on a computer.
 - If the folder is gone, for example because the drive is not connected, the app waits for it and deletes nothing.
+
+## Downloads for DJ software and other players {#files}
+::also dj mixer, usb stick, rekordbox, serato, traktor, readable file names, mp3, flac, tags, export playlist, copy music to stick, file format
+
+::apps web, desktop, android, iphone
+
+Choose a folder as [the storage location](#place), for example on a USB stick. Every downloaded playlist and album is a folder in it, with files other programs can read:
+
+```
+Homejam/
+  Party 2026/
+    Daft Punk - One More Time.m4a
+    Peggy Gou - Nanana.m4a
+  Sunset/
+    Daft Punk - One More Time.m4a
+```
+
+The files have title, artist, album and cover in them. A song in two playlists is there twice. Under [[File format]] you choose for this device:
+
+| | Good for |
+|---|---|
+| AAC | most players and DJ software; small and not converted once more |
+| Best quality | FLAC for songs the server has lossless, otherwise AAC. The player has to read FLAC |
+| MP3, 320 kbit/s | nearly every device. The server converts every song, which takes longer and loses a little quality |
+
+The folder follows your playlists: a song you remove from a playlist disappears from its folder, too. For a set that must not change, copy the files somewhere else.
 
 ## Mobile data {#data}
 ::also data usage, wifi only, mobile data, cache, how much data

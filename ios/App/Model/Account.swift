@@ -63,7 +63,8 @@ final class Account {
         changes = ChangeOutbox(
             transport: api, me: UserRef(id: login.user.id, username: login.user.username), stored: changeFile.read(),
             isOnline: { connectivity.online }, save: changeFile.write)
-        let downloads = Downloads(api: api, userId: login.user.id, paused: offlineMode)
+        let downloads = Downloads(
+            api: api, userId: login.user.id, paused: offlineMode, hasSongFiles: login.user.hasSongFiles == true)
         self.downloads = downloads
         images = ImageStore(api: api, downloads: downloads)
         let recent = RecentSongs(folder: .cachesDirectory.appending(path: "songs")) { try await api.song($0) }
@@ -487,6 +488,7 @@ final class Account {
         if let known = self.me.importPrivate, known != me.importPrivate { chosenPrivate = nil }
         self.me = me
         api.gate.directSongs = me.directSongs == true
+        downloads.setHasSongFiles(me.hasSongFiles == true)
         login.user = me
         Keychain.write(login)
         engine.update()

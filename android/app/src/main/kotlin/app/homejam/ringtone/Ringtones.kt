@@ -47,7 +47,7 @@ object Ringtones {
 
     /** Address of the whole song: the download, which may lie in a folder of the user, otherwise a copy from the server. */
     suspend fun load(app: App, track: Track): Uri = withContext(Dispatchers.IO) {
-        app.files.audio(track.youtubeId)?.let { return@withContext it.toUri() }
+        app.files.audio(track.youtubeId, onlyAac = true)?.let { return@withContext it.toUri() }
         val folder = folder(app).apply { mkdirs() }
         val file = File(folder, "song.m4a")
         val request = Request.Builder().url(app.api.url(MediaPath.stream(track.id, track.youtubeId))).build()

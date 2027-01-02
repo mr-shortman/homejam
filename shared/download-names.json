@@ -1,0 +1,74 @@
+[
+  {
+    "why": "a folder for each list, and a song lies in all of them",
+    "format": "aac",
+    "sources": [
+      { "key": "playlist:3", "name": "Party 2026", "tracks": [[1, "One More Time", "Daft Punk", false], [2, "Delilah", "Fred again..", true]] },
+      { "key": "liked", "name": "", "tracks": [[1, "One More Time", "Daft Punk", false]] },
+      { "key": "album:7", "name": "USB", "artist": "Fred again..", "tracks": [[2, "Delilah", "Fred again..", true]] },
+      { "key": "track:5", "name": "Nanana", "tracks": [[5, "Nanana", "Peggy Gou", false]] },
+      { "key": "track:1", "name": "One More Time", "tracks": [[1, "One More Time", "Daft Punk", false]] }
+    ],
+    "files": {
+      "Party 2026/Daft Punk - One More Time.m4a": 1,
+      "Party 2026/Fred again.. - Delilah.m4a": 2,
+      "Liked/Daft Punk - One More Time.m4a": 1,
+      "Fred again.. - USB/Fred again.. - Delilah.m4a": 2,
+      "Singles/Peggy Gou - Nanana.m4a": 5,
+      "Singles/Daft Punk - One More Time.m4a": 1
+    }
+  },
+  {
+    "why": "the best there is: FLAC only for songs that have it",
+    "format": "best",
+    "sources": [{ "key": "playlist:3", "name": "Mix", "tracks": [[1, "One", "A", false], [2, "Two", "A", true]] }],
+    "files": { "Mix/A - One.m4a": 1, "Mix/A - Two.flac": 2 }
+  },
+  {
+    "why": "MP3 for every song",
+    "format": "mp3",
+    "sources": [{ "key": "playlist:3", "name": "Mix", "tracks": [[1, "One", "A", false], [2, "Two", "A", true]] }],
+    "files": { "Mix/A - One.mp3": 1, "Mix/A - Two.mp3": 2 }
+  },
+  {
+    "why": "the older song and the older playlist keep the plain name, whatever the order; drives do not tell a from A",
+    "format": "aac",
+    "sources": [
+      { "key": "playlist:20", "name": "mix", "tracks": [[9, "song", "a", false], [4, "Song", "A", false]] },
+      { "key": "playlist:3", "name": "Mix", "tracks": [[4, "Song", "A", false], [4, "Song", "A", false]] }
+    ],
+    "files": { "mix (2)/a - song (2).m4a": 9, "mix (2)/A - Song.m4a": 4, "Mix/A - Song.m4a": 4 }
+  },
+  {
+    "why": "a playlist cannot take the folder of the liked songs",
+    "format": "aac",
+    "sources": [
+      { "key": "playlist:3", "name": "Liked", "tracks": [[4, "Song", "A", false]] },
+      { "key": "liked", "name": "", "tracks": [[4, "Song", "A", false]] }
+    ],
+    "files": { "Liked (2)/A - Song.m4a": 4, "Liked/A - Song.m4a": 4 }
+  },
+  {
+    "why": "what Windows, USB sticks and network drives do not accept",
+    "format": "aac",
+    "sources": [
+      { "key": "playlist:1", "name": " ..Drum & Bass: 90s/00s?  ", "tracks": [[1, "What \"is\" <love>|*\\", "AC/DC", false], [2, "End.", "A\n B", false]] },
+      { "key": "playlist:2", "name": "CON", "tracks": [[3, "x", "NUL", false]] },
+      { "key": "playlist:3", "name": "...", "tracks": [[3, "x", "NUL", false]] },
+      { "key": "playlist:4", "name": " ", "tracks": [[3, "x", "NUL", false]] }
+    ],
+    "files": {
+      "__Drum & Bass_ 90s_00s_/AC_DC - What _is_ _love____.m4a": 1,
+      "__Drum & Bass_ 90s_00s_/A_ B - End.m4a": 2,
+      "_CON/NUL - x.m4a": 3,
+      "___/NUL - x.m4a": 3,
+      "_/NUL - x.m4a": 3
+    }
+  },
+  {
+    "why": "at most 180 bytes, and no half letters",
+    "format": "aac",
+    "sources": [{ "key": "playlist:1", "name": "Mix", "tracks": [[1, "ääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää", "A", false]] }],
+    "files": { "Mix/A - ääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää.m4a": 1 }
+  }
+]
