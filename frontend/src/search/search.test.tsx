@@ -1,6 +1,6 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Route, Routes, useLocation } from "react-router";
+import { createMemoryRouter, Route, RouterProvider, Routes, useLocation } from "react-router";
 import { useLocale } from "../i18n";
 import type { Album, Artist, Playlist, SearchResult, Track } from "../lib/types";
 import { resetPlayer, usePlayer } from "../player/store";
@@ -391,5 +391,35 @@ describe("SearchPage", () => {
     );
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "hal" } });
     await screen.findByText("Song 1");
+  });
+
+  it("keeps letters typed while the address still changes, and takes over searches from elsewhere", async () => {
+    vi.useFakeTimers();
+    // The loader stands for a slow page: the address follows 100 ms after the navigation.
+    const loader = () => new Promise<null>((resolve) => setTimeout(() => resolve(null), 100));
+    const router = createMemoryRouter([{ path: "/search", element: <SearchField />, loader }], {
+      initialEntries: ["/search"],
+      hydrationData: { loaderData: { "0": null } },
+    });
+    render(<RouterProvider router={router} />);
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    const input = screen.getByLabelText<HTMLInputElement>("Search");
+
+    fireEvent.change(input, { target: { value: "ha" } });
+    await pass(200);
+    fireEvent.change(input, { target: { value: "hal" } });
+    await pass(100);
+    expect(router.state.location.search).toBe("?q=ha");
+    expect(input.value).toBe("hal");
+    await pass(300);
+    expect(router.state.location.search).toBe("?q=hal");
+    expect(input.value).toBe("hal");
+
+    // An address that the field typed before counts as foreign when something else opens it.
+    for (const query of ["enya", "ha"]) {
+      void router.navigate(`/search?q=${query}`);
+      await pass(100);
+      expect(input.value).toBe(query);
+    }
   });
 });
