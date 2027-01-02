@@ -2,7 +2,7 @@
 title: Installare le app
 description: Per browser, Android, iPhone, Linux e Windows.
 also: installare app, app telefono, scaricare app, client
-source: a083cb650de6
+source: 5130b967e1df
 ---
 Sul server, `./setup.sh apps` ti guida e mostra un codice QR per il telefono. Per tutte le app i primi due passaggi sono gli stessi. Inserisci **l’indirizzo del server**, poi **accedi**. Se usi Tailscale, prima aggiungi il dispositivo alla tailnet.
 
@@ -118,4 +118,4 @@ Scarica e avvia [Homejam-Setup.exe](https://github.com/mr-shortman/homejam/relea
 Hai trovato qualcosa nell’app YouTube? Condividilo direttamente con la tua libreria.
 
 - **Android.** Scegli Condividi → Homejam, con l’app Android o con l’app web installata.
-- **iPhone.** Crea un comando rapido personalizzato. [[Settings → Account → Share from the iPhone]] crea un token e ti guida passo passo nella creazione del comando rapido. Il token permette solo di importare.
+- **iPhone.** Crea un comando rapido personalizzato. [[Settings → Import and export → Share from the iPhone]] crea un token e ti guida passo passo nella creazione del comando rapido. Il token permette solo di importare.

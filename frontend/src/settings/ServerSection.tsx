@@ -10,6 +10,7 @@ import { useConnection } from "../lib/connection";
 import { isInstalled, openServer, originOf } from "../lib/serverAddress";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { SettingRow } from "../ui/Setting";
 
 const messages = defineMessages({
   en: {
@@ -46,16 +47,12 @@ export function ServerSection() {
   const offlineMode = useConnection((state) => state.offlineMode);
 
   return (
-    <section className="flex items-center justify-between gap-6">
-      <div className="min-w-0">
-        <h2>{t("title")}</h2>
-        <p className="mt-0.5 truncate text-sm text-text-muted">{window.location.host}</p>
-      </div>
+    <SettingRow title={t("title")} hint={window.location.host}>
       <Button disabled={offlineMode} onClick={() => (shell ? shell.changeServer() : setOpen(true))}>
         {t("change")}
       </Button>
       {open && <AddressDialog onClose={() => setOpen(false)} />}
-    </section>
+    </SettingRow>
   );
 }
 

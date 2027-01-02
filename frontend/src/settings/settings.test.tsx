@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLocale } from "../i18n";
 import type { Me, SessionInfo } from "../lib/types";
@@ -111,7 +111,7 @@ describe("SettingsPage", () => {
     expect(await screen.findByText("Aktive Sitzungen")).toBeDefined();
   });
 
-  it("offers one tab per section and the admin area only to admins", async () => {
+  it("offers one link per section and the admin area only to admins", async () => {
     mockFetch({ "GET /api/auth/me": () => me({ role: "admin" }) });
     renderSection("appearance");
     const tab = await screen.findByRole("link", { name: "Appearance" });
@@ -158,11 +158,11 @@ describe("SettingsPage", () => {
       "POST /api/me/password": post,
     });
     renderSection("account");
-    await screen.findByRole("heading", { name: "Settings" });
+    fireEvent.click(await screen.findByRole("button", { name: "Change password" }));
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "secret1" } });
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "abcdefghij" } });
     fireEvent.change(screen.getByLabelText("Repeat new password"), { target: { value: "abcdefg" } });
-    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Change password" }));
     expect((await screen.findByRole("alert")).textContent).toBe("The new passwords do not match.");
     expect(post).not.toHaveBeenCalled();
   });
@@ -184,17 +184,18 @@ describe("SettingsPage", () => {
       "POST /api/me/password": post,
     });
     renderSection("account");
-    await screen.findByRole("heading", { name: "Settings" });
+    fireEvent.click(await screen.findByRole("button", { name: "Change password" }));
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "wrong" } });
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "abcdefghij" } });
     fireEvent.change(screen.getByLabelText("Repeat new password"), { target: { value: "abcdefghij" } });
-    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Change password" }));
     expect(await screen.findByText("The current password is wrong.")).toBeDefined();
 
     post.mockImplementation(() => new Response(null, { status: 204 }));
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "secret1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Change password" }));
     expect(await screen.findByText("Password changed.")).toBeDefined();
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     // The revoked sessions must disappear from the list after the refetch.
     await waitFor(() => expect(screen.queryByText("Safari on iPhone")).toBeNull());

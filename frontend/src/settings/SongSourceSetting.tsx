@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { defineMessages, useT } from "../i18n";
 import { api } from "../lib/api";
 import type { SongNode } from "../lib/types";
+import { SettingRow } from "../ui/Setting";
 import { chooseSongSource, useSongSource, type SongSource } from "../player/direct";
 
 const messages = defineMessages({
@@ -34,15 +35,10 @@ export function SongSourceSetting() {
   const known = source === "server" || nodes.some((node) => String(node.id) === source);
 
   return (
-    <section className="space-y-3">
-      <div>
-        <h2 className="text-base font-semibold">
-          <label htmlFor="settings-song-source">{t("title")}</label>
-        </h2>
-        <p id="settings-song-source-hint" className="mt-0.5 text-sm text-text-muted">
-          {t("hint")}
-        </p>
-      </div>
+    <SettingRow
+      title={<label htmlFor="settings-song-source">{t("title")}</label>}
+      hint={<span id="settings-song-source-hint">{t("hint")}</span>}
+      below={
       <select
         id="settings-song-source"
         className="field max-w-xs"
@@ -58,6 +54,7 @@ export function SongSourceSetting() {
           </option>
         ))}
       </select>
-    </section>
+      }
+    />
   );
 }

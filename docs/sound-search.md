@@ -24,12 +24,12 @@ It can be stopped at any time and goes on where it was. It runs with low priorit
 `DESCRIPTIONS=off` leaves out the large model on the graphics card. When another program needs the card, the analyzer waits and tries again every
 five minutes. The log shows progress and the time left.
 
-Private songs are analyzed only when their user switches that on under Settings → Account. The model MuQ-MuLan is licensed for
+Private songs are analyzed only when their user switches that on under Settings → Privacy. The model MuQ-MuLan is licensed for
 non-commercial use only.
 
 ## By hand
 
-In the app open Settings → Admin and choose "Add analyzer". The page shows a token and a finished compose file, both only once. Save it on
+In the app open Settings → Admin → Sound analysis and choose "Add analyzer". The page shows a token and a finished compose file, both only once. Save it on
 that computer as `compose.analyzer.yaml` and run `docker compose -f compose.analyzer.yaml up -d`.
 
 With the files of this repository, put this into `.env` and run `docker compose up -d`:

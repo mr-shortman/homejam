@@ -138,5 +138,5 @@ The simulator cannot show these:
 - [ ] Folder for the downloads: choose one in "On My iPhone", then in iCloud Drive and on a USB drive; the songs move, play in flight mode
       and are still found after a restart; pull the drive; let a download end with a locked screen
 - [ ] AirPlay and Bluetooth
-- [ ] Settings → Change server: logging in to another server deletes the downloads, logging in to the same one keeps them
+- [ ] Settings → Account → Change server: logging in to another server deletes the downloads, logging in to the same one keeps them
 - [ ] Login and downloads are still there after installing it again

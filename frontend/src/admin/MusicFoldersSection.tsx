@@ -10,7 +10,9 @@ import { useNodes } from "./nodes/useNodes";
 import type { AdminUser, MusicFolder } from "../lib/types";
 import { Button, IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
+import { GroupHead } from "../ui/Setting";
 import { MusicCopiesSetting } from "./MusicCopiesSetting";
+import { FOLDERS_KEY, FOLDERS_URL, useMusicFolders } from "./stats";
 
 const messages = defineMessages({
   en: {
@@ -22,6 +24,7 @@ const messages = defineMessages({
     only: "Only {name}",
     use: "Use folder",
     scan: "Look for changes now",
+    scanShort: "Look for changes",
     songs: "{count} songs",
     backup: "Also back up its files to the nodes",
     scanning: "Reading…",
@@ -51,6 +54,7 @@ const messages = defineMessages({
     only: "Nur {name}",
     use: "Ordner benutzen",
     scan: "Jetzt nach Änderungen suchen",
+    scanShort: "Nach Änderungen suchen",
     songs: "{count} Songs",
     backup: "Dateien auch auf den Nodes sichern",
     scanning: "Wird gelesen…",
@@ -73,11 +77,6 @@ const messages = defineMessages({
   },
 });
 
-const URL = "/api/admin/music-folders";
-const KEY = ["music-folders"];
-/** The number of songs grows while a folder is read; only its beginning and end are sent as events. */
-const REFRESH_MS = 5000;
-
 type Question = { folder: MusicFolder; about: "folder" | "missing" };
 
 export function MusicFoldersSection() {
@@ -85,11 +84,7 @@ export function MusicFoldersSection() {
   const locale = useLocale((state) => state.locale);
   const queryClient = useQueryClient();
   const [question, setQuestion] = useState<Question | null>(null);
-  const folders = useQuery({
-    queryKey: KEY,
-    queryFn: () => api.get<MusicFolder[]>(URL),
-    refetchInterval: (query) => (query.state.data?.some((folder) => folder.scanning) ? REFRESH_MS : false),
-  });
+  const folders = useMusicFolders();
   const users = useQuery({
     queryKey: ["admin", "users"],
     queryFn: () => api.get<AdminUser[]>("/api/users"),
@@ -97,7 +92,7 @@ export function MusicFoldersSection() {
   const change = useMutation({
     mutationFn: (request: () => Promise<MusicFolder[] | void>) => request(),
     onSuccess: (list) => {
-      if (list) queryClient.setQueryData(KEY, list);
+      if (list) queryClient.setQueryData(FOLDERS_KEY, list);
     },
   });
   const error = change.error ?? folders.error;
@@ -106,27 +101,31 @@ export function MusicFoldersSection() {
 
   return (
     <section className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2>{t("heading")}</h2>
-        {inUse && (
-          <IconButton
-            label={t("scan")}
-            size="sm"
-            disabled={change.isPending || list.some((folder) => folder.scanning)}
-            onClick={() => change.mutate(() => api.post<void>(`${URL}/scan`))}
-          >
-            <RefreshCw size={16} aria-hidden="true" />
-          </IconButton>
-        )}
-      </div>
-      <p className="text-sm text-text-muted">{t("intro")}</p>
+      <GroupHead
+        title={t("heading")}
+        hint={t("intro")}
+        action={
+          inUse && (
+            <Button
+              size="sm"
+              className="pointer-coarse:min-h-11"
+              aria-label={t("scan")}
+              disabled={change.isPending || list.some((folder) => folder.scanning)}
+              onClick={() => change.mutate(() => api.post<void>(`${FOLDERS_URL}/scan`))}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              {t("scanShort")}
+            </Button>
+          )
+        }
+      />
       {error && (
         <p className="text-sm text-danger" role="alert">
           {errorMessage(error, locale)}
         </p>
       )}
-      {folders.data?.length === 0 && <p className="text-sm">{t("none")}</p>}
-      <ul className="space-y-2">
+      {folders.data?.length === 0 && <p className="card text-sm">{t("none")}</p>}
+      <ul className="card rows">
         {list.map((folder) => (
           <FolderRow
             key={folder.name}
@@ -134,13 +133,13 @@ export function MusicFoldersSection() {
             users={users.data ?? []}
             busy={change.isPending}
             onUse={(owner) =>
-              change.mutate(() => api.post<MusicFolder[]>(URL, { name: folder.name, private_to: owner }))
+              change.mutate(() => api.post<MusicFolder[]>(FOLDERS_URL, { name: folder.name, private_to: owner }))
             }
             onChange={(owner) =>
-              change.mutate(() => api.patch<MusicFolder[]>(`${URL}/${folder.id}`, { private_to: owner }))
+              change.mutate(() => api.patch<MusicFolder[]>(`${FOLDERS_URL}/${folder.id}`, { private_to: owner }))
             }
             onBackUp={(backup) =>
-              change.mutate(() => api.put<MusicFolder[]>(`${URL}/${folder.id}/backup`, { backup }))
+              change.mutate(() => api.put<MusicFolder[]>(`${FOLDERS_URL}/${folder.id}/backup`, { backup }))
             }
             onAsk={(about) => setQuestion({ folder, about })}
           />
@@ -155,7 +154,7 @@ export function MusicFoldersSection() {
         danger
         onConfirm={() => {
           if (question === null) return;
-          const path = `${URL}/${question.folder.id}${question.about === "missing" ? "/missing" : ""}`;
+          const path = `${FOLDERS_URL}/${question.folder.id}${question.about === "missing" ? "/missing" : ""}`;
           change.mutate(() => api.delete<MusicFolder[]>(path));
         }}
         onClose={() => setQuestion(null)}
@@ -191,7 +190,7 @@ function FolderRow({ folder, users, busy, onUse, onChange, onBackUp, onAsk }: Fo
   ].filter(Boolean);
 
   return (
-    <li className="space-y-2 rounded-2xl bg-surface-raised px-4 py-3">
+    <li className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1 basis-48">
           <div className="text-sm font-medium break-all">{folder.name}</div>

@@ -2,12 +2,12 @@
 title: Private Songs
 description: Musik, die nur du siehst und hörst, nicht einmal der Admin.
 also: songs verstecken, private musik, geheim, peinliche songs, privatsphäre
-source: d664a2a759d6
+source: d08459779312
 ---
 ## Privat importieren {#import}
 ::also privat schalter, nur für mich importieren, standard privat
 
-Jeder Import hat einen Schalter [[Privat]]. Die Vorgabe dafür ist [[Einstellungen → Konto → Songs privat importieren]]. Sie gilt auch für den iPhone-Kurzbefehl und für Neuerscheinungen von Künstlern, die du likest.
+Jeder Import hat einen Schalter [[Privat]]. Die Vorgabe dafür ist [[Einstellungen → Privatsphäre → Songs privat importieren]]. Sie gilt auch für den iPhone-Kurzbefehl und für Neuerscheinungen von Künstlern, die du likest.
 
 Ein privater Song trägt ein kleines Schloss.
 
@@ -36,4 +36,4 @@ Private Songs können in verschlüsselten [Node-Backups](backup#nodes) liegen. A
 ## Analysieren lassen {#analyze}
 ::also private songs analysieren, klangsuche privat
 
-Die [Suche nach Klang](sound-search) findet private Songs nur, wenn du [[Einstellungen → Konto → Meine privaten Songs analysieren lassen]] einschaltest. Sie gehen dann an den Rechner mit dem Analyzer, und wer ihn betreibt, könnte sie bemerken. Deshalb ist es aus.
+Die [Suche nach Klang](sound-search) findet private Songs nur, wenn du [[Einstellungen → Privatsphäre → Meine privaten Songs analysieren lassen]] einschaltest. Sie gehen dann an den Rechner mit dem Analyzer, und wer ihn betreibt, könnte sie bemerken. Deshalb ist es aus.

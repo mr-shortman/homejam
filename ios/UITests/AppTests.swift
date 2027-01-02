@@ -521,7 +521,7 @@ final class AppTests: XCTestCase {
         launch(reset: false, ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"])
         XCTAssertTrue(app.navigationBars["Start"].waitForExistence(timeout: 40))
         tap("settings")
-        app.swipeUp()
+        tap("settings-account")
         tap("logout")
         app.buttons["Abmelden"].firstMatch.tap()
         // The server stays known, and the way back to it is there.

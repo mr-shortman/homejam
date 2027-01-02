@@ -1,11 +1,28 @@
 /** One node: whether it is well, what its backup does, and the buttons for it. */
 import { useState, type ReactNode } from "react";
-import { ChevronDown, KeyRound, Pause, Pencil, Play, Trash2, TriangleAlert, Upload, X } from "lucide-react";
+import {
+  ArrowDownToLine,
+  ChevronDown,
+  DatabaseBackup,
+  KeyRound,
+  MoreHorizontal,
+  Music,
+  Pause,
+  Pencil,
+  Play,
+  Send,
+  Trash2,
+  TriangleAlert,
+  Upload,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { defineMessages, useLocale, useT } from "../../i18n";
 import { errorMessage } from "../../i18n/errors";
 import { formatBytes, formatDateTime, formatDuration, formatRelative } from "../../lib/format";
 import type { BackupNode, CurrentBackup, MusicLoad } from "../../lib/types";
 import { Button, IconButton } from "../../ui/Button";
+import { Menu } from "../../ui/Menu";
 import { backupMessages, errorKey, problemMessages } from "./messages";
 import { NodeDetails } from "./NodeDetails";
 
@@ -40,9 +57,10 @@ const messages = defineMessages({
     reach_wrong_answer: "Something else answers at {url}. Songs come from the server.",
     reach_only_ipv6: "{url} can only be reached over IPv6, which not every phone has. Songs come from the server.",
     reach_at_home: "It stands where the server does and shares its line, so songs come from the server.",
-    edit: "Change {name}",
-    renew: "New token for {name}",
-    remove: "Remove {name}",
+    options: "Options for {name}",
+    edit: "Change",
+    renew: "New token",
+    remove: "Remove",
     lastBackup: "Last complete backup {when}",
     noBackup: "No complete backup yet",
     content: "{files} files · {size}",
@@ -92,9 +110,10 @@ const messages = defineMessages({
     reach_wrong_answer: "Unter {url} antwortet etwas anderes. Songs kommen vom Server.",
     reach_only_ipv6: "{url} ist nur über IPv6 erreichbar, und das hat nicht jedes Handy. Songs kommen vom Server.",
     reach_at_home: "Sie steht beim Server und teilt sich seine Leitung, darum kommen Songs vom Server.",
-    edit: "{name} ändern",
-    renew: "Neuer Token für {name}",
-    remove: "{name} entfernen",
+    options: "Optionen für {name}",
+    edit: "Ändern",
+    renew: "Neuer Token",
+    remove: "Entfernen",
     lastBackup: "Letztes vollständiges Backup {when}",
     noBackup: "Noch kein vollständiges Backup",
     content: "{files} Dateien · {size}",
@@ -144,6 +163,7 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
   const paused = node.paused_at !== null;
   const stoppable = current !== null || node.queued;
   const controls = canBackUp && (storage !== null || paused || stoppable);
+  const dotColor = node.problems.length > 0 ? "bg-danger" : node.online ? "bg-accent" : "bg-surface-hover";
   const facts = [
     node.place || t("here"),
     storage !== null
@@ -153,10 +173,13 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
 
   return (
     <li className="card space-y-3">
-      <div className="flex items-start gap-1">
+      <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{node.name}</div>
-          <div className="text-xs text-text-muted wrap-anywhere">
+          <h3 className="flex items-center gap-2.5 font-semibold">
+            <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${dotColor}`} />
+            <span className="truncate">{node.name}</span>
+          </h3>
+          <p className="mt-0.5 text-sm text-text-muted wrap-anywhere">
             <span className={node.online ? "text-accent" : ""}>
               {node.online
                 ? t("online")
@@ -165,26 +188,23 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
                   : t("neverSeen")}
             </span>
             {` · ${facts.join(" · ")}`}
-          </div>
+          </p>
         </div>
-        <IconButton label={t("edit", { name: node.name })} size="sm" onClick={onEdit}>
-          <Pencil size={16} aria-hidden="true" />
-        </IconButton>
-        <IconButton label={t("renew", { name: node.name })} size="sm" onClick={onRenew}>
-          <KeyRound size={16} aria-hidden="true" />
-        </IconButton>
-        <IconButton label={t("remove", { name: node.name })} size="sm" onClick={onDelete}>
-          <Trash2 size={16} aria-hidden="true" />
-        </IconButton>
+        <Menu
+          header={<p className="font-semibold">{node.name}</p>}
+          trigger={(props) => (
+            <IconButton label={t("options", { name: node.name })} size="sm" {...props}>
+              <MoreHorizontal size={20} aria-hidden="true" />
+            </IconButton>
+          )}
+          items={[
+            { label: t("edit"), icon: <Pencil size={18} aria-hidden="true" />, onSelect: onEdit },
+            { label: t("renew"), icon: <KeyRound size={18} aria-hidden="true" />, onSelect: onRenew },
+            { separator: true },
+            { label: t("remove"), icon: <Trash2 size={18} aria-hidden="true" />, onSelect: onDelete, danger: true },
+          ]}
+        />
       </div>
-      {node.online && <Load load={node.load} />}
-      {node.online && <Songs node={node} />}
-      {node.leaving && (
-        <Button size="sm" className="pointer-coarse:min-h-11" disabled={busy} onClick={onKeep}>
-          {t("keep")}
-        </Button>
-      )}
-
       {node.problems.length > 0 && (
         <ul className="space-y-1 text-sm text-danger">
           {node.problems.map((problem) => (
@@ -198,13 +218,26 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
           ))}
         </ul>
       )}
+      {node.online && (
+        <div className="space-y-1.5 empty:hidden">
+          <Load load={node.load} />
+          <Songs node={node} />
+        </div>
+      )}
+      {node.leaving && (
+        <Button size="sm" className="pointer-coarse:min-h-11" disabled={busy} onClick={onKeep}>
+          {t("keep")}
+        </Button>
+      )}
 
       {/* The height of the progress is always there: the buttons below must not move away under a finger. */}
       <div className={controls ? "min-h-17 sm:min-h-12" : ""}>
         {current !== null ? (
           <Progress current={current} />
         ) : (
-          <div className="text-sm">
+          <div className="flex gap-2.5 text-sm">
+            <DatabaseBackup size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-text-muted" />
+            <div>
             <p>
               {node.queued
                 ? t(node.online ? "queued" : "queuedOffline")
@@ -216,10 +249,11 @@ export function NodeCard({ node, canBackUp, busy, error, onControl, onEdit, onRe
             </p>
             {paused && last?.status === "paused" && <p className="text-text-muted">{t("pausedPart")}</p>}
             {!paused && last?.status === "done" && last.files !== null && last.total_bytes !== null && (
-              <p className="text-xs text-text-muted tabular-nums">
+              <p className="text-text-muted tabular-nums">
                 {t("content", { files: last.files.toLocaleString(locale), size: formatBytes(last.total_bytes, locale) })}
               </p>
             )}
+            </div>
           </div>
         )}
       </div>
@@ -297,7 +331,7 @@ function Load({ load }: { load: MusicLoad }) {
     off: t("loadsOff"),
     refused: t("loadsRefused"),
   };
-  return <p className="text-xs text-text-muted tabular-nums">{texts[load.state]}</p>;
+  return <Line icon={ArrowDownToLine}>{texts[load.state]}</Line>;
 }
 
 /** A day at 1 MB/s: from here on a walk with a disk is faster than the line of a home. */
@@ -326,18 +360,30 @@ function Songs({ node }: { node: BackupNode }) {
     if (facts.length > 0) lines.push(facts.join(" · "));
     if (music.waiting_bytes >= DISK_BYTES) lines.push(t("songsDisk"));
   }
+  let reach: string | null = null;
   if (music.reach === "ok") {
-    lines.push([t("reach_ok"), music.listeners > 0 && t("listeners", { count: count(music.listeners) })].filter(Boolean).join(" · "));
+    reach = [t("reach_ok"), music.listeners > 0 && t("listeners", { count: count(music.listeners) })].filter(Boolean).join(" · ");
   } else if (music.url !== null && music.reach !== "off" && music.reach !== "unknown") {
-    lines.push(t(`reach_${music.reach}`, { url: music.url }));
+    reach = t(`reach_${music.reach}`, { url: music.url });
   }
   return (
-    <div className="space-y-0.5 text-xs text-text-muted tabular-nums">
+    <>
       {lines.map((line) => (
-        <p key={line} className="wrap-anywhere">
+        <Line key={line} icon={Music}>
           {line}
-        </p>
+        </Line>
       ))}
+      {reach !== null && <Line icon={Send}>{reach}</Line>}
+    </>
+  );
+}
+
+/** One thing that the node does, and how it goes. */
+function Line({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <div className="flex gap-2.5 text-sm">
+      <Icon size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-text-muted" />
+      <p className="min-w-0 tabular-nums wrap-anywhere">{children}</p>
     </div>
   );
 }

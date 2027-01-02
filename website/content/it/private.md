@@ -2,12 +2,12 @@
 title: Brani privati
 description: Musica che solo tu puoi vedere e ascoltare. Nemmeno l’amministratore può farlo.
 also: nascondere canzoni, musica privata, segreto, piacere proibito, privacy
-source: d664a2a759d6
+source: d08459779312
 ---
 ## Importare in privato {#import}
 ::also opzione privato, importare solo per me, privato di default
 
-Per ogni importazione hai l’opzione [[Private]] (privato). Puoi scegliere il valore predefinito in [[Settings → Account → Import songs privately]]. Vale anche per il comando rapido su iPhone e per le nuove uscite degli artisti che ti piacciono.
+Per ogni importazione hai l’opzione [[Private]] (privato). Puoi scegliere il valore predefinito in [[Settings → Privacy → Import songs privately]]. Vale anche per il comando rapido su iPhone e per le nuove uscite degli artisti che ti piacciono.
 
 Un lucchetto contrassegna i brani privati.
 
@@ -36,4 +36,4 @@ I brani privati possono essere inclusi nei [backup cifrati sui nodi](backup#node
 ## Far analizzare i brani privati {#analyze}
 ::also analizzare brani privati, ricerca per suono privata
 
-La [ricerca per suono](sound-search) trova i brani privati solo se attivi [[Settings → Account → Have my private songs analyzed]]. In quel caso i brani vengono inviati al computer con l’analizzatore e chi lo gestisce potrebbe accorgersene. Per questo l’opzione è disattivata.
+La [ricerca per suono](sound-search) trova i brani privati solo se attivi [[Settings → Privacy → Have my private songs analyzed]]. In quel caso i brani vengono inviati al computer con l’analizzatore e chi lo gestisce potrebbe accorgersene. Per questo l’opzione è disattivata.

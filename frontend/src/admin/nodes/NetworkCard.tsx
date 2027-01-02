@@ -6,6 +6,7 @@ import { errorMessage } from "../../i18n/errors";
 import { api } from "../../lib/api";
 import type { Network } from "../../lib/types";
 import { Button } from "../../ui/Button";
+import { GroupHead, SwitchRow } from "../../ui/Setting";
 
 const messages = defineMessages({
   en: {
@@ -15,7 +16,9 @@ const messages = defineMessages({
     now: "Now {count} listen over this line and need {mbit} Mbit/s.",
     nowOne: "Now 1 listens over this line and needs {mbit} Mbit/s.",
     offload: "Move rarely played songs to nodes",
-    offloadHint: "Songs that nobody has played for the longest time are then deleted here and only lie on nodes: files of users when they are in at least two other places, everything else in one. Playing one brings it back. Nodes only have an AAC copy of MP3 files and the like, so of those that users have added the original stays here. Music folders always stay as they are.",
+    offloadHint: "Songs that nobody has played for the longest time then only lie on nodes. Playing one brings it back.",
+    offloadMore: "What stays on the server",
+    offloadDetails: "Files of users are only deleted here when they are in at least two other places, everything else when it is in one. Nodes only have an AAC copy of MP3 files and the like, so of those that users have added the original stays here. Music folders always stay as they are.",
     limit: "Music that stays on the server (GB)",
     save: "Save",
   },
@@ -26,7 +29,9 @@ const messages = defineMessages({
     now: "Gerade hören {count} über diese Leitung und brauchen {mbit} Mbit/s.",
     nowOne: "Gerade hört 1 Person über diese Leitung und braucht {mbit} Mbit/s.",
     offload: "Selten gehörte Songs auf Nodes auslagern",
-    offloadHint: "Songs, die am längsten niemand gehört hat, werden dann hier gelöscht und liegen nur noch auf Nodes: Dateien der Nutzer, wenn sie an mindestens zwei anderen Orten sind, alles andere an einem. Beim Abspielen kommen sie zurück. Von MP3-Dateien und Ähnlichem haben die Nodes nur eine AAC-Kopie, darum bleibt bei Dateien der Nutzer das Original hier. Musikordner bleiben immer unverändert.",
+    offloadHint: "Songs, die am längsten niemand gehört hat, liegen dann nur noch auf Nodes. Beim Abspielen kommen sie zurück.",
+    offloadMore: "Was auf dem Server bleibt",
+    offloadDetails: "Dateien der Nutzer werden hier erst gelöscht, wenn sie an mindestens zwei anderen Orten sind, alles andere, wenn es an einem ist. Von MP3-Dateien und Ähnlichem haben die Nodes nur eine AAC-Kopie, darum bleibt bei Dateien der Nutzer das Original hier. Musikordner bleiben immer unverändert.",
     limit: "Musik, die auf dem Server bleibt (GB)",
     save: "Speichern",
   },
@@ -75,40 +80,44 @@ export function NetworkCard({ connected }: { connected: boolean }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="card space-y-3 text-sm">
-      <h3 className="font-medium">{t("title")}</h3>
-      <Field id="server-uplink" label={t("uplink")} hint={t("uplinkHint")} min={0.5} value={uplink ?? text(data.uplink_mbit)} onChange={setUplink} />
-      {data.listeners > 0 && (
-        <p className="tabular-nums">
-          {t(data.listeners === 1 ? "nowOne" : "now", { count: data.listeners, mbit: data.reserved_mbit.toLocaleString(locale) })}
-        </p>
-      )}
-      <label className="flex items-center justify-between gap-6">
-        <span>
-          <span className="block font-medium">{t("offload")}</span>
-          <span id="server-offload-hint" className="mt-0.5 block text-text-muted">
-            {t("offloadHint")}
-          </span>
-        </span>
-        <input
-          type="checkbox"
-          className="switch"
-          aria-label={t("offload")}
-          aria-describedby="server-offload-hint"
+    <section className="space-y-3">
+      <GroupHead title={t("title")} />
+      <form onSubmit={handleSubmit} className="card rows">
+        <div className="space-y-3 text-sm">
+          <Field id="server-uplink" label={t("uplink")} hint={t("uplinkHint")} min={0.5} value={uplink ?? text(data.uplink_mbit)} onChange={setUplink} />
+          {data.listeners > 0 && (
+            <p className="tabular-nums">
+              {t(data.listeners === 1 ? "nowOne" : "now", { count: data.listeners, mbit: data.reserved_mbit.toLocaleString(locale) })}
+            </p>
+          )}
+        </div>
+        <SwitchRow
+          title={t("offload")}
+          hint={t("offloadHint")}
           checked={moves}
-          onChange={(event) => setOffload(event.target.checked)}
+          onChange={setOffload}
+          below={
+            <div className="space-y-3 text-sm">
+              {moves && <Field id="server-music-limit" label={t("limit")} min={1} required value={limitText} onChange={setLimit} />}
+              <details className="text-text-muted">
+                <summary className="w-fit font-medium pointer-coarse:py-2">{t("offloadMore")}</summary>
+                <p className="mt-1.5">{t("offloadDetails")}</p>
+              </details>
+            </div>
+          }
         />
-      </label>
-      {moves && <Field id="server-music-limit" label={t("limit")} min={1} required value={limitText} onChange={setLimit} />}
-      {error && (
-        <p className="text-danger" role="alert">
-          {errorMessage(error, locale)}
-        </p>
-      )}
-      <Button type="submit" size="sm" disabled={!connected || save.isPending || !changed}>
-        {t("save")}
-      </Button>
-    </form>
+        <div className="space-y-3">
+          {error && (
+            <p className="text-sm text-danger" role="alert">
+              {errorMessage(error, locale)}
+            </p>
+          )}
+          <Button type="submit" variant={changed ? "primary" : "secondary"} disabled={!connected || save.isPending || !changed}>
+            {t("save")}
+          </Button>
+        </div>
+      </form>
+    </section>
   );
 }
 

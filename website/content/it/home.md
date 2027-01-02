@@ -2,7 +2,7 @@
 title: Home e nuove uscite
 description: Dove riprendere l’ascolto e come ricevere in automatico le novità dei tuoi artisti.
 also: pagina iniziale, home, per te, consigli, ogni giorno
-source: 088e64e856fc
+source: 4a89783657ae
 ---
 ## Cosa trovi in ogni riga {#rows}
 ::also ascoltati di recente, per te, mai ascoltati, non li ascolto da un po’, album di oggi, perché mi viene consigliato
@@ -21,7 +21,7 @@ La selezione «Per te» resta uguale tutto il giorno. Homejam sceglie dalla tua 
 ## Seguire un artista {#subscribe}
 ::also seguire artista, mi piace, nuovi album in automatico, download automatico, nuove uscite, iscrizione
 
-Tocca il cuore nella pagina di un artista. Da quel momento il server cerca le novità **una volta al giorno** e le scarica per te. I brani saranno privati o condivisi in base alla tua scelta in [[Settings → Account → Import songs privately]].
+Tocca il cuore nella pagina di un artista. Da quel momento il server cerca le novità **una volta al giorno** e le scarica per te. I brani saranno privati o condivisi in base alla tua scelta in [[Settings → Privacy → Import songs privately]].
 
 - Ricevi solo le uscite successive al momento in cui hai toccato il cuore.
 - Quello che elimini non ritorna.

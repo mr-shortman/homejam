@@ -167,7 +167,7 @@ function DeviceNameForm() {
   }
 
   return (
-    <form className="flex max-w-sm flex-wrap items-end gap-2" onSubmit={handleSubmit}>
+    <form className="card flex flex-wrap items-end gap-2" onSubmit={handleSubmit}>
       <div className="min-w-0 flex-1">
         <label htmlFor="settings-device-name" className="block text-sm font-medium">
           {t("deviceName")}
@@ -219,11 +219,11 @@ function KnownDevices() {
           {errorMessage(remove.error, locale)}
         </p>
       )}
-      <ul className="space-y-2">
+      <ul className="card rows">
         {clients.map((device) => (
           <li
             key={device.id}
-            className="flex items-center justify-between gap-3 rounded-2xl bg-surface-raised px-4 py-3"
+            className="flex items-center justify-between gap-3"
           >
             <div className={`min-w-0 ${device.online ? "" : "opacity-50"}`}>
               <div className="truncate text-sm font-medium">{device.name}</div>
@@ -292,11 +292,11 @@ function Speakers() {
       {[...byBridge].map(([id, group]) => (
         <div key={id}>
           <h3 className="mb-2 text-sm text-text-muted">{group.name}</h3>
-          <ul className="space-y-2">
+          <ul className="card rows">
             {group.outputs.map((output) => (
               <li
                 key={output.id}
-                className="flex items-center justify-between gap-3 rounded-2xl bg-surface-raised px-4 py-3"
+                className="flex items-center justify-between gap-3"
               >
                 <div className={`min-w-0 ${output.online ? "" : "opacity-50"}`}>
                   <div className="truncate text-sm font-medium">{output.name}</div>
@@ -379,9 +379,9 @@ function Bridges() {
         </p>
       )}
       {bridges.isError && <p className="text-sm text-danger">{errorMessage(bridges.error, locale)}</p>}
-      <ul className="space-y-2">
+      <ul className="card rows">
         {(bridges.data ?? []).map((bridge) => (
-          <li key={bridge.id} className="rounded-2xl bg-surface-raised px-4 py-3">
+          <li key={bridge.id}>
             <div className="flex items-center gap-2">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{bridge.name}</div>
@@ -433,13 +433,13 @@ function Bridges() {
       )}
 
       <form
-        className="flex max-w-sm items-end gap-2"
+        className="card flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           if (name.trim()) addBridge.mutate(name.trim());
         }}
       >
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-40">
           <label htmlFor="settings-bridge-name" className="block text-sm font-medium">
             {t("bridgeName")}
           </label>

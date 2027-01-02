@@ -9,11 +9,13 @@ import { formatRelative } from "../lib/format";
 import type { Analyzer, AnalyzerCreated, Analyzers } from "../lib/types";
 import { SetupFile } from "../settings/SetupFile";
 import { Button, IconButton } from "../ui/Button";
-import { ConfirmDialog, Dialog } from "../ui/Dialog";
+import { ConfirmDialog, Dialog, DialogFooter } from "../ui/Dialog";
+import { GroupHead } from "../ui/Setting";
 
 const messages = defineMessages({
   en: {
-    heading: "Sound analysis",
+    heading: "Analyzers",
+    none: "None yet.",
     intro: "An analyzer is a program on a stronger computer that listens to the songs. The search by sound and “Sounds similar” need its results. The computer only has to be on for new songs.",
     sound: "Sound",
     words: "Descriptions",
@@ -22,6 +24,7 @@ const messages = defineMessages({
     name: "Analyzer name",
     defaultName: "PC",
     add: "Add analyzer",
+    addConfirm: "Add",
     online: "Online",
     lastSeen: "Last seen {when}",
     neverSeen: "Never connected",
@@ -39,7 +42,8 @@ const messages = defineMessages({
     step4: "The first start loads several GB of models. After that the analyzer is online here.",
   },
   de: {
-    heading: "Klanganalyse",
+    heading: "Analyzer",
+    none: "Noch keiner.",
     intro: "Ein Analyzer ist ein Programm auf einem stärkeren Rechner, das die Songs anhört. Die Klangsuche und „Klingt ähnlich“ brauchen seine Ergebnisse. Der Rechner muss nur für neue Songs an sein.",
     sound: "Klang",
     words: "Beschreibungen",
@@ -48,6 +52,7 @@ const messages = defineMessages({
     name: "Name des Analyzers",
     defaultName: "PC",
     add: "Analyzer hinzufügen",
+    addConfirm: "Hinzufügen",
     online: "Online",
     lastSeen: "Zuletzt gesehen {when}",
     neverSeen: "Noch nie verbunden",
@@ -99,9 +104,8 @@ export function AnalyzersSection() {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const queryClient = useQueryClient();
-  const [name, setName] = useState(() => t("defaultName"));
   const [created, setCreated] = useState<AnalyzerCreated | null>(null);
-  const [renaming, setRenaming] = useState<Analyzer | null>(null);
+  const [editing, setEditing] = useState<Analyzer | "new" | null>(null);
   const [deleting, setDeleting] = useState<Analyzer | null>(null);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["analyzers"] });
 
@@ -135,8 +139,7 @@ export function AnalyzersSection() {
   const count = (value: number) => value.toLocaleString(locale);
 
   return (
-    <section className="space-y-3">
-      <h2>{t("heading")}</h2>
+    <section className="space-y-9">
       <p className="text-sm text-text-muted">{t("intro")}</p>
       {(failed ?? (state.isError ? state : undefined)) && (
         <p className="text-sm text-danger" role="alert">
@@ -144,51 +147,66 @@ export function AnalyzersSection() {
         </p>
       )}
       {progress.length > 0 && (
-        <dl className="card space-y-3 text-sm">
+        <dl className="card rows text-sm">
           {progress.map((part) => (
             <div key={part.kind}>
               <div className="flex flex-wrap justify-between gap-x-4">
-                <dt className="text-text-muted">{t(part.kind)}</dt>
-                <dd className="font-medium tabular-nums">
+                <dt className="font-medium">{t(part.kind)}</dt>
+                <dd className="text-text-muted tabular-nums">
                   {t("progress", { done: count(part.done), total: count(part.total) })}
                 </dd>
               </div>
-              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-hover" aria-hidden="true">
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-hover" aria-hidden="true">
                 <div
                   className="h-full rounded-full bg-accent"
                   style={{ width: `${part.total > 0 ? (part.done / part.total) * 100 : 0}%` }}
                 />
               </div>
               {part.failed > 0 && (
-                <p className="mt-1 text-text-muted">{t("failed", { count: count(part.failed) })}</p>
+                <p className="mt-1.5 text-text-muted">{t("failed", { count: count(part.failed) })}</p>
               )}
             </div>
           ))}
         </dl>
       )}
-      <ul className="space-y-2">
-        {analyzers.map((analyzer) => (
-          <li key={analyzer.id} className="flex items-center gap-2 rounded-2xl bg-surface-raised px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">{analyzer.name}</div>
-              <div className={`text-xs ${analyzer.online ? "text-accent" : "text-text-muted"}`}>
-                {analyzer.online
-                  ? t("online")
-                  : analyzer.last_seen_at !== null
-                    ? t("lastSeen", { when: formatRelative(analyzer.last_seen_at, locale) })
-                    : t("neverSeen")}
+      <div className="space-y-3">
+        <GroupHead
+          title={t("heading")}
+          action={
+            <Button
+              variant={analyzers.length === 0 ? "primary" : "secondary"}
+              size="sm"
+              className="pointer-coarse:min-h-11"
+              onClick={() => setEditing("new")}
+            >
+              <Plus size={16} aria-hidden="true" />
+              {t("add")}
+            </Button>
+          }
+        />
+        {state.data && analyzers.length === 0 && <p className="text-sm text-text-muted">{t("none")}</p>}
+        <ul className="card rows">
+          {analyzers.map((analyzer) => (
+            <li key={analyzer.id} className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{analyzer.name}</div>
+                <div className={`text-sm ${analyzer.online ? "text-accent" : "text-text-muted"}`}>
+                  {analyzer.online
+                    ? t("online")
+                    : analyzer.last_seen_at !== null
+                      ? t("lastSeen", { when: formatRelative(analyzer.last_seen_at, locale) })
+                      : t("neverSeen")}
+                </div>
               </div>
-            </div>
-            <IconButton label={t("rename", { name: analyzer.name })} size="sm" onClick={() => setRenaming(analyzer)}>
-              <Pencil size={16} aria-hidden="true" />
-            </IconButton>
-            <IconButton label={t("delete", { name: analyzer.name })} size="sm" onClick={() => setDeleting(analyzer)}>
-              <Trash2 size={16} aria-hidden="true" />
-            </IconButton>
-          </li>
-        ))}
-      </ul>
-
+              <IconButton label={t("rename", { name: analyzer.name })} size="sm" onClick={() => setEditing(analyzer)}>
+                <Pencil size={16} aria-hidden="true" />
+              </IconButton>
+              <IconButton label={t("delete", { name: analyzer.name })} size="sm" onClick={() => setDeleting(analyzer)}>
+                <Trash2 size={16} aria-hidden="true" />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
       {created !== null && (
         <SetupFile
           id="admin-analyzer"
@@ -199,25 +217,15 @@ export function AnalyzersSection() {
         />
       )}
 
-      <form
-        className="flex max-w-sm items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (name.trim()) add.mutate(name.trim());
-        }}
-      >
-        <NameField id="admin-analyzer-name" value={name} onChange={setName} />
-        <Button type="submit" variant="primary" disabled={add.isPending}>
-          <Plus size={14} aria-hidden="true" />
-          {t("add")}
-        </Button>
-      </form>
+      </div>
 
-      {renaming !== null && (
-        <RenameDialog
-          analyzer={renaming}
-          onRename={(value) => rename.mutate({ id: renaming.id, value })}
-          onClose={() => setRenaming(null)}
+      {editing !== null && (
+        <NameDialog
+          title={t(editing === "new" ? "add" : "renameTitle")}
+          confirmLabel={t(editing === "new" ? "addConfirm" : "save")}
+          initial={editing === "new" ? t("defaultName") : editing.name}
+          onSave={(value) => (editing === "new" ? add.mutate(value) : rename.mutate({ id: editing.id, value }))}
+          onClose={() => setEditing(null)}
         />
       )}
       <ConfirmDialog
@@ -235,54 +243,47 @@ export function AnalyzersSection() {
   );
 }
 
-function NameField({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
-  const t = useT(messages);
-  return (
-    <div className="min-w-0 flex-1">
-      <label htmlFor={id} className="block text-sm font-medium">
-        {t("name")}
-      </label>
-      <input
-        id={id}
-        className="field mt-1.5"
-        value={value}
-        maxLength={50}
-        required
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </div>
-  );
-}
-
-interface RenameDialogProps {
-  analyzer: Analyzer;
-  onRename: (name: string) => void;
+interface NameDialogProps {
+  title: string;
+  confirmLabel: string;
+  initial: string;
+  onSave: (name: string) => void;
   onClose: () => void;
 }
 
-function RenameDialog({ analyzer, onRename, onClose }: RenameDialogProps) {
+function NameDialog({ title, confirmLabel, initial, onSave, onClose }: NameDialogProps) {
   const t = useT(messages);
-  const [name, setName] = useState(analyzer.name);
+  const [name, setName] = useState(initial);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim()) return;
-    onRename(name.trim());
+    onSave(name.trim());
     onClose();
   }
 
   return (
-    <Dialog open onClose={onClose} title={t("renameTitle")}>
+    <Dialog open onClose={onClose} title={title}>
       <form onSubmit={handleSubmit}>
-        <NameField id="rename-analyzer" value={name} onChange={setName} />
-        <div className="mt-5 flex justify-end gap-2">
+        <label htmlFor="analyzer-name" className="block text-sm font-medium">
+          {t("name")}
+        </label>
+        <input
+          id="analyzer-name"
+          className="field mt-1.5"
+          value={name}
+          maxLength={50}
+          required
+          onChange={(event) => setName(event.target.value)}
+        />
+        <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             {t("cancel")}
           </Button>
           <Button type="submit" variant="primary">
-            {t("save")}
+            {confirmLabel}
           </Button>
-        </div>
+        </DialogFooter>
       </form>
     </Dialog>
   );

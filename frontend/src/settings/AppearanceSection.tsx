@@ -162,7 +162,7 @@ export function AppearanceSection({ user }: { user: Me }) {
             <span className="block text-sm text-text-muted">{t("coverHint")}</span>
           </span>
         </button>
-        <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+        <div className="grid grid-cols-3 gap-3 @4xl:grid-cols-6">
           {(Object.keys(FIXED_COLORS) as FixedColor[]).map((color) => (
             <button
               key={color}

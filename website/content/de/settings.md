@@ -2,9 +2,11 @@
 title: Jede Einstellung erklärt
 description: Alle Schalter der App, in ihrer Reihenfolge.
 also: einstellungen, optionen, schalter, konfiguration der app
-source: cb617248b0fc
+source: a8d9a07e8e49
 ---
 Der runde Knopf mit deinem Anfangsbuchstaben oben rechts öffnet die Einstellungen. Was dein Konto betrifft, gilt auf allen Geräten, was ein Gerät betrifft, bleibt dort.
+
+Die Handy-Apps haben dieselben Bereiche mit weniger Einstellungen. Der Name des Handys steht dort unter [[Konto]].
 
 ## Darstellung {#appearance}
 ::also dunkelmodus, heller modus, farbe, design, sprache, deutsch, englisch, sprache ändern
@@ -23,6 +25,7 @@ Der runde Knopf mit deinem Anfangsbuchstaben oben rechts öffnet die Einstellung
 | [[Lautstärke normalisieren]] | [Laute Songs werden leiser](player#loudness) |
 | [[Titel überblenden]] | [Überlappung](player#crossfade) von 1 bis 12 Sekunden |
 | [[Smart Shuffle]] | Wie viele Songs [vor dem nächsten Vorschlag](player#smart-shuffle) kommen |
+| [[Radios bei den Playlists anzeigen]] | Aus blendet [alle Radios](radio#list) aus |
 | [[Songs kommen zuerst von]] | [Bevorzugte Quelle für dieses Gerät wählen](nodes#source), sobald eine Node direkt streamen kann |
 
 ## Geräte {#devices}
@@ -50,25 +53,29 @@ Der runde Knopf mit deinem Anfangsbuchstaben oben rechts öffnet die Einstellung
 ## Import und Export {#exchange}
 ::also import einstellung, export einstellung, daten exportieren
 
-Musik und Listen aus anderen Apps holen, oder [die eigenen mitnehmen](import-export).
+Musik und Listen aus anderen Apps holen, oder [die eigenen mitnehmen](import-export). [[Teilen vom iPhone]] macht einen [Kurzbefehl fürs Teilen-Menü](apps#share).
+
+## Privatsphäre {#privacy}
+::also privat einstellung, private songs, gedächtnis des radios löschen, hörverlauf löschen
+
+| Einstellung | Was sie tut |
+|---|---|
+| [[Songs privat importieren]] | Vorgabe des Schalters bei [jedem Import](private) |
+| [[Meine privaten Songs analysieren lassen]] | Lässt die [Suche nach Klang](private#analyze) sie finden |
+| [[Gedächtnis des Radios]] | Vergisst, was du [gehört und übersprungen](radio#learning) hast |
+| [[In anderen Apps gehört]] | Löscht den [importierten Hörverlauf](import-export#history). Steht nur da, wenn du einen hast |
 
 ## Konto {#account}
-::also abmelden, server wechseln, passwort einstellung, privat einstellung, token
+::also abmelden, server wechseln, passwort einstellung, token
 
 | Einstellung | Was sie tut |
 |---|---|
 | [[Abmelden]] | Downloads bleiben auf dem Gerät |
-| [[Server wechseln]] | Zu einem anderen Homejam gehen. Die Handy-Apps löschen dann ihre Downloads, weil sie zum alten gehören |
-| [[Songs privat importieren]] | Vorgabe des Schalters bei [jedem Import](private) |
-| [[Meine privaten Songs analysieren lassen]] | Lässt die [Suche nach Klang](private#analyze) sie finden |
-| [[Radios bei den Playlists anzeigen]] | Aus blendet [alle Radios](radio#list) aus |
-| [[In anderen Apps gehört]] | Löscht den [importierten Hörverlauf](import-export#history). Steht nur da, wenn du einen hast |
-| [[Gedächtnis des Radios]] | Vergisst, was du [gehört und übersprungen](radio#learning) hast |
 | [[Passwort]] | [Ändern](accounts#password) |
+| [[Server wechseln]] | Zu einem anderen Homejam gehen. Die Handy-Apps löschen dann ihre Downloads, weil sie zum alten gehören |
 | [[Aktive Sitzungen]] | [Wo du angemeldet bist](accounts#sessions) |
-| [[Teilen vom iPhone]] | [Kurzbefehl fürs Teilen-Menü](apps#share) |
 
 ## Verwaltung {#admin}
 ::also admin einstellungen, administration
 
-Nur für Admins, mit [einer eigenen Seite](admin).
+Nur für Admins, mit [eigenen Seiten](admin).

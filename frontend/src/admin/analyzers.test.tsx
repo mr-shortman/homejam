@@ -56,6 +56,7 @@ describe("AnalyzersSection", () => {
     });
     renderWithProviders(<AnalyzersSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Add analyzer" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Add" }));
     expect(((await screen.findByLabelText("Token")) as HTMLInputElement).value).toBe("bn_secret");
     const file = screen.getByLabelText("compose.analyzer.yaml") as HTMLTextAreaElement;
     expect(file.value).toBe(analyzerComposeFile(window.location.origin, "bn_secret"));

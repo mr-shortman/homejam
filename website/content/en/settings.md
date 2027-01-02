@@ -5,6 +5,8 @@ also: settings, options, preferences, switches
 ---
 The round button with your initial at the top right opens the settings. What concerns your account counts on all devices, what concerns one device stays there.
 
+The phone apps have the same areas, with fewer settings. The name of the phone stands under [[Account]] there.
+
 ## Appearance {#appearance}
 ::also dark mode, light mode, color, theme, language, german, english, change language
 
@@ -22,6 +24,7 @@ The round button with your initial at the top right opens the settings. What con
 | [[Normalize volume]] | [Loud songs are turned down](player#loudness) |
 | [[Crossfade songs]] | [Overlap](player#crossfade) of 1 to 12 seconds |
 | [[Smart Shuffle]] | How many songs come [before the next suggestion](player#smart-shuffle) |
+| [[Show radios among the playlists]] | Off hides [all radios](radio#list) |
 | [[Songs come first from]] | [Choose the preferred source on this device](nodes#source) when a node offers direct streaming |
 
 ## Devices {#devices}
@@ -49,25 +52,29 @@ The round button with your initial at the top right opens the settings. What con
 ## Import and export {#exchange}
 ::also import setting, export setting, data export
 
-Bring music and lists from other apps, or [take your own along](import-export).
+Bring music and lists from other apps, or [take your own along](import-export). [[Share from the iPhone]] makes a [shortcut for the share menu](apps#share).
+
+## Privacy {#privacy}
+::also private setting, private songs, delete radio memory, delete listening history
+
+| Setting | What it does |
+|---|---|
+| [[Import songs privately]] | Default of the switch at [every import](private) |
+| [[Have my private songs analyzed]] | Lets the [search by sound](private#analyze) find them |
+| [[Memory of the radio]] | Forgets what you [heard and skipped](radio#learning) |
+| [[Heard in other apps]] | Deletes the [history you imported](import-export#history). Only there when you have one |
 
 ## Account {#account}
-::also log out, change server, password setting, private setting, token
+::also log out, change server, password setting, token
 
 | Setting | What it does |
 |---|---|
 | [[Log out]] | Downloads stay on the device |
-| [[Change server]] | Go to another Homejam. The phone apps then delete their downloads, because they belong to the old one |
-| [[Import songs privately]] | Default of the switch at [every import](private) |
-| [[Have my private songs analyzed]] | Lets the [search by sound](private#analyze) find them |
-| [[Show radios among the playlists]] | Off hides [all radios](radio#list) |
-| [[Heard in other apps]] | Deletes the [history you imported](import-export#history). Only there when you have one |
-| [[Memory of the radio]] | Forgets what you [heard and skipped](radio#learning) |
 | [[Password]] | [Change it](accounts#password) |
+| [[Change server]] | Go to another Homejam. The phone apps then delete their downloads, because they belong to the old one |
 | [[Active sessions]] | [Where you are logged in](accounts#sessions) |
-| [[Share from the iPhone]] | [Shortcut for the share menu](apps#share) |
 
 ## Admin {#admin}
 ::also admin settings, administration
 
-Only for admins, with [a page of its own](admin).
+Only for admins, with [pages of its own](admin).

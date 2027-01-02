@@ -253,6 +253,7 @@ private fun Pages(nav: NavHostController) = NavHost(
     composable<Route.Imports> { ImportsPage() }
     composable<Route.Import> { ImportPage(it.toRoute<Route.Import>().id) }
     composable<Route.Settings> { SettingsPage() }
+    composable<Route.SettingsOf> { SettingsPartPage(SettingsPart.valueOf(it.toRoute<Route.SettingsOf>().part)) }
 }
 
 // --- messages -------------------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 title: Unire due server
 description: Importa la libreria di un altro server Homejam con account, playlist e cronologia.
 also: unire librerie, trasferire libreria, fondere server, importare libreria
-source: 31094b2caa00
+source: 9039267427cd
 ---
 Due server Homejam diventano uno solo, con account, brani, playlist, brani che ti piacciono e cronologia. Quello che c’è già resta e quello che hanno in comune compare una volta sola. L’altro server rimane invariato.
 
@@ -11,7 +11,7 @@ Due server Homejam diventano uno solo, con account, brani, playlist, brani che t
 
 Entrambi i server devono avere una versione recente. Quella di chi riceve deve essere almeno pari a quella di chi invia. Il server che invia deve poter raggiungere l’indirizzo di quello che riceve. Non serve che valga anche il contrario. Così un server di casa può inviare la libreria a uno su internet.
 
-1. Sul server che **riceve** apri [[Settings → Admin → Library of another server]], premi [[Take over a library]] (importa una libreria) e copia il codice. Vale 24 ore.
+1. Sul server che **riceve** apri [[Settings → Admin → Music → Library of another server]], premi [[Take over a library]] (importa una libreria) e copia il codice. Vale 24 ore.
 2. Sul server che **invia** incolla il codice nello stesso punto e premi [[Send this library]] (invia questa libreria).
 3. Il server che riceve confronta le due librerie e mostra cosa succederà. Controlla il riepilogo (vedi sotto).
 4. Premi [[Merge now]] (unisci ora).

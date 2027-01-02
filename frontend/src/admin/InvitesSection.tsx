@@ -1,6 +1,6 @@
 /** Admin invites: create, copy the link, list open invites and revoke. */
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -10,11 +10,14 @@ import type { Invite } from "../lib/types";
 import { QrCode } from "../party/QrCode";
 import { Button } from "../ui/Button";
 import { CopyField } from "../ui/CopyField";
+import { GroupHead } from "../ui/Setting";
 import { Spinner } from "../ui/Spinner";
+import { useInvites } from "./stats";
 
 const messages = defineMessages({
   en: {
     heading: "Invites",
+    intro: "Each link creates one account.",
     create: "Create invite",
     inviteLink: "Invite link",
     qr: "QR code of the invite link",
@@ -24,6 +27,7 @@ const messages = defineMessages({
   },
   de: {
     heading: "Einladungen",
+    intro: "Jeder Link ergibt ein Konto.",
     create: "Einladung erstellen",
     inviteLink: "Einladungslink",
     qr: "QR-Code des Einladungslinks",
@@ -39,10 +43,7 @@ export function InvitesSection() {
   const queryClient = useQueryClient();
   const [newInvite, setNewInvite] = useState<Invite | null>(null);
 
-  const invites = useQuery({
-    queryKey: ["admin", "invites"],
-    queryFn: () => api.get<Invite[]>("/api/invites"),
-  });
+  const invites = useInvites();
 
   const createInvite = useMutation({
     mutationFn: () => api.post<Invite>("/api/invites"),
@@ -54,62 +55,52 @@ export function InvitesSection() {
 
   const revokeInvite = useMutation({
     mutationFn: (token: string) => api.delete<void>(`/api/invites/${token}`),
-    onSuccess: () => {
+    onSuccess: (_, token) => {
+      setNewInvite((current) => (current?.token === token ? null : current));
       void queryClient.invalidateQueries({ queryKey: ["admin", "invites"] });
     },
   });
 
+  const open = (invites.data ?? []).filter((invite) => invite.token !== newInvite?.token);
+  const row = (invite: Invite, isNew: boolean) => (
+    <li key={invite.token} className="space-y-3">
+      <CopyField id={`admin-invite-${invite.token}`} label={t("inviteLink")} value={invite.url} />
+      {isNew && <QrCode value={invite.url} label={t("qr")} className="w-full max-w-48" />}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-text-muted">{t("expires", { when: formatDateTime(invite.expires_at, locale) })}</p>
+        <Button size="sm" disabled={revokeInvite.isPending} onClick={() => revokeInvite.mutate(invite.token)}>
+          <X size={14} aria-hidden="true" />
+          {t("revoke")}
+        </Button>
+      </div>
+    </li>
+  );
+
   return (
     <section className="space-y-3">
-      <h2>{t("heading")}</h2>
-      <Button variant="primary" onClick={() => createInvite.mutate()} disabled={createInvite.isPending}>
-        <Plus size={14} aria-hidden="true" />
-        {t("create")}
-      </Button>
-      {createInvite.isError && (
-        <p className="text-sm text-danger">{errorMessage(createInvite.error, locale)}</p>
-      )}
-      {newInvite !== null && (
-        <div className="card">
-          <CopyField id="admin-invite-link" label={t("inviteLink")} value={newInvite.url} />
-          <QrCode value={newInvite.url} label={t("qr")} className="mt-4 w-full max-w-48" />
-        </div>
+      <GroupHead
+        title={t("heading")}
+        hint={t("intro")}
+        action={
+          <Button variant="primary" size="sm" className="pointer-coarse:min-h-11" disabled={createInvite.isPending} onClick={() => createInvite.mutate()}>
+            <Plus size={16} aria-hidden="true" />
+            {t("create")}
+          </Button>
+        }
+      />
+      {[createInvite.error, revokeInvite.error, invites.error].map(
+        (error, index) =>
+          error && (
+            <p key={index} className="text-sm text-danger" role="alert">
+              {errorMessage(error, locale)}
+            </p>
+          ),
       )}
       {invites.isPending && <Spinner />}
-      {invites.isError && (
-        <p className="text-sm text-danger">{errorMessage(invites.error, locale)}</p>
-      )}
-      {invites.data && invites.data.length === 0 && (
-        <p className="text-sm text-text-muted">{t("empty")}</p>
-      )}
-      {revokeInvite.isError && (
-        <p className="text-sm text-danger" role="alert">
-          {errorMessage(revokeInvite.error, locale)}
-        </p>
-      )}
-      <ul className="space-y-2">
-        {(invites.data ?? []).map((invite) => (
-          <li
-            key={invite.token}
-            className="flex items-center justify-between gap-3 rounded-2xl bg-surface-raised px-4 py-3"
-          >
-            <div className="min-w-0">
-              <div className="truncate font-mono text-xs text-text-muted">{invite.token}</div>
-              <div className="text-sm text-text-muted">
-                {t("expires", { when: formatDateTime(invite.expires_at, locale) })}
-              </div>
-            </div>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={revokeInvite.isPending}
-              onClick={() => revokeInvite.mutate(invite.token)}
-            >
-              <X size={14} aria-hidden="true" />
-              {t("revoke")}
-            </Button>
-          </li>
-        ))}
+      {invites.data && open.length === 0 && newInvite === null && <p className="text-sm text-text-muted">{t("empty")}</p>}
+      <ul className="card rows">
+        {newInvite !== null && row(newInvite, true)}
+        {open.map((invite) => row(invite, false))}
       </ul>
     </section>
   );

@@ -65,7 +65,7 @@ You can change it at any time with `./setup.sh server`.
 | Linux | `./setup.sh apps computer`, or the [AppImage](https://github.com/mr-shortman/homejam/releases/latest/download/Homejam-x86_64.AppImage), which updates itself |
 | Windows | [Homejam-Setup.exe](https://github.com/mr-shortman/homejam/releases/latest/download/Homejam-Setup.exe). It is not signed, so Windows warns: "More info" → "Run anyway" |
 
-**Other people** need an invite: Settings → Admin → "Create invite", or `./setup.sh invite`. Each link creates one account.
+**Other people** need an invite: Settings → Admin → Users and invites → "Create invite", or `./setup.sh invite`. Each link creates one account.
 
 More about the desktop app, for example the pacman repository by hand: [docs/desktop-app.md](docs/desktop-app.md).
 
@@ -112,7 +112,7 @@ The server saves the last seven daily database snapshots in the data folder. The
 | No certificate with an own domain | The domain has to lead to your public address (`getent hosts music.example.com`), and the ports 80 and 443 have to reach the server from outside. Then `docker compose logs caddy` |
 | Tailscale address does not open | Switch on MagicDNS and HTTPS certificates in the [settings of the tailnet](https://login.tailscale.com/admin/dns), and Tailscale on the device |
 | Lost the link for the first account | `./setup.sh link` |
-| Downloads fail | `./setup.sh update`. If YouTube asks whether you are a robot, or for songs with an age limit, upload a `cookies.txt` of a YouTube account that you can do without: Settings → Admin → Cookies |
+| Downloads fail | `./setup.sh update`. If YouTube asks whether you are a robot, or for songs with an age limit, upload a `cookies.txt` of a YouTube account that you can do without: Settings → Admin → Downloads |
 | Downloads are slow | On purpose: a pause between them keeps YouTube from blocking the server |
 | No speaker is found | Usually the firewall of the computer with the bridge. [More](docs/speakers.md#details) |
 

@@ -2,7 +2,7 @@
 title: Die Apps holen
 description: Für Browser, Android, iPhone, Linux und Windows.
 also: app installieren, handy app, app herunterladen, client
-source: a083cb650de6
+source: 5130b967e1df
 ---
 `./setup.sh apps` auf dem Server führt dich und zeigt einen QR-Code fürs Handy. Jede App beginnt mit denselben zwei Schritten: die **Adresse deines Servers**, dann deine **Anmeldung**. Mit Tailscale muss das Gerät zuerst im Tailnet sein.
 
@@ -118,4 +118,4 @@ Lade und starte [Homejam-Setup.exe](https://github.com/mr-shortman/homejam/relea
 Etwas in der YouTube-App gefunden? Teile es direkt in deine Bibliothek.
 
 - **Android:** Teilen → Homejam, mit der App oder der installierten Web-App.
-- **iPhone:** mit einem eigenen Kurzbefehl. [[Einstellungen → Konto → Teilen vom iPhone]] erstellt ein Token und zeigt Schritt für Schritt, wie du den Kurzbefehl baust. Das Token kann nur importieren, sonst nichts.
+- **iPhone:** mit einem eigenen Kurzbefehl. [[Einstellungen → Import und Export → Teilen vom iPhone]] erstellt ein Token und zeigt Schritt für Schritt, wie du den Kurzbefehl baust. Das Token kann nur importieren, sonst nichts.

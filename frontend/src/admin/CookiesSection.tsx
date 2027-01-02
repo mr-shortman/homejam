@@ -1,13 +1,14 @@
 /** Admin cookies.txt: status, upload and removal. */
 import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Trash2 } from "lucide-react";
+import { Trash2, Upload } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import type { AdminStats } from "../lib/types";
 import { Button } from "../ui/Button";
+import { SettingGroup, SettingRow } from "../ui/Setting";
 
 const messages = defineMessages({
   en: {
@@ -46,8 +47,11 @@ export function CookiesSection({ cookies }: CookiesSectionProps) {
       form.append("file", file);
       return api.put<void>("/api/admin/cookies", form);
     },
-    onSuccess: () => {
+    // The same file can be chosen again, also after an error.
+    onSettled: () => {
       if (fileInput.current) fileInput.current.value = "";
+    },
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "stats"] });
     },
   });
@@ -60,45 +64,44 @@ export function CookiesSection({ cookies }: CookiesSectionProps) {
   });
 
   return (
-    <section className="space-y-3">
-      <h2>{t("heading")}</h2>
-      <p className="text-sm text-text-muted">{t("hint")}</p>
-      <p className="text-sm">
-        {cookies.present ? t("present") : t("absent")}
-        {cookies.present && cookies.uploaded_at !== null && (
-          <span className="text-text-muted">
-            {" "}
-            · {t("uploadedAt", { when: formatDateTime(cookies.uploaded_at, locale) })}
-          </span>
-        )}
-      </p>
-      <div className="flex flex-wrap items-center gap-3">
-        <label htmlFor="admin-cookies-file" className="text-sm font-medium">
-          {t("upload")}
-        </label>
-        <input
-          id="admin-cookies-file"
-          ref={fileInput}
-          type="file"
-          accept=".txt,text/plain"
-          className="w-full text-sm"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) upload.mutate(file);
-          }}
-        />
-        {cookies.present && (
-          <Button variant="danger" size="sm" disabled={remove.isPending} onClick={() => remove.mutate()}>
-            <Trash2 size={14} aria-hidden="true" />
-            {t("remove")}
-          </Button>
-        )}
-      </div>
-      {(upload.isError || remove.isError) && (
-        <p className="text-sm text-danger" role="alert">
-          {errorMessage(upload.error ?? remove.error, locale)}
-        </p>
-      )}
-    </section>
+    <SettingGroup>
+      <SettingRow
+        title={t("heading")}
+        hint={t("hint")}
+        error={upload.isError || remove.isError ? errorMessage(upload.error ?? remove.error, locale) : null}
+        below={
+          <div className="space-y-3">
+            <p className="text-sm">
+              {cookies.present ? t("present") : t("absent")}
+              {cookies.present && cookies.uploaded_at !== null && (
+                <span className="text-text-muted"> · {t("uploadedAt", { when: formatDateTime(cookies.uploaded_at, locale) })}</span>
+              )}
+            </p>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".txt,text/plain"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) upload.mutate(file);
+              }}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
+                <Upload size={16} aria-hidden="true" />
+                {t("upload")}
+              </Button>
+              {cookies.present && (
+                <Button disabled={remove.isPending} onClick={() => remove.mutate()}>
+                  <Trash2 size={16} aria-hidden="true" />
+                  {t("remove")}
+                </Button>
+              )}
+            </div>
+          </div>
+        }
+      />
+    </SettingGroup>
   );
 }

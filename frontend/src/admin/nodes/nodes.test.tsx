@@ -92,6 +92,12 @@ function state(nodes: BackupNode[], overrides: Partial<BackupNodes> = {}): Backu
   };
 }
 
+/** In the menu of a node. */
+async function choose(name: string, item: string) {
+  fireEvent.click(await screen.findByRole("button", { name: `Options for ${name}` }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
+
 const admin = { "GET /api/auth/me": () => ({ id: 1, username: "ada", role: "admin" }) };
 
 beforeEach(() => {
@@ -227,7 +233,7 @@ describe("NodesSection", () => {
     fireEvent.click((await screen.findAllByRole("button", { name: "Pause" }))[1]!);
     const card = screen.getByText("Cellar").closest("li")!;
     expect((await within(card).findByRole("alert")).textContent).toBe("You are not allowed to do that.");
-    fireEvent.click(screen.getByRole("button", { name: "Change Cellar" }));
+    await choose("Cellar", "Change");
     const dialog = within(await screen.findByRole("dialog"));
     fireEvent.change(dialog.getByLabelText("Name of the node"), { target: { value: "Attic 2" } });
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
@@ -317,7 +323,7 @@ describe("NodesSection", () => {
       },
     });
     renderWithProviders(<NodesSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Change Attic" }));
+    await choose("Attic", "Change");
     const dialog = within(await screen.findByRole("dialog"));
     fireEvent.click(dialog.getByRole("checkbox", { name: "Loads music for the server" }));
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
@@ -335,7 +341,7 @@ describe("NodesSection", () => {
       },
     });
     renderWithProviders(<NodesSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Change Attic" }));
+    await choose("Attic", "Change");
     const dialog = within(await screen.findByRole("dialog"));
     fireEvent.change(dialog.getByLabelText("Highest upload speed (Mbit/s)"), { target: { value: "" } });
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
@@ -357,12 +363,12 @@ describe("NodesSection", () => {
       },
     });
     renderWithProviders(<NodesSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "New token for Attic" }));
+    await choose("Attic", "New token");
     expect(calls).toEqual([]);
     expect(screen.getByRole("dialog", { name: "New token for Attic?" })).toBeTruthy();
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make a new token" }));
     expect(((await screen.findByLabelText("Token")) as HTMLInputElement).value).toBe("bd_new");
-    fireEvent.click(screen.getByRole("button", { name: "Remove Attic" }));
+    await choose("Attic", "Remove");
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(calls).toEqual(["renew", "remove"]));
     await waitFor(() => expect(screen.queryByLabelText("Token")).toBeNull());
@@ -409,7 +415,7 @@ describe("NodesSection", () => {
       },
     });
     renderWithProviders(<NodesSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Remove Attic" }));
+    await choose("Attic", "Remove");
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" }));
     const dialog = await screen.findByRole("dialog", { name: "7 songs are only on Attic" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Empty it first" }));
@@ -553,7 +559,9 @@ describe("Warnings", () => {
   it("mark the admin area", async () => {
     mockFetch({ ...admin, "GET /api/nodes": () => state([troubled]) });
     renderWithProviders(<SettingsLayout active="account">x</SettingsLayout>);
-    expect(await screen.findByRole("img", { name: "needs your attention" })).toBeTruthy();
+    // In the list for narrow pages and in the one beside the content.
+    expect(await screen.findByRole("link", { name: "Admin needs your attention" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Nodes and backups needs your attention" }).getAttribute("href")).toBe("/admin/nodes");
   });
 });
 

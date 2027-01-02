@@ -67,7 +67,7 @@ everybody waits. Every node in another place adds a line of its own:
 - **When YouTube blocks one line, the others go on.** A node that is gone or cannot load something costs some seconds: the server does it.
   While YouTube blocks the server, such a song waits until the block is over.
 
-**Say where the node stands** (`setup.sh` asks for it, later: Settings → Admin → "Change node" → "Place"). Without a place it counts
+**Say where the node stands** (`setup.sh` asks for it, later: Settings → Admin → Nodes and backups, in the menu of the node "Change" → "Place"). Without a place it counts
 as standing next to the server. Then both keep one common pace, because YouTube sees one line.
 
 **What the owner of the node should know:** YouTube, SoundCloud and Spotify see the address of their line. The node sees which songs are loaded

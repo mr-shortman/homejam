@@ -147,8 +147,8 @@ try {
       await shot("admin");
     }
     if (wanted("nodes")) {
-      await open("/admin#nodes");
-      await click(language === "de" ? "Node hinzufügen" : "Add node", "#nodes");
+      await open("/admin/nodes");
+      await click(language === "de" ? "Node hinzufügen" : "Add node", "main");
       await shot("nodes");
     }
     if (wanted("radio")) {

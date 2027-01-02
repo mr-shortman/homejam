@@ -2,7 +2,7 @@
 title: Den Analyzer einrichten
 description: Ein stärkerer Rechner hört sich jeden Song einmal an. Danach kannst du nach Stimmung und Klang suchen.
 also: klanganalyse, ki modell, mulan, moss, grafikkarte, suche nach klang einrichten
-source: 43731c1ee4ac
+source: ca3bb23c5dbd
 ---
 Der Analyzer macht die [Suche nach Klang](sound-search), „Klingt ähnlich“, [Smart Shuffle](player#smart-shuffle) und die [Stimmungen des Radios](radio#mood) möglich. Der Rechner muss nur für neue Songs an sein. Alles bleibt auf deinen eigenen Rechnern, weder Musik noch Suchtexte gehen woandershin.
 
@@ -43,7 +43,7 @@ Du kannst ihn jederzeit stoppen, er macht dort weiter, wo er war. Er läuft mit 
 | `THREADS` | `4` | Wie viel vom Prozessor er benutzen darf |
 | `DESCRIPTIONS` | an | `off` lässt das große Modell weg, das Beschreibungen schreibt |
 | `SERVER_URL` | nötig | Adresse des Servers |
-| `ANALYZER_TOKEN` | nötig | Token aus [[Einstellungen → Verwaltung → Analyzer hinzufügen]] |
+| `ANALYZER_TOKEN` | nötig | Token aus [[Einstellungen → Verwaltung → Klanganalyse → Analyzer hinzufügen]] |
 
 `./setup.sh logs analyzer` zeigt den Fortschritt und die restliche Zeit.
 
@@ -53,7 +53,7 @@ Du kannst ihn jederzeit stoppen, er macht dort weiter, wo er war. Er läuft mit 
 Während jemand nach einer Beschreibung sucht, braucht der Server einige Minuten lang bis zu 2 GB. Bei weniger als 4 GB schaltet `setup.sh` diese Suche aus. „Klingt ähnlich“, Smart Shuffle und die Stimmungen gehen trotzdem.
 
 :::details Von Hand
-[[Einstellungen → Verwaltung → Analyzer hinzufügen]] zeigt ein Token und eine fertige Compose-Datei, beides nur einmal. Oder mit den Dateien des Repositorys:
+[[Einstellungen → Verwaltung → Klanganalyse → Analyzer hinzufügen]] zeigt ein Token und eine fertige Compose-Datei, beides nur einmal. Oder mit den Dateien des Repositorys:
 
 ```sh title=".env"
 COMPOSE_FILE=compose.analyzer.yaml:compose.analyzer-gpu.yaml   # ohne das zweite für den Prozessor

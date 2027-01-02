@@ -5,6 +5,7 @@ import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import type { Me } from "../lib/types";
+import { SettingRow } from "../ui/Setting";
 
 const messages = defineMessages({
   en: {
@@ -51,33 +52,31 @@ export function SmartShuffleSetting({ user }: { user: Me }) {
   }, [mutate]);
 
   return (
-    <section className="space-y-3">
-      <div>
-        <h2 className="text-base font-semibold">{t("title")}</h2>
-        <p className="mt-0.5 text-sm text-text-muted">{t("hint")}</p>
-      </div>
-      <input
-        ref={slider}
-        type="range"
-        aria-label={t("length")}
-        aria-valuetext={text}
-        min={1}
-        max={MAX_EVERY}
-        step={1}
-        value={every}
-        onInput={(event) => setDragged(Number(event.currentTarget.value))}
-        onChange={() => {}}
-        style={{ "--fill": `${((every - 1) / (MAX_EVERY - 1)) * 100}%` } as CSSProperties}
-        className="slider w-full"
-      />
-      <p aria-hidden="true" className="text-sm">
-        {text}
-      </p>
-      {save.isError && (
-        <p className="text-sm text-danger" role="alert">
-          {errorMessage(save.error, locale)}
-        </p>
-      )}
-    </section>
+    <SettingRow
+      title={t("title")}
+      hint={t("hint")}
+      error={save.isError ? errorMessage(save.error, locale) : null}
+      below={
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <input
+            ref={slider}
+            type="range"
+            aria-label={t("length")}
+            aria-valuetext={text}
+            min={1}
+            max={MAX_EVERY}
+            step={1}
+            value={every}
+            onInput={(event) => setDragged(Number(event.currentTarget.value))}
+            onChange={() => {}}
+            style={{ "--fill": `${((every - 1) / (MAX_EVERY - 1)) * 100}%` } as CSSProperties}
+            className="slider flex-1 basis-48"
+          />
+          <span aria-hidden="true" className="min-w-52 text-sm text-text-muted">
+            {text}
+          </span>
+        </div>
+      }
+    />
   );
 }

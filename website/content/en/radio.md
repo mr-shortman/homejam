@@ -23,7 +23,7 @@ New songs of a radio are only borrowed. Only you see them, and they **disappear 
 - **Hear** a song, and more like it come.
 - What was heard or skipped in a radio stays away from all your radios for two weeks.
 
-Nobody else sees what you skip, not even admins. [[Settings → Account → Memory of the radio]] deletes it.
+Nobody else sees what you skip, not even admins. [[Settings → Privacy → Memory of the radio]] deletes it.
 
 ## Change the mood {#mood}
 ::also sadder, happier, calmer, harder, mood chips missing
@@ -40,7 +40,7 @@ Homejam loads the whole current list in the background, even if you pause the ra
 ## Find it again {#list}
 ::also radio list, hide radio, ten radios, radios in playlists
 
-Your last ten radios stand among the playlists. [[Hide from playlists]] takes one away, starting it again brings it back. The switch [[Show radios among the playlists]] under [[Settings → Account]] removes all of them from the list.
+Your last ten radios stand among the playlists. [[Hide from playlists]] takes one away, starting it again brings it back. The switch [[Show radios among the playlists]] under [[Settings → Playback]] removes all of them from the list.
 
 ## It plays only songs I know {#library-only}
 ::also youtube limiting, radio plays library, no match, no radio for private files

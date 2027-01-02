@@ -2,7 +2,7 @@
 title: Konten und Einladungen
 description: Das erste Konto, weitere Leute, Passwörter und Anmeldungen.
 also: benutzer, nutzer, familie, freunde, mehrere benutzer
-source: c372f297f346
+source: e92c43824ae1
 ---
 ## Das erste Konto {#first}
 ::also einrichtungscode, setup link, admin konto, admin anlegen, link verloren
@@ -18,7 +18,7 @@ Es wird der **Admin**. `setup.sh` legt es für dich an oder zeigt einen Link, in
 
 Ohne Einladung kommt niemand hinein. Als Admin:
 
-- In der App: [[Einstellungen → Verwaltung → Einladung erstellen]]. Schick den Link, oder lass den QR-Code scannen.
+- In der App: [[Einstellungen → Verwaltung → Nutzer und Einladungen → Einladung erstellen]]. Schick den Link, oder lass den QR-Code scannen.
 - Auf dem Server: `./setup.sh invite`
 
 Jeder Link legt **ein** Konto an und gilt **7 Tage**. [[Widerrufen]] beendet ihn früher. Mit Tailscale muss die andere Person zuerst in dein Tailnet.
@@ -57,4 +57,4 @@ Für das einzige Admin-Konto gibt es keinen Weg zurück. Mach rechtzeitig jemand
 ## Jemanden entfernen {#remove}
 ::also nutzer löschen, konto löschen, zum admin machen, rolle ändern
 
-[[Einstellungen → Verwaltung → Nutzer]]. Dort machst du auch jemanden zum Admin und zurück. Löschst du ein Konto, gehen seine Playlists, Likes, sein Verlauf und seine privaten Songs mit. Was es in die gemeinsame Bibliothek gebracht hat, bleibt, und löschen können das dann nur noch Admins. Mindestens einen Admin gibt es immer.
+[[Einstellungen → Verwaltung → Nutzer und Einladungen]]. Dort machst du auch jemanden zum Admin und zurück. Löschst du ein Konto, gehen seine Playlists, Likes, sein Verlauf und seine privaten Songs mit. Was es in die gemeinsame Bibliothek gebracht hat, bleibt, und löschen können das dann nur noch Admins. Mindestens einen Admin gibt es immer.

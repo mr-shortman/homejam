@@ -301,7 +301,7 @@ Takes over the library of another Homejam into one that is in use already: accou
 need a version that knows this, and the receiving one may not be older. The sending server has to reach the `PUBLIC_URL` of the
 receiving one, not the other way round, so a server at home behind a router or Tailscale can send to a public one.
 
-1. On the receiving server open **Settings → Admin → Library of another server → Take over a library** and copy the code. It is valid
+1. On the receiving server open **Settings → Admin → Music → Library of another server → Take over a library** and copy the code. It is valid
    for 24 hours. Whoever has it can send a library, but the merge begins only when an admin of the receiving server confirms it.
 2. On the sending server paste the code in the same place.
 3. The receiving server compares both libraries and shows what will happen: which account becomes which, how many songs are new, and
@@ -432,7 +432,7 @@ MUSIC_FOLDER=/data/music
 MUSIC_FOLDER_2=/mnt/nas/flac
 ```
 
-Run `docker compose up -d`, then open **Admin → Music folders** and choose who sees the songs: everybody, or only one account. The songs
+Run `docker compose up -d`, then open **Settings → Admin → Music** and choose who sees the songs: everybody, or only one account. The songs
 appear as they are read. Homejam looks for changes every 15 minutes and when you press the button.
 
 - The files have to be readable for the user 1000 of the container (`chmod -R o+rX`).
@@ -442,7 +442,7 @@ appear as they are read. Homejam looks for changes every 15 minutes and when you
 - FLAC and compatible AAC files play directly. Offline downloads, parties, speakers and devices without FLAC need AAC. Homejam converts a lossless song when
   somebody needs it for the first time, which takes about 2 seconds on a PC and 10 on a Raspberry Pi 4. The copies that were used last stay, about
   5 GB (`MUSIC_COPIES_GB`).
-- **Admin → Music folders → Convert all songs in advance** prepares AAC for all lossless songs, including uploads and CDs.
+- **Settings → Admin → Music → Convert all songs in advance** prepares AAC for all lossless songs, including uploads and CDs.
   Allow about 2 MB per minute of lossless music. Turning it off deletes copies above the limit.
 - Move, rename or retag files as you like. A song whose file is gone only plays while there is an AAC copy; the admin area shows how many there are.
 - A song that the library already has from elsewhere waits under **Downloads → Audio quality**.

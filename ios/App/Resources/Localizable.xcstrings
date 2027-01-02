@@ -566,7 +566,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aussehen"
+            "value": "Darstellung"
           }
         }
       }
@@ -4757,6 +4757,136 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nur auf diesem Gerät, ab dem nächsten Song. Ist diese Quelle weg, voll oder hat sie einen Song nicht, springt eine andere ein. Private Songs kommen immer vom Hauptserver."
+          }
+        }
+      }
+    },
+    "Brightness and color": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Helligkeit und Farbe"
+          }
+        }
+      }
+    },
+    "Volume, crossfade, Smart Shuffle, radios": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lautstärke, Überblenden, Smart Shuffle, Radios"
+          }
+        }
+      }
+    },
+    "Offline": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline"
+          }
+        }
+      }
+    },
+    "Downloads, Wi-Fi, storage location": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads, WLAN, Speicherort"
+          }
+        }
+      }
+    },
+    "Privacy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privatsphäre"
+          }
+        }
+      }
+    },
+    "Private songs, memory of the radio": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Titel, Gedächtnis des Radios"
+          }
+        }
+      }
+    },
+    "Admin": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwaltung"
+          }
+        }
+      }
+    },
+    "Users, music, downloads and backups, in the browser": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzer, Musik, Downloads und Backups, im Browser"
+          }
+        }
+      }
+    },
+    "For uploads, import and export, cutting songs and pairing speakers.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für Uploads, Import und Export, Titel schneiden und Lautsprecher koppeln."
+          }
+        }
+      }
+    },
+    "Brightness and color apply to all your devices.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Helligkeit und Farbe gelten für alle deine Geräte."
+          }
+        }
+      }
+    },
+    "Import songs privately": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titel privat importieren"
+          }
+        }
+      }
+    },
+    "Only you see and hear private songs. This is the default for new imports, you can change it at every import.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Titel siehst und hörst nur du. Das ist die Vorgabe für neue Importe, du kannst sie bei jedem Import ändern."
+          }
+        }
+      }
+    },
+    "Memory of the radio": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gedächtnis des Radios"
           }
         }
       }

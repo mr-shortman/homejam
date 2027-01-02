@@ -2,7 +2,7 @@
 title: Usare la raccolta di musica che hai già
 description: Ascolta i brani dalle cartelle sul server o metti i file in una cartella di arrivo.
 also: libreria esistente, nas, cartella di musica, mount, unità di rete, grande raccolta
-source: abb869ec245c
+source: 7f81d7456f7b
 ---
 Hai due possibilità che funzionano in modo opposto.
 
@@ -16,7 +16,7 @@ Hai due possibilità che funzionano in modo opposto.
 ::also ascoltare senza copiare, sola lettura, nas, cinque cartelle, scansione, aggiungere cartella
 
 1. Esegui `./setup.sh server` e rispondi sì a **More settings** (altre impostazioni). Indica fino a cinque cartelle.
-2. Nell’app apri [[Settings → Admin → Music folders]] e premi [[Use folder]] (usa cartella). Scegli chi vede i brani, tutti o un solo account.
+2. Nell’app apri [[Settings → Admin → Music → Music folders]] e premi [[Use folder]] (usa cartella). Scegli chi vede i brani, tutti o un solo account.
 3. I brani compaiono man mano che Homejam li legge. Homejam cerca modifiche ogni 15 minuti o subito se premi [[Look for changes now]].
 
 Le cartelle sono collegate **in sola lettura**, quindi Homejam non può modificarne o eliminarne il contenuto. I file devono essere leggibili dagli altri utenti. Usa `chmod -R o+rX /path/to/music`.
@@ -39,7 +39,7 @@ Homejam salva le copertine e riproduce direttamente i file FLAC e i file AAC com
 
 Per i download offline, le feste, gli altoparlanti e i dispositivi senza supporto FLAC serve il formato AAC. Homejam di solito converte i brani lossless alla prima richiesta di AAC, anche per i caricamenti e i CD. Occorrono circa 2 secondi su un PC o 10 su un Raspberry Pi 4. Homejam conserva le copie usate di recente, fino a 5 GB per impostazione predefinita (`MUSIC_COPIES_GB`).
 
-Per avviare subito ogni brano, attiva [[Settings → Admin → Music folders → Convert all songs in advance]] (converti tutti i brani in anticipo). Calcola circa 2 MB per minuto di musica lossless in tutta la libreria. Se disattivi l’opzione, Homejam elimina le copie in eccesso. Per proteggere gli originali, [includi la cartella di musica nei backup sui nodi](backup#contents).
+Per avviare subito ogni brano, attiva [[Settings → Admin → Music → Convert all songs in advance]] (converti tutti i brani in anticipo). Calcola circa 2 MB per minuto di musica lossless in tutta la libreria. Se disattivi l’opzione, Homejam elimina le copie in eccesso. Per proteggere gli originali, [includi la cartella di musica nei backup sui nodi](backup#contents).
 
 ## Da dove vengono i nomi {#names}
 ::also tag, struttura cartelle, nomi file, artista album titolo, cover.jpg, nomi sbagliati

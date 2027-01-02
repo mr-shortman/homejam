@@ -117,4 +117,4 @@ Load and start [Homejam-Setup.exe](https://github.com/mr-shortman/homejam/releas
 Found something in the YouTube app? Share it straight to your library.
 
 - **Android:** Share → Homejam, from the app or the installed web app.
-- **iPhone:** with a shortcut of your own. [[Settings → Account → Share from the iPhone]] creates a token and shows how to build the shortcut, step by step. The token can only import, nothing else.
+- **iPhone:** with a shortcut of your own. [[Settings → Import and export → Share from the iPhone]] creates a token and shows how to build the shortcut, step by step. The token can only import, nothing else.

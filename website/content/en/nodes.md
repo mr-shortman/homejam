@@ -32,7 +32,7 @@ docker compose -f compose.node.yaml up -d
 ```
 :::
 
-To limit how much bandwidth a backup can use, open [[Change node]] and set [[Highest upload speed (Mbit/s)]]. Leave it empty for no limit.
+To limit how much bandwidth a backup can use, choose [[Change]] in the menu of the node and set [[Highest upload speed (Mbit/s)]]. Leave it empty for no limit.
 
 ## Share downloads {#loading}
 ::also load music, faster imports, youtube blocked, internet connection, place, load_music

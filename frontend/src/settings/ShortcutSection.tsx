@@ -145,8 +145,8 @@ export function ShortcutSection() {
       <h2>{t("heading")}</h2>
       <p className="text-sm text-text-muted">{t("intro")}</p>
 
-      <form className="flex max-w-sm items-end gap-2" onSubmit={handleSubmit}>
-        <div className="min-w-0 flex-1">
+      <form className="card flex flex-wrap items-end gap-2" onSubmit={handleSubmit}>
+        <div className="min-w-0 flex-1 basis-40">
           <label htmlFor="settings-token-name" className="block text-sm font-medium">
             {t("nameLabel")}
           </label>
@@ -203,11 +203,11 @@ export function ShortcutSection() {
         </div>
       )}
 
-      <div>
+      <div className="card">
         <label htmlFor="settings-shortcut-url" className="block text-sm font-medium">
           {t("addressLabel")}
         </label>
-        <div className="mt-1 flex max-w-xl gap-2">
+        <div className="mt-1 flex gap-2">
           <input
             id="settings-shortcut-url"
             ref={addressInput}
@@ -245,11 +245,11 @@ export function ShortcutSection() {
           {errorMessage(deleteToken.error, locale)}
         </p>
       )}
-      <ul className="space-y-2">
+      <ul className="card rows">
         {(tokens.data ?? []).map((token) => (
           <li
             key={token.id}
-            className="flex items-center justify-between gap-3 rounded-2xl bg-surface-raised px-4 py-3"
+            className="flex items-center justify-between gap-3"
           >
             <div className="min-w-0">
               <div className="truncate text-sm font-medium">{token.name}</div>

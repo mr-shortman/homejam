@@ -24,17 +24,11 @@ export function CrossfadeSetting({ user }: { user: Me }) {
     onSuccess: (updated) => queryClient.setQueryData(["me"], updated),
   });
   return (
-    <section className="space-y-3">
-      <CrossfadeControl
-        hint={t("hint")}
-        seconds={save.isPending ? save.variables : user.crossfade_s}
-        onChange={(seconds) => save.mutate(seconds)}
-      />
-      {save.isError && (
-        <p className="text-sm text-danger" role="alert">
-          {errorMessage(save.error, locale)}
-        </p>
-      )}
-    </section>
+    <CrossfadeControl
+      hint={t("hint")}
+      seconds={save.isPending ? save.variables : user.crossfade_s}
+      onChange={(seconds) => save.mutate(seconds)}
+      error={save.isError ? errorMessage(save.error, locale) : null}
+    />
   );
 }

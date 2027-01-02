@@ -1,6 +1,7 @@
 /** A switch for the crossfade and its length in seconds: for the own music in the settings, for a party in its panel. */
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { defineMessages, useT } from "../i18n";
+import { SwitchRow } from "../ui/Setting";
 import { MAX_CROSSFADE_S } from "./crossfade";
 
 const messages = defineMessages({
@@ -15,9 +16,10 @@ interface CrossfadeControlProps {
   /** 0 is off. */
   seconds: number;
   onChange: (seconds: number) => void;
+  error?: string | null;
 }
 
-export function CrossfadeControl({ hint, seconds: saved, onChange }: CrossfadeControlProps) {
+export function CrossfadeControl({ hint, seconds: saved, onChange, error }: CrossfadeControlProps) {
   const t = useT(messages);
   const [dragged, setDragged] = useState<number | null>(null);
   const seconds = dragged ?? saved;
@@ -42,40 +44,35 @@ export function CrossfadeControl({ hint, seconds: saved, onChange }: CrossfadeCo
 
   const fill = { "--fill": `${((seconds - 1) / (MAX_CROSSFADE_S - 1)) * 100}%` } as CSSProperties;
   return (
-    <>
-      <label className="flex items-center justify-between gap-6">
-        <span>
-          <span className="block font-semibold">{t("crossfade")}</span>
-          <span className="mt-0.5 block text-sm text-text-muted">{hint}</span>
-        </span>
-        <input
-          type="checkbox"
-          className="switch"
-          checked={on}
-          onChange={(event) => onChange(event.target.checked ? DEFAULT_S : 0)}
-        />
-      </label>
-      {on && (
-        <div className="flex items-center gap-4">
-          <input
-            ref={slider}
-            type="range"
-            aria-label={t("length")}
-            aria-valuetext={t("seconds", { count: seconds })}
-            min={1}
-            max={MAX_CROSSFADE_S}
-            step={1}
-            value={seconds}
-            onInput={(event) => setDragged(Number(event.currentTarget.value))}
-            onChange={() => {}}
-            style={fill}
-            className="slider flex-1"
-          />
-          <span aria-hidden="true" className="w-10 text-right text-sm text-text-muted tabular-nums">
-            {t("seconds", { count: seconds })}
-          </span>
-        </div>
-      )}
-    </>
+    <SwitchRow
+      title={t("crossfade")}
+      hint={hint}
+      checked={on}
+      onChange={(checked) => onChange(checked ? DEFAULT_S : 0)}
+      error={error}
+      below={
+        on && (
+          <div className="flex items-center gap-4">
+            <input
+              ref={slider}
+              type="range"
+              aria-label={t("length")}
+              aria-valuetext={t("seconds", { count: seconds })}
+              min={1}
+              max={MAX_CROSSFADE_S}
+              step={1}
+              value={seconds}
+              onInput={(event) => setDragged(Number(event.currentTarget.value))}
+              onChange={() => {}}
+              style={fill}
+              className="slider flex-1"
+            />
+            <span aria-hidden="true" className="w-10 text-right text-sm text-text-muted tabular-nums">
+              {t("seconds", { count: seconds })}
+            </span>
+          </div>
+        )
+      }
+    />
   );
 }

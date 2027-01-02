@@ -2,7 +2,7 @@
 title: Configurare l’analizzatore
 description: Un computer più potente ascolta ogni brano una volta. Poi puoi cercare per atmosfera e suono.
 also: analisi audio, modello ia, mulan, moss, gpu, configurare ricerca per suono
-source: 43731c1ee4ac
+source: ca3bb23c5dbd
 ---
 L’analizzatore permette di usare la [ricerca per suono](sound-search), «Sounds similar» (suono simile), la [riproduzione casuale intelligente](player#smart-shuffle) e le [atmosfere della radio](radio#mood). Basta accendere il computer quando ci sono nuovi brani. Tutto resta sui tuoi computer, sia la musica sia i testi delle ricerche.
 
@@ -43,7 +43,7 @@ Puoi fermarlo quando vuoi. Riprenderà da dove si è interrotto. Gira a bassa pr
 | `THREADS` | `4` | Quanti thread del processore può usare |
 | `DESCRIPTIONS` | Attivo | Con `off` escludi il modello grande che scrive le descrizioni |
 | `SERVER_URL` | Obbligatorio | Indirizzo del server |
-| `ANALYZER_TOKEN` | Obbligatorio | Token ottenuto da [[Settings → Admin → Add analyzer]] |
+| `ANALYZER_TOKEN` | Obbligatorio | Token ottenuto da [[Settings → Admin → Sound analysis → Add analyzer]] |
 
 `./setup.sh logs analyzer` mostra l’avanzamento e il tempo rimanente.
 
@@ -53,7 +53,7 @@ Puoi fermarlo quando vuoi. Riprenderà da dove si è interrotto. Gira a bassa pr
 Quando qualcuno cerca con una descrizione, al server servono fino a 2 GB per alcuni minuti. Con meno di 4 GB, `setup.sh` disattiva questa ricerca. «Sounds similar», la riproduzione casuale intelligente e le atmosfere funzionano comunque.
 
 :::details Configurazione manuale
-[[Settings → Admin → Add analyzer]] mostra un token e un file Compose pronto all’uso, entrambi una sola volta. In alternativa, con i file del repository usa queste impostazioni.
+[[Settings → Admin → Sound analysis → Add analyzer]] mostra un token e un file Compose pronto all’uso, entrambi una sola volta. In alternativa, con i file del repository usa queste impostazioni.
 
 ```sh title=".env"
 COMPOSE_FILE=compose.analyzer.yaml:compose.analyzer-gpu.yaml   # Ometti il secondo file se usi il processore

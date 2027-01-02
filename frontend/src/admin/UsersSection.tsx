@@ -6,40 +6,40 @@ import { useMe } from "../auth/useMe";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
-import { formatDateTime } from "../lib/format";
 import type { AdminUser, Role, User } from "../lib/types";
-import { Button } from "../ui/Button";
+import { IconButton } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
+import { GroupHead } from "../ui/Setting";
 import { Spinner } from "../ui/Spinner";
 
 const messages = defineMessages({
   en: {
     heading: "Users",
-    username: "Username",
     role: "Role",
     roleUser: "User",
     roleAdmin: "Admin",
-    tracks: "Tracks",
-    created: "Created",
+    tracks: "{count} songs",
+    track: "1 song",
+    since: "since {when}",
+    you: "You",
     delete: "Delete",
     deleteTitle: "Delete user",
     deleteMessage:
       "Delete {username}? Their playlists, likes and history are deleted; imported tracks stay and can then only be deleted by admins.",
-    error: "Something went wrong.",
   },
   de: {
     heading: "Nutzer",
-    username: "Benutzername",
     role: "Rolle",
     roleUser: "Nutzer",
     roleAdmin: "Admin",
-    tracks: "Titel",
-    created: "Angelegt",
+    tracks: "{count} Songs",
+    track: "1 Song",
+    since: "seit {when}",
+    you: "Du",
     delete: "Löschen",
     deleteTitle: "Nutzer löschen",
     deleteMessage:
       "{username} löschen? Die Playlists, Likes und der Verlauf werden gelöscht; importierte Titel bleiben und können dann nur von Admins gelöscht werden.",
-    error: "Etwas ist schiefgelaufen.",
   },
 });
 
@@ -79,61 +79,53 @@ export function UsersSection() {
 
   return (
     <section className="space-y-3">
-      <h2>{t("heading")}</h2>
+      <GroupHead title={t("heading")} />
       {users.isPending && <Spinner />}
       {users.isError && (
         <p className="text-sm text-danger">{errorMessage(users.error, locale)}</p>
       )}
       {users.data && (
-        <div className="overflow-x-auto rounded-2xl bg-surface-raised">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-surface-hover text-left text-text-muted">
-                <th className="px-4 py-2 font-medium">{t("username")}</th>
-                <th className="px-4 py-2 font-medium">{t("role")}</th>
-                <th className="px-4 py-2 font-medium">{t("tracks")}</th>
-                <th className="px-4 py-2 font-medium">{t("created")}</th>
-                <th className="px-4 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {users.data.map((user) => (
-                <tr key={user.id} className="border-b border-surface-hover last:border-b-0">
-                  <td className="px-4 py-2 font-medium">{user.username}</td>
-                  <td className="px-4 py-2">
-                    <select
-                      aria-label={`${t("role")}: ${user.username}`}
-                      className="field w-auto py-2"
-                      value={user.role}
-                      disabled={patchRole.isPending}
-                      onChange={(event) =>
-                        patchRole.mutate({ id: user.id, role: event.target.value as Role })
-                      }
-                    >
-                      <option value="user">{t("roleUser")}</option>
-                      <option value="admin">{t("roleAdmin")}</option>
-                    </select>
-                  </td>
-                  <td className="px-4 py-2">{user.track_count}</td>
-                  <td className="px-4 py-2 text-text-muted">{formatDateTime(user.created_at, locale)}</td>
-                  <td className="px-4 py-2 text-right">
-                    {me.data?.id !== user.id && (
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        aria-label={`${t("delete")}: ${user.username}`}
-                        onClick={() => setDeleteTarget(user)}
-                      >
-                        <Trash2 size={14} aria-hidden="true" />
-                        {t("delete")}
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="card rows">
+          {users.data.map((user) => (
+            <li key={user.id} className="flex items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-hover font-semibold uppercase max-sm:hidden"
+              >
+                {user.username.slice(0, 1)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{user.username}</div>
+                <div className="text-sm text-text-muted">
+                  {[
+                    me.data?.id === user.id && t("you"),
+                    user.track_count === 1 ? t("track") : t("tracks", { count: user.track_count.toLocaleString(locale) }),
+                    t("since", { when: new Date(user.created_at).toLocaleDateString(locale) }),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </div>
+              </div>
+              <select
+                aria-label={`${t("role")}: ${user.username}`}
+                className="field w-auto shrink-0 py-2 text-sm"
+                value={user.role}
+                disabled={patchRole.isPending}
+                onChange={(event) => patchRole.mutate({ id: user.id, role: event.target.value as Role })}
+              >
+                <option value="user">{t("roleUser")}</option>
+                <option value="admin">{t("roleAdmin")}</option>
+              </select>
+              {me.data?.id === user.id ? (
+                <span className="size-9 shrink-0 pointer-coarse:size-11" />
+              ) : (
+                <IconButton label={`${t("delete")}: ${user.username}`} size="sm" onClick={() => setDeleteTarget(user)}>
+                  <Trash2 size={18} aria-hidden="true" />
+                </IconButton>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
       {actionError !== null && (
         <p className="text-sm text-danger" role="alert">

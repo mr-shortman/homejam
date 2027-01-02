@@ -73,7 +73,7 @@ export const routes: RouteObject[] = [
           { path: "settings/:section?", element: <SettingsPage /> },
           {
             element: <AdminGuard />,
-            children: [{ path: "admin", element: <AdminPage /> }],
+            children: [{ path: "admin/:section?", element: <AdminPage /> }],
           },
           { path: "*", element: <ComingSoon /> },
         ],

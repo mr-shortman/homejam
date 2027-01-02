@@ -10,7 +10,7 @@ Two Homejam servers become one: accounts, songs, playlists, liked songs and hist
 
 Both servers need a current version, and the receiving one may not be older. The sending server has to reach the address of the receiving one, not the other way round. So a server at home can send to one on the internet.
 
-1. On the **receiving** server open [[Settings → Admin → Library of another server]], press [[Take over a library]] and copy the code. It is valid for 24 hours.
+1. On the **receiving** server open [[Settings → Admin → Music → Library of another server]], press [[Take over a library]] and copy the code. It is valid for 24 hours.
 2. On the **sending** server paste the code in the same place and press [[Send this library]].
 3. The receiving server compares both and shows what will happen. Check it (below).
 4. [[Merge now]].

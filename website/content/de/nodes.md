@@ -2,7 +2,7 @@
 title: Eine Node einrichten
 description: Sichere deine Musik an einem anderen Ort, verteile Downloads oder streame über eine zweite Leitung.
 also: nodes und backups, zweiter rechner, außer haus, homejam-node, zusätzliche festplatte
-source: 9c34222ca28e
+source: 014ef2765b36
 ---
 Eine Node ist ein Programm auf einem weiteren Rechner. Sie verbindet sich mit deinem Server. Konten, Zugriffsrechte und Playlists verwaltet weiter der Server. Für Backups eignet sich ein Rechner in einem anderen Gebäude, der immer an sein kann. Er braucht Platz auf der Platte und Zugang zu deinem Server. Einen offenen Port braucht er nur für [direktes Streaming](#delivery).
 
@@ -33,7 +33,7 @@ docker compose -f compose.node.yaml up -d
 ```
 :::
 
-Um die Bandbreite für Backups zu begrenzen, öffne [[Node ändern]] und setze [[Maximale Upload-Geschwindigkeit (Mbit/s)]]. Ein leeres Feld hebt die Grenze auf.
+Um die Bandbreite für Backups zu begrenzen, wähle im Menü der Node [[Ändern]] und setze [[Maximale Upload-Geschwindigkeit (Mbit/s)]]. Ein leeres Feld hebt die Grenze auf.
 
 ## Downloads verteilen {#loading}
 ::also musik laden, schneller importieren, youtube gesperrt, internetleitung, ort, load_music

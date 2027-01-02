@@ -2,7 +2,7 @@
 title: Importare ed esportare
 description: Porta musica, playlist e cronologia in un altro Homejam o in un'altra app, oppure prendile da lì.
 also: importare, esportare, salvare i miei dati, passare a un'altra app, trasferire playlist, file homejam, m3u, csv, rekordbox, itunes, last.fm, listenbrainz, google takeout
-source: df3c1e1ead7f
+source: 429fd9fd8583
 ---
 [[Settings → Import and export]] nel browser o nell'app desktop. Ognuno può farlo con i propri dati. Per un server intero ci sono [unire due server](merge-servers) e il [backup](backup).
 
@@ -43,7 +43,7 @@ Così Homejam impara che cosa ti piace. Contano anche le canzoni che non hai: pe
 3. Importalo come descritto sopra e lascia la spunta su [[What you heard]].
 4. Scegli [[See your mixes]].
 
-Altre cronologie, per esempio di Last.fm, funzionano allo stesso modo. Homejam ricorda solo quante volte hai ascoltato una canzone in un certo mese. Nessun altro lo vede. Per cancellarla apri [[Settings → Account]] e usa [[Heard in other apps]].
+Altre cronologie, per esempio di Last.fm, funzionano allo stesso modo. Homejam ricorda solo quante volte hai ascoltato una canzone in un certo mese. Nessun altro lo vede. Per cancellarla apri [[Settings → Privacy]] e usa [[Heard in other apps]].
 
 ## Esportare {#export}
 ::also esportare la libreria, esportare playlist, scaricare playlist con le canzoni, chiavetta usb, software dj, serato, traktor, inviare a last.fm

@@ -496,10 +496,11 @@ final class Account {
 
     func change(
         theme: String? = nil, color: String? = nil, normalizeVolume: Bool? = nil, showRadios: Bool? = nil, crossfadeS: Int? = nil,
-        smartShuffleEvery: Int? = nil
+        smartShuffleEvery: Int? = nil, importPrivate: Bool? = nil
     ) {
         struct Body: Encodable {
             var theme: String?, color: String?, normalizeVolume: Bool?, showRadios: Bool?, crossfadeS: Int?, smartShuffleEvery: Int?
+            var importPrivate: Bool?
         }
         let before = me
         if let theme { me.theme = theme }
@@ -508,12 +509,16 @@ final class Account {
         if let showRadios { me.showRadios = showRadios }
         if let smartShuffleEvery { me.smartShuffleEvery = smartShuffleEvery }
         if let crossfadeS { me.crossfadeS = crossfadeS }
+        if let importPrivate {
+            me.importPrivate = importPrivate
+            chosenPrivate = nil
+        }
         attempt {
             self.setMe(try await self.api.patch(
                 "/api/me",
                 Body(
                     theme: theme, color: color, normalizeVolume: normalizeVolume, showRadios: showRadios, crossfadeS: crossfadeS,
-                    smartShuffleEvery: smartShuffleEvery)))
+                    smartShuffleEvery: smartShuffleEvery, importPrivate: importPrivate)))
         } undo: { self.me = before }
     }
 

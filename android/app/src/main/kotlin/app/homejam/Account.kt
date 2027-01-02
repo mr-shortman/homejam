@@ -524,6 +524,7 @@ class Account(private val app: App, me: Me) {
     /** Shows [me] at once and sends [changes]. */
     fun change(me: Me, changes: JsonObjectBuilder.() -> Unit) {
         val before = this.me
+        if (me.importPrivate != before.importPrivate) importsPrivate = null
         this.me = me
         engine.update()
         attempt(undo = { this.me = before }) { take(api.request("PATCH", "/api/me", buildJsonObject(changes))) }
