@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from homejam import catalog, paths
 from homejam.config import Settings
 from homejam.errors import AppError
+from homejam.heard import Heard, heard_songs
 from homejam.main import create_app
 from homejam.models import (
     Album,
@@ -29,6 +30,7 @@ from homejam.models import (
     ArtistFavorite,
     Base,
     Fingerprint,
+    HeardSong,
     Like,
     Node,
     NodeSong,
@@ -272,6 +274,7 @@ def test_library_moves_into_one_that_is_in_use(old: Server, new: Server) -> None
             context_id=list_old,
         ),
         AlbumFavorite(user_id=1, album_id=2, created_at=LONG_AGO),
+        HeardSong(user_id=1, key="b\ngone", title="Gone", artist="B", months={"2024-05": 2}),
         ArtistFavorite(user_id=1, artist_id=1, created_at=LONG_AGO, imported={"MPREb_1": 9}),
         TrackDescription(track_id=only_old, text="Loud"),
         Fingerprint(audio_id="onlyold0000", model=MODELS[0].key, vector=b"1234", created_at=LONG_AGO),
@@ -331,6 +334,7 @@ def test_library_moves_into_one_that_is_in_use(old: Server, new: Server) -> None
         assert db.scalars(select(Fingerprint)).one().vector == b"1234"
         assert db.scalars(select(SpotifyTrackMatch)).one().youtube_id == "onlyold0000"
         assert db.scalars(select(ApiToken)).all() == []
+        assert heard_songs(db, 1) == [Heard("Gone", "B", {"2024-05": 2})]
 
     # Nothing changed on the old server.
     with old.db() as db:

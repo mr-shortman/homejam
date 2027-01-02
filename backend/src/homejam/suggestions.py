@@ -14,8 +14,8 @@ from datetime import datetime, timedelta
 from hashlib import blake2b
 from typing import Protocol
 
-from sqlalchemy import and_, func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from homejam.models import Like, PlayHistory, Track, User
 from homejam.visibility import in_library
@@ -64,14 +64,14 @@ class _Song:
 
 
 @dataclass
-class _Picker:
+class Picker:
     """Draws without luck: the same user gets the same all day."""
 
     user_id: int
     day: datetime
 
     def order[T](
-        self, kind: str, items: Iterable[T], key: Callable[[T], int], weight: Callable[[T], float]
+        self, kind: str, items: Iterable[T], key: Callable[[T], Hashable], weight: Callable[[T], float]
     ) -> list[T]:
         """All items in an order in which heavier ones tend to come first. An item that is gone does not
         change the order of the others."""
@@ -84,7 +84,7 @@ class _Picker:
         return sorted(items, key=place, reverse=True)
 
 
-def _limited[T](items: Iterable[T], group: Callable[[T], Hashable], per_group: int, limit: int) -> list[T]:
+def limited[T](items: Iterable[T], group: Callable[[T], Hashable], per_group: int, limit: int) -> list[T]:
     """The first ones, but not too many of the same group."""
     counts: Counter[Hashable] = Counter()
     chosen: list[T] = []
@@ -144,7 +144,7 @@ def suggest(
     for track in library:
         artists[track.artist_id] += taste.get(track.id, 0) + 2 * (track.id in likes)
 
-    picker = _Picker(user.id, today)
+    picker = Picker(user.id, today)
 
     def by_artist(song: _Song) -> float:
         return 0.2 + math.sqrt(artists[song.artist_id])
@@ -155,7 +155,7 @@ def suggest(
 
     shown = set(recently_added).union(*(tracks for _, tracks in result.similar))
     unheard = [track for track in library if track.id not in last_play and track.id not in shown]
-    chosen = _limited(
+    chosen = limited(
         picker.order("unheard", unheard, lambda track: track.id, by_artist),
         lambda track: track.artist_id,
         PER_ARTIST,
@@ -179,46 +179,9 @@ def suggest(
         lambda track: 1 + recent.get(track.id, 0) + 2 * (track.id in likes),
     )
     result.radio_songs = [
-        track.id for track in _limited(ordered, lambda track: track.artist_id, 1, RADIO_LIMIT)
+        track.id for track in limited(ordered, lambda track: track.artist_id, 1, RADIO_LIMIT)
     ]
     return result
-
-
-def seeds(db: Session, user: User, now: datetime, limit: int) -> list[Track]:
-    """Songs that YouTube Music knows and that tell what the user likes, one of each artist: heard lately or
-    liked, others today than yesterday. Without any they come from the whole library."""
-    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    plays: dict[int, int] = {
-        track_id: count
-        for track_id, count in db.execute(
-            select(PlayHistory.track_id, func.count())
-            .where(
-                PlayHistory.user_id == user.id, PlayHistory.played_at >= today - timedelta(days=TASTE_DAYS)
-            )
-            .group_by(PlayHistory.track_id)
-        )
-    }
-    likes = set(db.scalars(select(Like.track_id).where(Like.user_id == user.id)))
-    fits = and_(
-        Track.status == "ready",
-        in_library(user.id),
-        # About uploads and videos YouTube Music hardly knows anything.
-        Track.uploaded.is_(False),
-        Track.soundcloud_url.is_(None),
-        Track.album_id.is_not(None),
-    )
-    library = db.execute(select(Track.id, Track.artist_id).where(fits)).all()
-    ordered = _Picker(user.id, today).order(
-        "explore",
-        [row for row in library if row.id in plays or row.id in likes] or library,
-        lambda row: row.id,
-        lambda row: 1 + math.sqrt(plays.get(row.id, 0)) + 2 * (row.id in likes),
-    )
-    ids = [row.id for row in _limited(ordered, lambda row: row.artist_id, 1, limit)]
-    options = selectinload(Track.artist), selectinload(Track.guests)
-    # Asked again, because an id may belong to a song of somebody else by now.
-    tracks = {t.id: t for t in db.scalars(select(Track).where(Track.id.in_(ids), fits).options(*options))}
-    return [tracks[id_] for id_ in ids if id_ in tracks]
 
 
 def _similar(
@@ -226,14 +189,14 @@ def _similar(
     user: User,
     library: Sequence[_Song],
     plays: dict[int, int],
-    picker: _Picker,
+    picker: Picker,
     sound: SimilarSongs | None,
 ) -> list[tuple[int, list[int]]]:
     if sound is None or not plays:
         return []
     artist_of = {track.id: track.artist_id for track in library}
     heard = [track_id for track_id in plays if track_id in artist_of]
-    seeds = _limited(
+    seeds = limited(
         picker.order("similar", heard, lambda track_id: track_id, lambda track_id: plays[track_id]),
         lambda track_id: artist_of[track_id],
         1,
@@ -247,7 +210,7 @@ def _similar(
         seed = db.get(Track, seed_id)
         found = sound.similar(db, user.id, seed, 3 * TRACK_LIMIT) if seed is not None else None
         fresh = [track_id for track_id in found or [] if track_id in artist_of and track_id not in shown]
-        chosen = _limited(fresh, lambda track_id: artist_of[track_id], PER_ARTIST, TRACK_LIMIT)
+        chosen = limited(fresh, lambda track_id: artist_of[track_id], PER_ARTIST, TRACK_LIMIT)
         if len(chosen) >= MIN_ROW:
             rows.append((seed_id, chosen))
             shown.update(chosen)
@@ -258,7 +221,7 @@ def _albums(
     library: Sequence[_Song],
     last_play: dict[int, datetime],
     until: datetime,
-    picker: _Picker,
+    picker: Picker,
     artists: Counter[int],
 ) -> list[int]:
     """Albums the user has not heard for some time, or never, above all of artists they like."""
@@ -283,4 +246,4 @@ def _albums(
         lambda album_id: album_id,
         lambda album_id: 0.2 + math.sqrt(artists[artist_of[album_id]]),
     )
-    return _limited(ordered, lambda album_id: artist_of[album_id], PER_ARTIST, ALBUM_LIMIT)
+    return limited(ordered, lambda album_id: artist_of[album_id], PER_ARTIST, ALBUM_LIMIT)

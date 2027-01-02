@@ -30,6 +30,7 @@ from homejam.exchange.importing import SETTINGS
 from homejam.exchange.model import Collection, Entry, Named, Play, Song, SongList
 from homejam.file_view import FileView
 from homejam.filing import safe_name
+from homejam.heard import heard_songs
 from homejam.models import (
     Album,
     AlbumFavorite,
@@ -289,6 +290,7 @@ def collect(db: Session, user: User, choice: ExportChoice) -> Export:
         collector.library()
         if is_own and choice.plays:
             collector.plays()
+            collector.found.heard = heard_songs(db, user.id)
         if is_own and choice.favorites:
             collector.favorites()
         if is_own and choice.settings:
@@ -321,7 +323,7 @@ def collect(db: Session, user: User, choice: ExportChoice) -> Export:
         suffix, kind = ".xml", "application/xml"
     export = Export(user.id, choice, safe_name(title) + suffix, kind, found, audio, ids, len(found.songs))
     # Texts and covers.
-    export.bytes = len(found.songs) * 600 + (collector.bytes if audio else 0)
+    export.bytes = len(found.songs) * 600 + len(found.heard) * 60 + (collector.bytes if audio else 0)
     return export
 
 

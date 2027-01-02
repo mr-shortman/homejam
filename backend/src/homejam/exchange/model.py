@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from homejam.errors import AppError
 from homejam.fuzzy import normalize_name
+from homejam.heard import Heard
 from homejam.soundcloud import parse_soundcloud_url
 from homejam.uploads import recording_tags
 from homejam.youtube_url import UrlError, parse_youtube_url
@@ -130,6 +131,8 @@ class Collection:
     artists: list[Named] = field(default_factory=list)
     settings: dict[str, Any] = field(default_factory=dict)
     radio: list[dict[str, Any]] = field(default_factory=list)
+    # What was heard in other apps before, by months.
+    heard: list[Heard] = field(default_factory=list)
     _known: dict[object, Song] = field(default_factory=dict, repr=False)
     _records: int = field(default=0, repr=False)
 
@@ -172,7 +175,8 @@ class Collection:
 
     @property
     def is_empty(self) -> bool:
-        return not (self.songs or self.lists or self.albums or self.artists or self.settings or self.radio)
+        named = self.songs or self.lists or self.albums or self.artists
+        return not (named or self.settings or self.radio or self.heard)
 
 
 def _keys(song: Song) -> list[object]:

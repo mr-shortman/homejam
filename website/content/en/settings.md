@@ -61,6 +61,7 @@ Bring music and lists from other apps, or [take your own along](import-export).
 | [[Import songs privately]] | Default of the switch at [every import](private) |
 | [[Have my private songs analyzed]] | Lets the [search by sound](private#analyze) find them |
 | [[Show radios among the playlists]] | Off hides [all radios](radio#list) |
+| [[Heard in other apps]] | Deletes the [history you imported](import-export#history). Only there when you have one |
 | [[Memory of the radio]] | Forgets what you [heard and skipped](radio#learning) |
 | [[Password]] | [Change it](accounts#password) |
 | [[Active sessions]] | [Where you are logged in](accounts#sessions) |

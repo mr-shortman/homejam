@@ -609,11 +609,32 @@ final class Account {
     /// list from its beginning. A party gets only the song that was tapped.
     func playList(_ songs: [YtMusicTrack], from index: Int? = nil) {
         if player.role == .party {
-            if let index { playNow(songs[index]) }
+            guard let index else { return }
+            if let track = songs[index].track { sync.playContext([track], context: PlayerContext(type: "tracks")) } else { playNow(songs[index]) }
             return
         }
-        guard let song = InstantSong(songs, from: index, shuffle: player.shuffle) else { return }
+        guard let start = ListStart(songs, from: index, shuffle: player.shuffle) else { return }
+        if let track = start.song.track { return playTrack(track, start.then) }
+        guard let song = InstantSong(start) else { return }
         choose(song.url) { isWanted in try await self.playFirst(song, isWanted) }
+    }
+
+    /// A song of the library plays at once. What follows it in the list comes from the server, like after any other.
+    private func playTrack(_ track: Track, _ then: [NextSong]) {
+        forgetInstant()
+        sync.playContext([track], context: PlayerContext(type: PlayerContext.explore, id: track.id))
+        attempt { try await self.api.run("POST", "/api/instant/then", SongsAfter(track, then)) }
+    }
+
+    /// Like `playAlbum`, for a list made for the user.
+    func playExploreList(_ id: Int, key: String) {
+        choose(key) { isWanted in
+            let list: ExploreList = try await self.api.get("/api/explore/lists/\(id)")
+            guard isWanted(), let start = ListStart(list.songs ?? [], shuffle: self.player.shuffle) else { return }
+            if let track = start.song.track { return self.playTrack(track, start.then) }
+            guard let song = InstantSong(start) else { return }
+            try await self.playFirst(song, isWanted)
+        }
     }
 
     /// Plays an album whose songs have to be looked up first; `key` stands in `instant` meanwhile.

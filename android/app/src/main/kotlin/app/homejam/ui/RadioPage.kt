@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import app.homejam.R
 import app.homejam.errorText
 import app.homejam.net.PlayerContext
+import app.homejam.net.Playlist
 import app.homejam.net.Radio
 import app.homejam.net.RadioEntry
 import app.homejam.net.RadioRef
@@ -183,11 +184,16 @@ private fun moodText(mood: String): Int = when (mood) {
 @Composable
 private fun RadioPlaylist(radio: Radio, onClose: () -> Unit) {
     val account = LocalAccount.current
+    PlaylistForm(text(R.string.radio_playlist_note), text(R.string.radio_of, radio.title), { account.makePlaylist(radio, it) }, onClose)
+}
+
+/** Asks for the name of a playlist that is made of other songs, and opens it. */
+@Composable
+fun PlaylistForm(note: String, suggestion: String, make: suspend (name: String) -> Playlist, onClose: () -> Unit) {
     val ui = LocalUi.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val suggested = text(R.string.radio_of, radio.title).take(100)
-    var name by remember { mutableStateOf(suggested) }
+    var name by remember { mutableStateOf(suggestion.take(100)) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     FormSheet(
@@ -196,7 +202,7 @@ private fun RadioPlaylist(radio: Radio, onClose: () -> Unit) {
             busy = true
             scope.launch {
                 try {
-                    val made = account.makePlaylist(radio, name.trim())
+                    val made = make(name.trim())
                     onClose()
                     ui.open(Route.Playlist(made.id))
                 } catch (e: IOException) {
@@ -208,7 +214,7 @@ private fun RadioPlaylist(radio: Radio, onClose: () -> Unit) {
         },
         busy, name.isNotBlank(), error, text(R.string.radio_playlist_do),
     ) {
-        Label(text(R.string.radio_playlist_note), role = Role.MUTED)
+        Label(note, role = Role.MUTED)
         Field(name, { name = it }, text(R.string.name))
     }
 }

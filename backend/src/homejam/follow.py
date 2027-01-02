@@ -1,5 +1,5 @@
-"""The songs that follow one somebody tapped in a list that is not in the library: a mix, an album of YouTube
-Music, the explore page.
+"""The songs that follow one somebody tapped in a list that is not in the library, or not all of it: a mix, an
+album of YouTube Music, the explore page.
 
 The app plays the tapped song itself, with the context `explore` and the id of its track. As long as the queue
 of the user is that one, the server borrows the next songs and puts them behind it, like the radio does. Only
@@ -185,6 +185,13 @@ class FollowHub:
             user = db.get(User, session.user_id)
             if user is None:
                 return False
+            if song.track_id is not None:
+                known = db.get(Track, song.track_id)
+                is_ready = known is not None and known.status == "ready" and is_visible(known, user.id)
+                del item.songs[place]
+                if known is not None and is_ready:
+                    self._append(session, item, known.id, known.youtube_id)
+                return True
             try:
                 track = self._radio.lend(db, user, song, None, blocked=worker.brake.code(), again=False)
             except AppError as exc:

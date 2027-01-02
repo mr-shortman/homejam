@@ -2,7 +2,7 @@
 title: Importieren und exportieren
 description: Nimm deine Musik, Playlists und deinen Hörverlauf in ein anderes Homejam oder eine andere App mit, oder hol sie von dort.
 also: import, export, meine daten sichern, zu anderer app wechseln, playlists übertragen, homejam datei, m3u, csv, rekordbox, itunes, last.fm, listenbrainz, google takeout
-source: 2a9ccc60f745
+source: df3c1e1ead7f
 ---
 [[Einstellungen → Import und Export]] im Browser oder in der Desktop-App. Das kann jeder mit den eigenen Daten tun. Für einen ganzen Server gibt es [zwei Server zusammenführen](merge-servers) und das [Backup](backup).
 
@@ -27,11 +27,21 @@ Songs aus der Bibliothek stehen sofort in ihren Playlists. Die anderen sucht Hom
 
 Auch ein ZIP-Archiv mit mehreren solcher Dateien geht.
 
-:::note Was der Hörverlauf braucht
-Es zählen nur Wiedergaben von Songs in deiner Bibliothek. Importiere die Datei noch einmal, wenn du mehr davon hast: Nichts zählt doppelt.
-:::
+Wiedergaben von Songs aus deiner Bibliothek kommen in deinen Verlauf. Importiere die Datei noch einmal, wenn du mehr davon hast: Nichts zählt doppelt.
 
 **Playlists mit gleichem Namen** bekommen die neuen Songs. Willst du lieber eine zweite, wähle [[Neue anlegen]].
+
+## Dein Hörverlauf von Spotify {#history}
+::also spotify verlauf, hörverlauf, erweiterter streamingverlauf, bessere empfehlungen, endsong, streaming history json
+
+Daraus lernt Homejam, was du magst. Auch Songs, die du nicht hast, zählen: Für sie wird nichts geladen, aber deine [Mixe und Vorschläge](explore#lists) werden besser.
+
+1. Öffne [Spotifys Datenschutz-Seite](https://www.spotify.com/account/privacy/) und fordere den **erweiterten Streamingverlauf** an. Darin steht alles, was du je gehört hast, und es dauert bis zu 30 Tage. Die Kontodaten kommen schneller, enthalten aber nur das letzte Jahr.
+2. Spotify schickt dir eine E-Mail mit einem ZIP-Archiv. Entpacke es nicht.
+3. Importiere es wie oben beschrieben und lass [[Hörverlauf]] angehakt.
+4. Wähle [[Deine Mixe ansehen]].
+
+Andere Verläufe, etwa von Last.fm, gehen genauso. Homejam merkt sich nur, wie oft du einen Song in welchem Monat gehört hast. Das sieht sonst niemand. Zum Löschen öffne [[Einstellungen → Konto]] und nimm [[In anderen Apps gehört]].
 
 ## Exportieren {#export}
 ::also bibliothek exportieren, playlist exportieren, playlist mit songs herunterladen, usb stick, dj software, serato, traktor, an last.fm scrobbeln

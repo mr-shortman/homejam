@@ -350,6 +350,10 @@ public struct YtMusicTrack: Codable, Hashable, Sendable {
     public var url: String?
     /// Who uploaded a video or a song of SoundCloud; `artists` only repeats it then.
     public var channel: String?
+    /// Only in lists of the explore page: the song of the library, which plays without being loaded.
+    public var track: Track?
+
+    public var isAvailable: Bool { youtubeId != nil || track != nil }
 
     /// What the server imports it from.
     public var link: String? { url ?? youtubeId.map { "https://www.youtube.com/watch?v=\($0)" } }
@@ -388,34 +392,60 @@ public struct InstantSong: Codable, Hashable, Sendable {
     /// A song of a list and what follows it: the rest of the list, or with the shuffle all others. Without `index` the
     /// list begins with its first song, or with the shuffle with any of them. nil when there is nothing to load.
     public init?(_ songs: [YtMusicTrack], from index: Int? = nil, shuffle: Bool = false) {
-        let available = songs.indices.filter { songs[$0].youtubeId != nil }
-        guard let first = index ?? (shuffle ? available.randomElement() : available.first), let song = InstantSong(songs[first])
-        else { return nil }
-        self = song
+        guard let start = ListStart(songs, from: index, shuffle: shuffle) else { return nil }
+        self.init(start)
+    }
+
+    public init?(_ start: ListStart) {
+        self.init(start.song)
+        then = start.then
+    }
+}
+
+/// Where a list begins to play, and what follows.
+public struct ListStart: Sendable {
+    public var song: YtMusicTrack
+    public var then: [NextSong]
+
+    public init?(_ songs: [YtMusicTrack], from index: Int? = nil, shuffle: Bool = false) {
+        let available = songs.indices.filter { songs[$0].isAvailable }
+        guard let first = index ?? (shuffle ? available.randomElement() : available.first) else { return nil }
+        song = songs[first]
         let following = available.filter { shuffle ? $0 != first : $0 > first }
         then = Array(following.compactMap { NextSong(songs[$0]) }.prefix(NextSong.most))
     }
+}
+
+/// Body of `POST /api/instant/then`: what follows a song of the library, which the app plays itself.
+public struct SongsAfter: Encodable, Sendable {
+    public var trackId: Int
+    public var then: [NextSong]
+
+    public init(_ track: Track, _ then: [NextSong]) { (trackId, self.then) = (track.id, then) }
 }
 
 public struct NextSong: Codable, Hashable, Sendable {
     /// The server takes no more.
     static let most = 200
 
-    public var youtubeId: String
+    public var youtubeId: String?
+    /// Instead of the source, for a song of the library.
+    public var trackId: Int?
     public var title: String
     public var artists: [String]
     public var album: String?
     public var durationS: Int?
 
     init?(_ song: YtMusicTrack) {
-        guard let id = song.youtubeId, !song.artists.isEmpty else { return nil }
-        (youtubeId, title, artists, album, durationS) = (id, song.title, song.artists, song.album, song.durationS)
+        guard song.isAvailable, !song.artists.isEmpty else { return nil }
+        (youtubeId, trackId) = (song.track == nil ? song.youtubeId : nil, song.track?.id)
+        (title, artists, album, durationS) = (song.title, song.artists, song.album, song.durationS)
     }
 }
 
 // MARK: - Explore
 
-/// `GET /api/explore`: what is not in the library.
+/// `GET /api/explore`: lists made for the user, and what is not in the library.
 public struct Explore: Codable, Hashable, Sendable {
     /// The songs and artists of today are still being looked for; the topic `radio` says when they are there.
     public var loading: Bool
@@ -424,6 +454,33 @@ public struct Explore: Codable, Hashable, Sendable {
     public var songs: [YtMusicTrack]
     public var artists: [NewArtist]
     public var releases: [NewRelease]
+    /// The mixes of today, the list of this week and the one of last week. Not from an older server.
+    public var lists: [ExploreList]?
+    /// They are being made; the rest is there already.
+    public var listsLoading: Bool?
+}
+
+/// A mix of the day (`number` counts from 1), or the new songs of the week that begins at `day`.
+public struct ExploreList: Codable, Hashable, Identifiable, Sendable {
+    public var id: Int
+    public var kind: String
+    public var day: String
+    public var number: Int
+    /// Some artists it is about.
+    public var artists: [String]
+    /// Pictures of up to four songs.
+    public var covers: [String]
+    /// Only on its own page.
+    public var songs: [YtMusicTrack]?
+
+    public var isDay: Bool { kind == "day" }
+
+    /// Midnight in UTC, whose days the server counts.
+    public var date: Date? { try? Date(day, strategy: .iso8601.year().month().day()) }
+
+    public func isOfLastWeek(now: Date = .now) -> Bool {
+        !isDay && (date.map { now.timeIntervalSince($0) >= 7 * 24 * 3600 } ?? false)
+    }
 }
 
 public struct NewArtist: Codable, Hashable, Identifiable, Sendable {

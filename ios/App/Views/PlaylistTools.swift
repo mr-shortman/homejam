@@ -115,28 +115,44 @@ struct ForkPlaylist: View {
 struct RadioPlaylist: View {
     let radio: Radio
     let done: (Playlist) -> Void
+
+    var body: some View {
+        MadePlaylist(
+            path: "\(radio.ownPath)/playlist", suggestion: "Radio: \(radio.title)",
+            footer: "All songs of the radio stay in your library, also the skipped ones. What is still missing is downloaded. The radio itself stays as it is.",
+            made: { $0.setKept(radio) }, done: done)
+    }
+}
+
+/// Asks for the name of a playlist that the server makes of other songs.
+struct MadePlaylist: View {
+    let path: String
+    let footer: LocalizedStringKey
+    var made: @MainActor (Account) -> Void
+    let done: (Playlist) -> Void
     @Environment(\.palette) private var palette
     @State private var name: String
 
-    init(radio: Radio, done: @escaping (Playlist) -> Void) {
-        self.radio = radio
-        self.done = done
-        _name = State(initialValue: String("Radio: \(radio.title)".prefix(100)))
+    init(
+        path: String, suggestion: String, footer: LocalizedStringKey, made: @escaping @MainActor (Account) -> Void = { _ in },
+        done: @escaping (Playlist) -> Void
+    ) {
+        (self.path, self.footer, self.made, self.done) = (path, footer, made, done)
+        _name = State(initialValue: String(suggestion.prefix(100)))
     }
 
     var body: some View {
         ToolSheet(title: "Make a playlist", action: "Create", ready: !trimmed(name).isEmpty) { account in
             struct Body: Encodable { var name: String }
-            let made: Playlist = try await account.api.post("\(radio.ownPath)/playlist", Body(name: trimmed(name)))
-            account.setKept(radio)
+            let playlist: Playlist = try await account.api.post(path, Body(name: trimmed(name)))
+            made(account)
             account.live.bump(["radio", "library"])
-            return { done(made) }
+            return { done(playlist) }
         } content: {
             Section {
                 TextField("Name", text: $name).accessibilityIdentifier("radio-playlist-name")
             } footer: {
-                Text("All songs of the radio stay in your library, also the skipped ones. What is still missing is downloaded. The radio itself stays as it is.")
-                    .foregroundStyle(palette(.muted))
+                Text(footer).foregroundStyle(palette(.muted))
             }
             .listRowBackground(palette(.raised))
         }

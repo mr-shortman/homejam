@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from homejam import catalog, paths
+from homejam import catalog, heard, paths
 from homejam.config import Settings
 from homejam.db import nocase
 from homejam.errors import AppError
@@ -39,6 +39,7 @@ from homejam.models import (
     Base,
     DistinctArtists,
     Fingerprint,
+    HeardSong,
     Like,
     PlayHistory,
     Playlist,
@@ -944,6 +945,9 @@ class _Merge:
                 if (user_id := self._user(feedback.user_id))
             ],
         )
+        for there in self.source.scalars(select(HeardSong.user_id).distinct()).all():
+            if user_id := self._user(there):
+                heard.remember(self.db, user_id, heard.heard_songs(self.source, there))
 
     def _catalog_ids(self) -> tuple[dict[int, int], dict[int, int]]:
         """Artists and albums of the other server that are here now."""

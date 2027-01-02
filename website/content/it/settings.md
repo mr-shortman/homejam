@@ -2,7 +2,7 @@
 title: Guida alle impostazioni
 description: Tutte le opzioni dell’app nell’ordine in cui le trovi.
 also: impostazioni, opzioni, preferenze, interruttori
-source: cbd6f8c565d3
+source: cb617248b0fc
 ---
 Il pulsante rotondo con la tua iniziale in alto a destra apre le impostazioni. Quelle dell’account valgono su tutti i dispositivi, quelle del singolo dispositivo valgono solo lì.
 
@@ -62,6 +62,7 @@ Prendi musica e playlist da altre app, oppure [porta con te le tue](import-expor
 | [[Import songs privately]] | Scegli il valore predefinito per [ogni importazione](private) |
 | [[Have my private songs analyzed]] | Permetti alla [ricerca per suono](private#analyze) di trovare i brani privati |
 | [[Show radios among the playlists]] | Se disattivi l’opzione nascondi [tutte le radio](radio#list) |
+| [[Heard in other apps]] | Cancella la [cronologia importata](import-export#history). Compare solo se ne hai una |
 | [[Memory of the radio]] | Cancella il ricordo di quello che hai [ascoltato e saltato](radio#learning) |
 | [[Password]] | [Cambia la password](accounts#password) |
 | [[Active sessions]] | Vedi [dove hai effettuato l’accesso](accounts#sessions) |

@@ -80,6 +80,7 @@ _TABLES = frozenset(
         "artist_favorites",
         "play_history",
         "radio_feedback",
+        "heard_songs",
         "track_descriptions",
         "fingerprints",
         "spotify_track_matches",

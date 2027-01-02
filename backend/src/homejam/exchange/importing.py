@@ -24,7 +24,7 @@ from sqlalchemy import ColumnElement, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from homejam import catalog, media, paths, uploads
+from homejam import catalog, explore, heard, media, paths, uploads
 from homejam.config import Settings
 from homejam.cover_color import set_cover_color
 from homejam.cuts import MAX_CUT_MS, Cut, checked_cut, cut_id, set_cut
@@ -132,6 +132,8 @@ class Result(BaseModel):
     likes: int = 0
     plays: int = 0
     plays_left_out: int = 0
+    # Songs that count for the suggestions, whether they are in the library or not.
+    songs_heard: int = 0
     albums: int = 0
     albums_left_out: int = 0
     artists: int = 0
@@ -326,7 +328,8 @@ def preview(db: Session, user_id: int, found: Collection) -> Preview:
         ],
         likes=len({entry.song for entry in found.likes}),
         likes_ways=ways(entry.song for entry in found.likes),
-        plays=len(found.plays),
+        # A file of Homejam may only have what it remembered from other apps.
+        plays=len(found.plays) or sum(sum(song.months.values()) for song in found.heard),
         plays_known=sum(play.song in known for play in found.plays),
         albums=len(found.albums),
         artists=len(found.artists),
@@ -482,6 +485,8 @@ class Importer:
         for plays_part in _chunks(plays, _INSERT_CHUNK):
             with self._part([play.song for play in plays_part]) as db:
                 plan["plays"] += self._add_plays(db, plays_part, rows)
+        if choice.plays:
+            self._add_heard()
         if choice.albums and found.albums:
             with self._part([]) as db:
                 self._add_albums(db)
@@ -863,6 +868,41 @@ class Importer:
             )
         self.added.result.plays += self._insert(db, PlayHistory, new)
         return waiting
+
+    def _add_heard(self) -> None:
+        """All songs of the history, also those that are not here: they tell what the user likes."""
+        keys: dict[Song, str] = {}
+        songs: dict[str, heard.Heard] = {}
+        seen: set[tuple[str, datetime]] = set()
+        for play in self.found.plays:
+            song = play.song
+            if not song.title or not song.artists or play.played_at > self.now:
+                continue
+            if song not in keys:
+                one = heard.Heard(song.title, song.artists[0], {}, song.album, song.youtube_id)
+                keys[song] = one.key
+                same = songs.setdefault(one.key, one)
+                same.album = same.album or one.album
+                same.youtube_id = same.youtube_id or one.youtube_id
+            key = keys[song]
+            # The archive of Spotify can have the last year twice, once without the seconds.
+            minute = play.played_at.replace(second=0, microsecond=0)
+            if (key, minute) in seen:
+                continue
+            seen.add((key, minute))
+            months = songs[key].months
+            month = heard.month_of(play.played_at)
+            months[month] = months.get(month, 0) + 1
+        # What another Homejam remembered from other apps may count the same plays, so it comes after them.
+        for one in self.found.heard:
+            songs.setdefault(one.key, one)
+        self.added.result.songs_heard = len(songs)
+        for part in _chunks([*songs.values(), *self.found.heard], _INSERT_CHUNK):
+            with self._part([]) as db:
+                heard.remember(db, self.user_id, part)
+        if songs:
+            with self._part([]) as db:
+                explore.renew(db, self.user_id)
 
     def _add_albums(self, db: Session) -> None:
         result = self.added.result

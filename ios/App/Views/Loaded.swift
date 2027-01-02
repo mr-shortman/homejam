@@ -133,6 +133,7 @@ func errorText(_ error: Error) -> String {
     case "network_error": String(localized: "Network problem while downloading.")
     case "processing_failed": String(localized: "The audio could not be processed.")
     case "ytmusic_unavailable": String(localized: "YouTube Music could not be reached. Try again later.")
+    case "explore_list_not_found": String(localized: "This list is not there any more. Today there are new ones.")
     case "ytmusic_not_found": String(localized: "YouTube Music does not have this any more.")
     case "soundcloud_unavailable": String(localized: "SoundCloud could not be reached. Try again later.")
     case "too_many_borrowed": String(localized: "There are too many borrowed songs in your queue. Clear the queue and try again.")

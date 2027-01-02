@@ -167,11 +167,15 @@ struct ServerTests {
         let home: HomeData = try await api.get("/api/home")
         #expect(home.exploreCovers != nil)
         var today: Explore = try await api.get("/api/explore")
-        for _ in 0..<50 where today.loading {
+        for _ in 0..<50 where today.loading || today.listsLoading == true {
             try await Task.sleep(for: .milliseconds(200))
             today = try await api.get("/api/explore")
         }
         #expect(!today.songs.isEmpty && !today.artists.isEmpty && today.problem == nil)
+        let list = try #require(today.lists?.first)
+        let mine: ExploreList = try await api.get("/api/explore/lists/\(list.id)")
+        let start = try #require(ListStart(mine.songs ?? [], from: mine.songs?.firstIndex { $0.track != nil }))
+        try await api.run("POST", "/api/instant/then", SongsAfter(#require(start.song.track), start.then))
         let moods: [MoodGroup] = try await api.get("/api/explore/moods?language=de")
         #expect(moods[0].title == "Stimmungen")
         let mood: MoodPage = try await api.get("/api/explore/moods/\(moods[0].moods[0].id)?language=en")

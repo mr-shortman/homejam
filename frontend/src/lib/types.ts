@@ -444,6 +444,8 @@ export interface YtMusicTrack {
   duration_s: number | null;
   thumbnail_url: string | null;
   existing_track_id: number | null;
+  /** Only in lists of the explore page: the song of the library, which plays without being loaded. */
+  track?: Track | null;
 }
 
 export interface YtMusicRelease {
@@ -1053,6 +1055,34 @@ export interface Explore {
   songs: YtMusicTrack[];
   artists: NewArtist[];
   releases: NewRelease[];
+  /** The mixes of today, the list of this week and the one of last week. Not from an older server. */
+  lists?: ExploreList[];
+  /** They are being made; the rest is there already. */
+  lists_loading?: boolean;
+}
+
+/** A mix of the day (`number` counts from 1), or the new songs of the week that begins at `day`. */
+export interface ExploreList {
+  id: number;
+  kind: "day" | "week";
+  day: string;
+  number: number;
+  /** Some artists it is about. */
+  artists: string[];
+  /** Pictures of up to four songs. */
+  covers: string[];
+  song_count: number;
+}
+
+/** `GET /api/explore/lists/{id}` */
+export interface ExploreListPage extends ExploreList {
+  songs: YtMusicTrack[];
+}
+
+/** `GET /api/explore/heard`: what the user heard in other apps, from the histories they imported. */
+export interface HeardElsewhere {
+  songs: number;
+  plays: number;
 }
 
 export interface NewArtist extends YtMusicArtistRef {
@@ -1224,6 +1254,8 @@ export interface ExchangeResult {
   likes: number;
   plays: number;
   plays_left_out: number;
+  /** Songs that count for the suggestions, whether they are in the library or not. */
+  songs_heard: number;
   albums: number;
   albums_left_out: number;
   artists: number;

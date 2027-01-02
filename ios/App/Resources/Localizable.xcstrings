@@ -4421,12 +4421,102 @@
         }
       }
     },
-    "New songs every day, artists like yours, moods and genres": {
+    "Daily mix %lld": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jeden Tag neue Songs, Künstler wie deine, Stimmungen und Genres"
+            "value": "Tages-Mix %lld"
+          }
+        }
+      }
+    },
+    "Last week": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzte Woche"
+          }
+        }
+      }
+    },
+    "Made for you": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für dich gemacht"
+          }
+        }
+      }
+    },
+    "Mixes made for you, new songs every day, artists like yours": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mixe für dich, jeden Tag neue Songs, Künstler wie deine"
+          }
+        }
+      }
+    },
+    "Only songs you do not have yet. Every Monday there are others.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Songs, die du noch nicht hast. Jeden Montag gibt es andere."
+          }
+        }
+      }
+    },
+    "Putting your mixes together …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stelle deine Mixe zusammen …"
+          }
+        }
+      }
+    },
+    "Songs you know and some new ones that go with them. Tomorrow there are others.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Songs, die du kennst, und ein paar neue, die dazu passen. Morgen gibt es andere."
+          }
+        }
+      }
+    },
+    "The songs of the list become a playlist of their own, which stays. What is not in your library yet is downloaded.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Songs der Liste werden zu einer eigenen Playlist, die bleibt. Was noch nicht in deiner Bibliothek ist, wird heruntergeladen."
+          }
+        }
+      }
+    },
+    "This list is not there any more. Today there are new ones.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Liste gibt es nicht mehr. Heute gibt es neue."
+          }
+        }
+      }
+    },
+    "Your week": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Woche"
           }
         }
       }

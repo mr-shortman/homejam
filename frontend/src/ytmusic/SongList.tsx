@@ -6,6 +6,8 @@ import type { YtMusicTrack } from "../lib/types";
 import { youtubeMusicUrl } from "../lib/youtube";
 import { playList } from "../player/instant";
 import { InstantMark, InstantTitle, PlayNowButton, useInParty } from "../player/InstantPlay";
+import { Cover } from "../tracks/Cover";
+import { coverId } from "../tracks/coverId";
 import { IconButton } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { useToast } from "../ui/Toast";
@@ -36,7 +38,11 @@ function SongRow({ song, number, onPlay }: SongRowProps) {
       <div className="flex items-center gap-3">
         {number === undefined ? (
           <span className="relative shrink-0">
-            <Thumbnail url={song.thumbnail_url} className="size-11.5 rounded-xl" />
+            {song.track ? (
+              <Cover id={coverId(song.track)} size={120} className="size-11.5" />
+            ) : (
+              <Thumbnail url={song.thumbnail_url} className="size-11.5 rounded-xl" />
+            )}
             {mark}
           </span>
         ) : (
@@ -110,7 +116,7 @@ export function SongList({ songs, numbered = false, continuous = false, narrow =
     <ul className={numbered || narrow ? "" : "grid grid-cols-1 gap-x-6 xl:grid-cols-2"}>
       {songs.slice(0, shown).map((song, index) => (
         <SongRow
-          key={song.youtube_id ?? `row-${index}`}
+          key={song.track?.id ?? song.youtube_id ?? `row-${index}`}
           song={song}
           number={numbered ? index + 1 : undefined}
           onPlay={continuous ? () => playList(songs, index) : undefined}

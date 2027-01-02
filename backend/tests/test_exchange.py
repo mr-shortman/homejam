@@ -20,10 +20,12 @@ from homejam.config import Settings
 from homejam.errors import AppError
 from homejam.exchange import hub, importing
 from homejam.exchange.exporting import ExportChoice, Exporter, collect
+from homejam.heard import Heard, heard_songs
 from homejam.models import (
     AlbumFavorite,
     Artist,
     ArtistFavorite,
+    ExplorePage,
     PlayHistory,
     Playlist,
     PlaylistTrack,
@@ -1048,3 +1050,109 @@ def test_a_cover_that_a_private_song_has_too(
     state = app_for(client).state
     data = b"".join(Exporter(settings, state.sessionmaker, state.copies).write(found))
     assert "covers/shared.jpg" in zipfile.ZipFile(io.BytesIO(data)).namelist()
+
+
+# --- songs that are not in the library --------------------------------------------------------------------
+
+
+def spotify_history(*plays: tuple[str, str, str]) -> bytes:
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as file:
+        rows = [
+            {
+                "ts": ts,
+                "ms_played": 100_000,
+                "master_metadata_track_name": title,
+                "master_metadata_album_artist_name": artist,
+                "master_metadata_album_album_name": "Album",
+            }
+            for artist, title, ts in plays
+        ]
+        file.writestr(
+            "Spotify Extended Streaming History/Streaming_History_Audio_2024_1.json", json.dumps(rows)
+        )
+        # The other archive has the same play, without the seconds.
+        short = [
+            {
+                "endTime": ts[:16].replace("T", " "),
+                "artistName": artist,
+                "trackName": title,
+                "msPlayed": 99_000,
+            }
+            for artist, title, ts in plays[:1]
+        ]
+        file.writestr("Spotify Account Data/StreamingHistory_music_0.json", json.dumps(short))
+    return data.getvalue()
+
+
+def remembered(client: TestClient, user: TestClient) -> list[Heard]:
+    with db_session(client) as db:
+        return heard_songs(db, me(user))
+
+
+def test_a_history_is_remembered_whatever_the_library_has(
+    client: TestClient, client_factory: Clients, settings: Settings
+) -> None:
+    anna, bert = client_factory("anna"), client_factory("bert")
+    with db_session(client) as db:
+        create_track(db, settings, VIDEO, "Here", "A", with_file=False)
+        db.commit()
+    file = spotify_history(
+        ("B", "Gone", "2024-05-06T07:08:09Z"),
+        ("B", "Gone", "2024-05-07T07:08:09Z"),
+        ("B", "Gone", "2024-06-07T07:08:09Z"),
+        ("A", "Here", "2024-06-07T08:08:09Z"),
+    )
+    out = send(anna, file, "my_spotify_data.zip")
+    result = add(anna, out, plays=True)
+    assert (result["plays"], result["songs_heard"]) == (1, 2)
+    songs = [
+        Heard("Gone", "B", {"2024-05": 2, "2024-06": 1}, "Album"),
+        Heard("Here", "A", {"2024-06": 1}, "Album"),
+    ]
+    assert remembered(client, anna) == songs
+    # Again, without counting anything twice.
+    add(anna, send(anna, file, "again.zip"), plays=True)
+    assert remembered(client, anna) == songs
+    # Only who wants it, and only for the own account.
+    add(bert, send(bert, file, "x.zip"))
+    assert remembered(client, bert) == []
+    # An export has it. Another account counts it once, although the plays of the library are in it, too.
+    _, data = export(anna, format="homejam", plays=True)
+    out = send(bert, data, "x.homejam")
+    assert out["preview"]["plays"] == 1
+    add(bert, out, plays=True)
+    songs[1].youtube_id = VIDEO
+    assert sorted(remembered(client, bert), key=lambda song: song.title) == songs
+
+
+def test_an_export_may_only_have_what_was_heard_elsewhere(
+    client: TestClient, client_factory: Clients
+) -> None:
+    anna, bert = client_factory("anna"), client_factory("bert")
+    add(
+        anna,
+        send(anna, spotify_history(("B", "Gone", "2024-05-06T07:08:09Z")), "my_spotify_data.zip"),
+        plays=True,
+    )
+    _, data = export(anna, format="homejam", plays=True)
+    out = send(bert, data, "x.homejam")
+    assert (out["preview"]["plays"], out["preview"]["plays_known"]) == (1, 0)
+    add(bert, out, plays=True)
+    assert remembered(client, bert) == remembered(client, anna) != []
+
+
+def test_a_history_makes_the_explore_page_anew(client: TestClient, client_factory: Clients) -> None:
+    anna = client_factory("anna")
+    today = utcnow()
+    with db_session(client) as db:
+        page = ExplorePage(user_id=me(anna), made_at=today, opened_at=today, lists_made_at=today, shown=[])
+        page.data = {"songs": [], "artists": []}
+        db.add(page)
+        db.commit()
+    assert anna.get("/api/explore").json()["loading"] is False
+    file = spotify_history(("B", "Gone", "2024-05-06T07:08:09Z"))
+    add(anna, send(anna, file, "my_spotify_data.zip"), plays=True)
+    with db_session(client) as db:
+        page = db.get_one(ExplorePage, me(anna))
+        assert (page.made_at.date() < today.date(), page.lists_made_at) == (True, None)

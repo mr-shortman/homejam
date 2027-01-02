@@ -1,4 +1,4 @@
-/** What is not in the library yet: songs and artists for today, new releases, moods and genres. A tap plays it. */
+/** What to listen to: mixes made for the user, songs and artists that are not in the library, moods and genres. A tap plays it. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -12,6 +12,7 @@ import { Row } from "../ui/Row";
 import { Spinner } from "../ui/Spinner";
 import { SongList } from "../ytmusic/SongList";
 import { Thumbnail } from "../ytmusic/Thumbnail";
+import { ListCard } from "./ListCard";
 import { messages } from "./messages";
 import { ReleaseCard } from "./ReleaseCard";
 
@@ -101,7 +102,7 @@ export function ExplorePage() {
   const today = useQuery({
     queryKey: ["explore", "today"],
     queryFn: () => api.get<Explore>("/api/explore"),
-    refetchInterval: (query) => (query.state.data?.loading ? ASK_AGAIN_MS : false),
+    refetchInterval: (query) => (query.state.data?.loading || query.state.data?.lists_loading ? ASK_AGAIN_MS : false),
   });
   const data = today.data;
   const problem = data?.problem ?? today.error;
@@ -122,7 +123,25 @@ export function ExplorePage() {
         </p>
       )}
       {data && !isLoading && problem == null && data.songs.length === 0 && (
-        <p className="text-text-muted">{t("nothingYet")}</p>
+        <div className="space-y-3">
+          <p className="text-text-muted">{t("nothingYet")}</p>
+          <Link to="/settings/exchange" className="chip w-fit">
+            {t("importHistory")}
+          </Link>
+        </div>
+      )}
+      {data?.lists && data.lists.length > 0 && (
+        <Row title={t("lists")}>
+          {data.lists.map((list) => (
+            <ListCard key={list.id} list={list} />
+          ))}
+        </Row>
+      )}
+      {data?.lists_loading && (
+        <p className="flex items-center gap-3 text-text-muted" role="status">
+          <Spinner />
+          {t("mixing")}
+        </p>
       )}
       {data && data.songs.length > 0 && <TodaysSongs songs={data.songs} />}
       {data && data.artists.length > 0 && (

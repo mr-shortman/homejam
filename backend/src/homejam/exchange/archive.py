@@ -38,6 +38,7 @@ from homejam.exchange.model import (
     whole,
     year_of,
 )
+from homejam.heard import Heard, checked_months
 from homejam.uploads import DISC_OFFSET
 
 VERSION = 1
@@ -49,6 +50,7 @@ _FAVORITES = "favorites.json"
 _PLAYS = "plays.jsonl"
 _SETTINGS = "settings.json"
 _RADIO = "radio.json"
+_HEARD = "heard.jsonl"
 
 # Texts of other apps are read as a whole. All of an archive together, because a small one can unpack to
 # anything.
@@ -334,6 +336,22 @@ def write_texts(stream: ZipStream, found: Collection, created_at: datetime) -> I
             for play in found.plays
         )
         yield from stream.add(_PLAYS, lines)
+    if found.heard:
+        songs = (
+            _line(
+                _filled(
+                    {
+                        "title": song.title,
+                        "artist": song.artist,
+                        "album": song.album,
+                        "youtube_id": song.youtube_id,
+                        "months": song.months,
+                    }
+                )
+            )
+            for song in found.heard
+        )
+        yield from stream.add(_HEARD, songs)
     manifest = {
         "format": "homejam",
         "version": VERSION,
@@ -476,6 +494,16 @@ def read_homejam(archive: Archive) -> Collection:
             key = line.get("playlist")
             found.plays.append(
                 Play(played, played_at, whole(line.get("played_ms")), key if isinstance(key, str) else None)
+            )
+    for line in json_lines(archive.lines_of(_HEARD)):
+        title, artist = text(line.get("title")), text(line.get("artist"))
+        months = checked_months(line.get("months"))
+        if title and artist and months:
+            found.count()
+            video = line.get("youtube_id")
+            is_video = isinstance(video, str) and YOUTUBE_ID.fullmatch(video)
+            found.heard.append(
+                Heard(title, artist, months, text(line.get("album")) or None, video if is_video else None)
             )
     settings = page(_SETTINGS)
     found.settings = settings if isinstance(settings, dict) else {}

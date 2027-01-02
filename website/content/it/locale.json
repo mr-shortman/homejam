@@ -217,6 +217,8 @@
     ],
     "endings": ["amenti", "amento", "imenti", "imento", "zione", "zioni", "ando", "endo", "are", "ere", "ire", "ato", "ata", "ati", "ate", "ito", "ita", "iti", "ite", "uto", "uta", "ano", "ono", "che", "chi", "i", "e", "a", "o", "s"],
     "cases": [
+      ["scoperte della settimana", "explore#lists"],
+      ["importare cronologia spotify", "import-export#history"],
       ["passare da SQLite", "database#upgrade"],
       ["usare PostgreSQL remoto", "database#external"],
       ["database vuoto", "database#startup"],
