@@ -181,6 +181,8 @@ why. Names, fields and limits are in the code; when this document and the code d
   server knows discs, not drives (`api/cds.py`): it asks MusicBrainz for the [disc ID](https://musicbrainz.org/doc/Disc_ID_Calculation),
   loads the cover from the Cover Art Archive and compares the songs with the library like uploads. The songs then arrive as ordinary
   uploads with all their tags, so there is no second way into the library. `only` of the import keeps other waiting files out of it.
+- **A disc that nobody has entered is searched by name or barcode** (2027-01-02). Only editions with a disc of as many songs are offered: titles
+  of another edition would end up on the wrong songs without anybody noticing.
 - **The decision about a known song comes before the reading.** When the library has another song in its place by the time the upload arrives, it waits
   under "Own music" instead of replacing something nobody was asked about.
 

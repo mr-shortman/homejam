@@ -165,7 +165,7 @@ it("keeps a private version next to a shared song", async () => {
 it("lets the user fill in what MusicBrainz does not know", async () => {
   server([]);
   renderWithProviders(<CdPage />);
-  expect(await screen.findByText(/MusicBrainz does not know this CD/)).toBeTruthy();
+  expect(await screen.findByText(/MusicBrainz does not recognize this CD/)).toBeTruthy();
   expect(screen.getByText("Fill in the artist first.")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Artist"), { target: { value: "Me" } });
   const start = () => screen.getByRole("button", { name: "Import songs (3)" });
@@ -173,6 +173,68 @@ it("lets the user fill in what MusicBrainz does not know", async () => {
   fireEvent.click(start());
   await waitFor(() => expect(FakeRequest.sent).toEqual(["01 Song 1.flac", "02 Song 2.flac", "03 Song 3.flac"]));
   expect(drive.read.mock.calls[0]?.[2]).toMatchObject({ title: "Song 1", artist: "Me", artists: "", album: "", recordingId: "" });
+});
+
+const hit = {
+  id: "box", title: "Rare", artist: "Group", date: "2012", country: "DE", disambiguation: null, format: "CD", barcode: "4260038523674",
+};
+
+function search(text: string): void {
+  fireEvent.change(screen.getByLabelText("Album, artist or barcode"), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Search" }));
+}
+
+it("finds an unknown CD by name or barcode", async () => {
+  const box = release("box", "Rare");
+  mockFetch({
+    "GET /api/auth/me": () => ({ id: 1, import_private: false }),
+    [`GET /api/cds/${DISC}`]: () => [],
+    "GET /api/cds/search": () => [hit],
+    "GET /api/cds/releases/box": () => [{ ...box, disc: 1 }, { ...box, disc: 2, tracks: box.tracks.toReversed() }],
+    "POST /api/cds/compare": () => [null, null, null],
+  });
+  const fetched = vi.spyOn(globalThis, "fetch");
+  renderWithProviders(<CdPage />);
+  await screen.findByText(/MusicBrainz does not recognize this CD/);
+  expect(screen.getByRole("button", { name: "Search" })).toHaveProperty("disabled", true);
+  search(" Group & Rare ");
+  const row = await screen.findByRole("button", { name: /Rare · Group/ });
+  expect(row.textContent).toContain("2012 · DE · CD · Barcode 4260038523674");
+  const url = fetched.mock.calls.map(([address]) => String(address)).find((address) => address.includes("/search"));
+  expect(url).toContain("text=Group%20%26%20Rare&tracks=3");
+  fireEvent.click(row);
+  await waitFor(() => expect(screen.getByLabelText("Title of song 1")).toHaveProperty("value", "One"));
+  expect(screen.getByLabelText("Artist")).toHaveProperty("value", "Group");
+  expect(screen.queryByText(/does not recognize/)).toBeNull();
+  // Two discs of one set.
+  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+    "Rare · 1991-09-24 · US · Disc 1",
+    "Rare · 1991-09-24 · US · Disc 2",
+  ]);
+  fireEvent.change(screen.getByLabelText("Edition"), { target: { value: "box/2" } });
+  expect(screen.getByLabelText("Title of song 1")).toHaveProperty("value", "Three");
+});
+
+it("keeps what was filled in when the search finds nothing, and can replace a wrong album", async () => {
+  let found: unknown[] = [];
+  mockFetch({
+    "GET /api/auth/me": () => ({ id: 1, import_private: false }),
+    [`GET /api/cds/${DISC}`]: () => [release("first", "Wrong")],
+    "GET /api/cds/search": () => found,
+    "GET /api/cds/releases/box": () => [release("box", "Rare")],
+    "POST /api/cds/compare": () => [null, null, null],
+  });
+  renderWithProviders(<CdPage />);
+  fireEvent.change(await screen.findByLabelText("Title of song 1"), { target: { value: "Mine" } });
+  fireEvent.click(screen.getByRole("button", { name: "Not the right album?" }));
+  search("Rare");
+  expect(await screen.findByText(/Nothing found with as many songs as this CD \(3\)/)).toBeTruthy();
+  expect(screen.getByLabelText("Title of song 1")).toHaveProperty("value", "Mine");
+  found = [hit];
+  search("Rare");
+  fireEvent.click(await screen.findByRole("button", { name: /Rare · Group/ }));
+  await waitFor(() => expect(screen.getByLabelText("Album")).toHaveProperty("value", "Rare"));
+  expect(screen.getByLabelText("Title of song 1")).toHaveProperty("value", "One");
 });
 
 it("goes on after a damaged song and reads only that one again", async () => {

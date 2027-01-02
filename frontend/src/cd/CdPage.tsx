@@ -2,7 +2,7 @@
  * read one. */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Disc3, RotateCcw, X } from "lucide-react";
+import { Check, Disc3, RotateCcw, Search, X } from "lucide-react";
 import { Link } from "react-router";
 import { desktopShell, type CdDrive, type CdState } from "../desktop/shell";
 import { defineMessages, translator, useLocale, useT } from "../i18n";
@@ -16,6 +16,7 @@ import { useDebounced } from "../lib/useDebounced";
 import { AudioQuality } from "../tracks/AudioQuality";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
+import { DiscSearch } from "./DiscSearch";
 import { unfinished, useRipper, type Known, type Rip, type RipSong, type SongState } from "./ripper";
 
 /** How often an empty drive is asked. A disc that lies in it is left alone. */
@@ -32,10 +33,12 @@ const messages = defineMessages({
     no_access: "This user may not read the CD drive.",
     unsupported: "This CD begins with data and cannot be read.",
     lookingUp: "Asking MusicBrainz what this is…",
-    unknown: "MusicBrainz does not know this CD. Fill in what you know.",
+    unknown: "MusicBrainz does not recognize this CD. Search for the album, or fill in what you know.",
     lookupFailed: "{error} You can fill in the details yourself.",
     again: "Look up again",
     edition: "Edition",
+    disc: "Disc {number}",
+    wrong: "Not the right album?",
     album: "Album",
     artist: "Artist",
     year: "Year",
@@ -74,10 +77,12 @@ const messages = defineMessages({
     no_access: "Dieser Benutzer darf das CD-Laufwerk nicht lesen.",
     unsupported: "Diese CD beginnt mit Daten und lässt sich nicht einlesen.",
     lookingUp: "MusicBrainz wird gefragt, was das ist…",
-    unknown: "MusicBrainz kennt diese CD nicht. Trag ein, was du weißt.",
+    unknown: "MusicBrainz erkennt diese CD nicht. Such nach dem Album oder trag ein, was du weißt.",
     lookupFailed: "{error} Du kannst die Angaben selbst eintragen.",
     again: "Noch einmal nachschlagen",
     edition: "Ausgabe",
+    disc: "CD {number}",
+    wrong: "Nicht das richtige Album?",
     album: "Album",
     artist: "Künstler",
     year: "Jahr",
@@ -133,6 +138,9 @@ async function loadCover(release: DiscRelease | null): Promise<Uint8Array | null
 function describe(release: DiscRelease): string {
   return [release.title, release.date, release.country, release.disambiguation].filter(Boolean).join(" · ");
 }
+
+/** A set can have several discs with as many songs. */
+const discKey = (release: DiscRelease) => `${release.id}/${release.disc}`;
 
 function DiscCover({ release }: { release: DiscRelease | null }) {
   const [failed, setFailed] = useState(false);
@@ -353,6 +361,8 @@ function InsertedDisc({ disc, seconds }: { disc: string; seconds: number[] }) {
   const t = useT(messages);
   const locale = useLocale((state) => state.locale);
   const [edition, setEdition] = useState<string | null>(null);
+  const [picked, setPicked] = useState<DiscRelease[] | null>(null);
+  const [searching, setSearching] = useState(false);
   const releases = useQuery({
     queryKey: ["cd", "releases", disc, seconds.length],
     queryFn: () => api.get<DiscRelease[]>(`/api/cds/${disc}?tracks=${seconds.length}`),
@@ -367,11 +377,21 @@ function InsertedDisc({ disc, seconds }: { disc: string; seconds: number[] }) {
       </div>
     );
   }
-  const found = releases.data ?? [];
-  const release = found.find((entry) => entry.id === edition) ?? found[0] ?? null;
+  const found = picked ?? releases.data ?? [];
+  const release = found.find((entry) => discKey(entry) === edition) ?? found[0] ?? null;
+  const search = (
+    <DiscSearch
+      count={seconds.length}
+      onPick={(discs) => {
+        setPicked(discs);
+        setEdition(null);
+        setSearching(false);
+      }}
+    />
+  );
   return (
     <>
-      {release === null && (
+      {release === null ? (
         <Notice>
           <p>{releases.isError ? t("lookupFailed", { error: errorMessage(releases.error, locale) }) : t("unknown")}</p>
           {releases.isError && (
@@ -380,21 +400,30 @@ function InsertedDisc({ disc, seconds }: { disc: string; seconds: number[] }) {
               {t("again")}
             </Button>
           )}
+          <div className="mt-3">{search}</div>
         </Notice>
+      ) : searching ? (
+        <div className="card">{search}</div>
+      ) : (
+        <Button size="sm" variant="ghost" onClick={() => setSearching(true)}>
+          <Search size={14} aria-hidden="true" />
+          {t("wrong")}
+        </Button>
       )}
       {found.length > 1 && (
         <label className="block text-sm font-medium">
           {t("edition")}
-          <select className="field mt-1.5" value={release?.id} onChange={(event) => setEdition(event.target.value)}>
+          <select className="field mt-1.5" value={release === null ? undefined : discKey(release)} onChange={(event) => setEdition(event.target.value)}>
             {found.map((entry) => (
-              <option key={entry.id} value={entry.id}>
+              <option key={discKey(entry)} value={discKey(entry)}>
                 {describe(entry)}
+                {found.some((other) => other !== entry && other.id === entry.id) && ` · ${t("disc", { number: entry.disc })}`}
               </option>
             ))}
           </select>
         </label>
       )}
-      <DiscForm key={release?.id} disc={disc} seconds={seconds} release={release} />
+      <DiscForm key={release === null ? "" : discKey(release)} disc={disc} seconds={seconds} release={release} />
     </>
   );
 }

@@ -33,7 +33,7 @@ Homejam has no telemetry. External music services see the IP address making each
 | YouTube, YouTube Music | Searches, downloads, radio, Explore and new releases | Search terms, song and artist IDs |
 | SoundCloud | Search, links and playback | Search terms and track links |
 | Spotify | Playlist imports, radio, Explore and similar artists | Playlist, song or artist IDs, titles and artist names. Spotify supplies suggestions, never audio |
-| MusicBrainz, Cover Art Archive | CDs, finding a recording | Disc ID, ISRC, title and artist or release ID |
+| MusicBrainz, Cover Art Archive | CDs, finding a recording | Disc ID, ISRC, title and artist, release ID or your search for an album |
 
 To turn off Spotify suggestions, leave [`SPOTIFY_SEARCH_QUERY_HASH`](configuration#sources) empty. Imports still work.
 

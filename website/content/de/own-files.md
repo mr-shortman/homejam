@@ -2,7 +2,7 @@
 title: Eigene Dateien und CDs
 description: MP3, FLAC und mehr von deinem Rechner, oder direkt von der Scheibe.
 also: musik hochladen, mp3, flac, eigene musik, lokale dateien, bandcamp, itunes
-source: 9cf9d7559726
+source: 194ebcce138b
 ---
 ::apps web, desktop
 
@@ -45,6 +45,7 @@ Die Desktop-App **für Linux** liest CDs im Laufwerk ihres Rechners ein, in voll
 
 1. Leg die CD ein und öffne [[Downloads → Hinzufügen → CD einlesen]].
 2. Der Server fragt MusicBrainz, was es ist, und lädt das Cover. Prüfe die Namen und wähle die Ausgabe.
+   Erkennt es die CD nicht, such nach dem Album, dem Künstler oder dem Barcode auf der Rückseite der Hülle. Es erscheinen nur Ausgaben mit so vielen Songs wie auf deiner CD.
 3. Hake die Songs an und starte. Jeden fertigen kannst du hören, während der nächste gelesen wird.
 
 Songs, die du schon hast, bekommen besseren Klang, wenn sie nicht schon verlustfrei sind. Das entscheidest du vor dem Start pro Song. Hat ein Song einen Lesefehler, putz die CD und versuch diesen Song noch einmal.

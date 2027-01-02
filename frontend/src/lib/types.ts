@@ -335,6 +335,18 @@ export interface DiscRelease {
   tracks: { title: string; artist: string; artists: string[]; recording_id: string }[];
 }
 
+/** An edition that the search by name or barcode found, with a disc of the right length. */
+export interface FoundRelease {
+  id: string;
+  title: string;
+  artist: string;
+  date: string | null;
+  country: string | null;
+  disambiguation: string | null;
+  format: string | null;
+  barcode: string | null;
+}
+
 export interface UploadImportResult {
   job: JobDetail | null;
   waiting: number;

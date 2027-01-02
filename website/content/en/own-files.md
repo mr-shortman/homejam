@@ -44,6 +44,7 @@ The desktop app **for Linux** reads CDs in the drive of its computer, in full qu
 
 1. Insert the CD and open [[Downloads → Add → Import a CD]].
 2. The server asks MusicBrainz what it is and loads the cover. Check the names and choose the edition.
+   If it does not recognize the CD, search for the album, the artist or the barcode on the back of the case. Only editions with as many songs as your CD show up.
 3. Tick the songs and start. You can hear each one while the next is read.
 
 Songs that you have already get better sound, unless they are lossless. You decide that per song before the start. If a song has a read error, clean the disc and try that song again.
