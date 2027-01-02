@@ -44,11 +44,23 @@ export function SearchField({ className = "" }: { className?: string }) {
   const urlQuery = onSearch ? (searchParams.get("q") ?? "") : "";
   const [text, setText] = useState(urlQuery);
   const input = useRef<HTMLInputElement>(null);
-  const navigateRef = useRef(navigate);
-  navigateRef.current = navigate;
+  // Texts on their way into the address. It follows late on a slow device, when more letters may already be there.
+  const sent = useRef<string[]>([]);
+
+  function open(query: string) {
+    if (query !== urlQuery) sent.current.push(query);
+    // The first letter on another page opens the search as a new step; more letters stay on that step.
+    navigate(searchPath(query, bySound), { replace: onSearch });
+  }
+  const openRef = useRef(open);
+  openRef.current = open;
 
   useEffect(() => {
-    setText(urlQuery);
+    const arrived = sent.current.lastIndexOf(urlQuery);
+    // Later texts can overtake earlier ones, which then never arrive.
+    sent.current = arrived === -1 ? [] : sent.current.slice(arrived + 1);
+    // Only an address from elsewhere (back, a recent search) replaces what is typed.
+    if (arrived === -1) setText(urlQuery);
   }, [urlQuery]);
 
   useEffect(() => {
@@ -60,10 +72,7 @@ export function SearchField({ className = "" }: { className?: string }) {
 
   useEffect(() => {
     if (text === urlQuery) return;
-    const timer = window.setTimeout(() => {
-      // The first letter on another page opens the search as a new step; more letters stay on that step.
-      navigateRef.current(searchPath(text, bySound), { replace: onSearch });
-    }, DEBOUNCE_MS);
+    const timer = window.setTimeout(() => openRef.current(text), DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [text, urlQuery, onSearch, bySound]);
 
@@ -73,7 +82,7 @@ export function SearchField({ className = "" }: { className?: string }) {
       className={`flex h-11.5 min-w-0 flex-1 items-center rounded-full bg-surface-raised pl-4.5 focus-within:outline-2 focus-within:outline-accent md:max-w-xl ${className}`}
       onSubmit={(event) => {
         event.preventDefault();
-        if (text !== urlQuery || !onSearch) navigate(searchPath(text, bySound), { replace: onSearch });
+        if (text !== urlQuery || !onSearch) open(text);
         input.current?.blur();
       }}
     >
