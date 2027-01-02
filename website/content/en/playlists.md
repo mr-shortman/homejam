@@ -43,6 +43,11 @@ Drag songs at the handle to arrange them. Sorting by date, title, artist, album 
 
 Copied songs keep the date on which they were added.
 
+## Take it along {#export}
+::also export playlist, playlist as file, m3u, backup of a playlist
+
+[[Export]] in the menu of a playlist makes a file for [other apps or another Homejam](import-export#export), with or without the songs.
+
 ## Name, picture, delete {#edit}
 ::also playlist cover, rename playlist, description, delete playlist
 

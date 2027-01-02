@@ -16,7 +16,7 @@ const noNetworkInOfflineMode = {
 
 /**
  * A download that is not in the cache lies in a folder the user chose (`offline/places.ts`, which owns the database read
- * here). Answers a range by itself: a file can be cut without reading all of it.
+ * here and notes in it which song a file is). Answers a range by itself: a file can be cut without reading all of it.
  */
 export const downloadFolder = {
   cachedResponseWillBeUsed: async ({
@@ -28,29 +28,45 @@ export const downloadFolder = {
   }): Promise<Response | undefined> => {
     if (cachedResponse) return cachedResponse;
     const name = decodeURIComponent(new URL(request.url).pathname.split("/").pop() ?? "");
-    const places = await new Promise<({ folder: FileSystemDirectoryHandle } | null)[]>((resolve) => {
-      const opening = indexedDB.open("bs-offline-places", 1);
-      opening.onupgradeneeded = () => opening.result.createObjectStore("places");
-      opening.onerror = () => resolve([]);
-      opening.onsuccess = () => {
-        const database = opening.result;
-        const reading = database.transaction("places").objectStore("places").get("list");
-        reading.onsuccess = () => resolve(Array.isArray(reading.result) ? reading.result : []);
-        reading.onerror = () => resolve([]);
-        database.close();
-      };
-    });
+    // The page asks whether this service worker knows names at all (`workerKnowsNames`).
+    if (name === "names") return new Response("");
+    const id = name.replace(/\.m4a$/, "");
+    const types: Record<string, string> = { flac: "audio/flac", mp3: "audio/mpeg" };
+    const read = (key: string) =>
+      new Promise<unknown>((resolve) => {
+        const opening = indexedDB.open("bs-offline-places", 1);
+        opening.onupgradeneeded = () => opening.result.createObjectStore("places");
+        opening.onerror = () => resolve(undefined);
+        opening.onsuccess = () => {
+          const database = opening.result;
+          const reading = database.transaction("places").objectStore("places").get(key);
+          reading.onsuccess = () => resolve(reading.result);
+          reading.onerror = () => resolve(undefined);
+          database.close();
+        };
+      });
+    const places = ((await read("list")) ?? []) as ({ id: string; folder: FileSystemDirectoryHandle } | null)[];
+    const names = ((await read("files")) ?? {}) as Record<string, Record<string, string>>;
+    const files: [FileSystemDirectoryHandle, string][] = [];
     for (const place of places) {
       if (place === null) continue;
+      const own = names[place.id] ?? {};
+      for (const path of Object.keys(own)) if (own[path] === id) files.push([place.folder, path]);
+      files.push([place.folder, name]);
+    }
+    for (const [root, path] of files) {
       let file: File;
       try {
-        file = await (await place.folder.getFileHandle(name)).getFile();
+        const parts = path.split("/");
+        const folder = parts.length > 1 ? await root.getDirectoryHandle(parts[0]!) : root;
+        file = await (await folder.getFileHandle(parts[parts.length - 1]!)).getFile();
       } catch {
         // Not in this one, or it cannot be read now.
         continue;
       }
       if (file.size === 0) continue;
-      const headers = new Headers({ "Content-Type": "audio/mp4", "Accept-Ranges": "bytes" });
+      const type = types[path.split(".").pop() ?? ""] ?? "audio/mp4";
+      const headers = new Headers({ "Content-Type": type, "Accept-Ranges": "bytes" });
       const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range") ?? "");
       if (!range || (!range[1] && !range[2])) {
         headers.set("Content-Length", String(file.size));

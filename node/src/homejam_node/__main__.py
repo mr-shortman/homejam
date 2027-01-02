@@ -1,4 +1,4 @@
-"""Entry point: `python -m homejam_node`, and `python -m homejam_node undelete`."""
+"""Entry point: `python -m homejam_node`, and with `undelete` or `fill FOLDER` for work by hand."""
 
 import asyncio
 import contextlib
@@ -6,13 +6,18 @@ import logging
 import os
 import signal
 import sys
+from pathlib import Path
 
 from homejam_node.config import ConfigError, backup_folder, load_config
 from homejam_node.delivery import Delivery
+from homejam_node.fill import FillError, fill
 from homejam_node.link import Link
 from homejam_node.loading import Loader
 from homejam_node.music import MusicStore
 from homejam_node.store import DELETED, Store
+
+# `setup.sh` knows by this that the rest is there.
+DAMAGED = 3
 
 
 def undelete() -> None:
@@ -24,6 +29,33 @@ def undelete() -> None:
     print(f"{result.files} files are back. Now run: restic -r {folder} repair index")
     if result.damaged:
         print(f"{result.damaged} deleted files are damaged and stay in {folder}/{DELETED}")
+
+
+def fill_from(folder: str) -> None:
+    """Songs from a disk, while the node itself goes on."""
+    config = load_config()
+    logging.basicConfig(level=config.log_level, format="%(message)s")
+    if config.keep_music is None or config.backup_folder is None:
+        sys.exit("This node keeps no songs: KEEP_MUSIC is off")
+    store = Store(config.backup_folder, config.max_bytes, config.keep_deleted_days)
+    music = MusicStore(store, config.music_max_bytes, config.keep_deleted_days, tidies=False)
+    try:
+        result = fill(
+            music,
+            Path(folder),
+            lambda text: print(text, flush=True),
+            only_own=config.keep_music == "own",
+        )
+    except FillError as error:
+        sys.exit(str(error))
+    except KeyboardInterrupt:
+        sys.exit("Stopped. The same command goes on from here")
+    print(f"Done: {result.copied} new, {result.there} were there before")
+    if result.left_out:
+        print(f"{result.left_out} were left out: this node only keeps songs that somebody uploaded")
+    if result.damaged:
+        print(f"{result.damaged} are damaged on the disk and were left out")
+        sys.exit(DAMAGED)
 
 
 async def serve() -> None:
@@ -63,8 +95,10 @@ def main() -> None:
     try:
         if sys.argv[1:] == ["undelete"]:
             undelete()
+        elif sys.argv[1:2] == ["fill"] and len(sys.argv) == 3:
+            fill_from(sys.argv[2])
         elif sys.argv[1:]:
-            sys.exit("Usage: python -m homejam_node [undelete]")
+            sys.exit("Usage: python -m homejam_node [undelete | fill FOLDER]")
         else:
             asyncio.run(serve())
     except ConfigError as error:

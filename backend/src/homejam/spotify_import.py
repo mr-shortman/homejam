@@ -9,9 +9,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from homejam.catalog import get_or_create_album, get_or_create_artist, reindex_tracks, set_guests
+from homejam.db import begin_write
 from homejam.downloader import Downloader, DownloadError, VideoInfo
 from homejam.errors import AppError
 from homejam.events import Event, EventPublisher
+from homejam.exchange import review
 from homejam.importer import PreviewCache, get_video_info, refresh_job
 from homejam.matching import (
     AUTO_SELECT_SCORE,
@@ -22,6 +24,8 @@ from homejam.matching import (
 )
 from homejam.metadata import title_with_guests
 from homejam.models import (
+    CSV_JOB_URL,
+    FILE_JOB_URL,
     ImportJob,
     ImportJobItem,
     Playlist,
@@ -88,7 +92,7 @@ class SpotifyImportTrackOut(ApiModel):
 
 class SpotifyImportOut(ApiModel):
     id: int
-    source: Literal["link", "csv"]
+    source: Literal["link", "csv", "file"]
     url: str
     name: str
     spotify_playlist_id: str | None
@@ -454,11 +458,14 @@ def _upsert_match(db: Session, spotify_track_id: str, youtube_id: str) -> None:
 def confirm_spotify_import(
     db: Session, user: User, imp: SpotifyImport, private: bool
 ) -> tuple[ImportJob, list[Track]]:
-    """Turn a reviewed Spotify import into a new private playlist and one import job:
+    """Turn a reviewed import into one import job and a new private playlist, or fill the lists of its `plan`:
     one item per selected track in Spotify order; known library tracks are reused, failed ones reset and new
     ones created as pending tracks with Spotify metadata. Confirmed picks with a Spotify id are remembered for
     everybody, unless the track is private.
     Commits; returns the job and the tracks that were created or reset (for track events)."""
+    # Another tab may have confirmed it, or the same file brought more songs.
+    begin_write(db)
+    db.expire(imp)
     if imp.status == "imported":
         raise AppError(409, "spotify_import_done", "Spotify import was already imported")
     if imp.status == "searching":
@@ -472,23 +479,29 @@ def confirm_spotify_import(
         raise AppError(400, "nothing_selected", "No track has a selected candidate")
 
     now = utcnow()
-    playlist = Playlist(
-        owner_id=user.id,
-        name=imp.name[:100] or "Spotify playlist",
-        visibility="private",
-        source_spotify_playlist_id=imp.spotify_playlist_id,
-        created_at=now,
-        updated_at=now,
-    )
-    db.add(playlist)
-    db.flush()
+    # The songs of a file belong into lists that are there already.
+    plan = imp.plan
+    playlist: Playlist | None = None
+    if plan is None:
+        playlist = Playlist(
+            owner_id=user.id,
+            name=imp.name[:100] or "Spotify playlist",
+            visibility="private",
+            source_spotify_playlist_id=imp.spotify_playlist_id,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(playlist)
+        db.flush()
+        imp.playlist_id = playlist.id
     job = ImportJob(
         user_id=user.id,
-        url=imp.url,
+        # Of a file it would be a name that somebody else chose.
+        url=imp.url if imp.source == "link" else FILE_JOB_URL if plan is not None else CSV_JOB_URL,
         type="playlist",
         title=imp.name,
         status="queued",
-        playlist_id=playlist.id,
+        playlist_id=imp.playlist_id,
         private=private,
         created_at=utcnow(),
     )
@@ -499,6 +512,7 @@ def confirm_spotify_import(
     existing = usable_tracks(db, user.id, selected_ids, private)
     created_or_reset: list[Track] = []
     playlist_track_ids: list[int] = []
+    by_row: dict[int, Track] = {}
     for item_position, row in enumerate(selected_rows):
         youtube_id = row.selected_youtube_id
         assert youtube_id is not None
@@ -520,7 +534,7 @@ def confirm_spotify_import(
                 source_title=candidate["title"],
                 source_channel=candidate["channel"],
                 added_by=user.id,
-                added_at=utcnow(),
+                added_at=min(row.source_added_at or now, now) if plan is not None else now,
                 private_to=user.id if private else None,
             )
             db.add(track)
@@ -537,6 +551,7 @@ def confirm_spotify_import(
             item_status = "reused"
         existing[youtube_id] = track
         playlist_track_ids.append(track.id)
+        by_row[row.position] = track
         db.add(
             ImportJobItem(
                 job_id=job.id,
@@ -550,12 +565,14 @@ def confirm_spotify_import(
         if row.spotify_track_id is not None and track.private_to is None:
             _upsert_match(db, row.spotify_track_id, track.youtube_id)
     db.flush()
-    added_dates = [row.source_added_at or now for row in selected_rows]
-    add_tracks(db, playlist, playlist_track_ids, user, added_at=added_dates)
+    if playlist is not None:
+        added_dates = [row.source_added_at or now for row in selected_rows]
+        add_tracks(db, playlist, playlist_track_ids, user, added_at=added_dates)
+    elif plan is not None:
+        review.place(db, user.id, plan, by_row)
     refresh_job(job)
     reindex_tracks(db, [track.id for track in created_or_reset])
     imp.status = "imported"
     imp.job_id = job.id
-    imp.playlist_id = playlist.id
     db.commit()
     return job, created_or_reset

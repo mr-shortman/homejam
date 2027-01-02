@@ -29,7 +29,7 @@ MAX_PLACE = 16_383
 BY_LENGTH = 2
 
 
-def _identity(name: str) -> str:
+def identity(name: str) -> str:
     """The normalized name, or the name itself when it only has symbols (artist `!!!`, album `÷`)."""
     return normalize_name(name) or name.strip().casefold()
 
@@ -38,7 +38,7 @@ def get_or_create_artist(db: Session, name: str) -> Artist:
     """Match by normalized name; an existing artist's name never changes. Flushes so the id is set.
     `A feat. B` is the artist A: `metadata.title_with_guests` puts the rest into the title."""
     name = split_guests(name)[0]
-    normalized = _identity(name)
+    normalized = identity(name)
     if not normalized:
         raise ValueError(f"artist name is empty after normalization: {name!r}")
     artist = db.scalar(select(Artist).where(Artist.name_normalized == normalized))
@@ -54,7 +54,7 @@ def set_guests(db: Session, track: Track, names: Iterable[str]) -> None:
     """The artists of the track besides `track.artist`, who may be among the names. Only names that the source
     lists one by one belong here: nobody can tell from a text like `A & B` whether these are two artists."""
     db.flush()
-    guests = {get_or_create_artist(db, name).id: None for name in names if _identity(split_guests(name)[0])}
+    guests = {get_or_create_artist(db, name).id: None for name in names if identity(split_guests(name)[0])}
     guests.pop(track.artist.id, None)
     db.execute(delete(TrackGuest).where(TrackGuest.track_id == track.id))
     if guests:
@@ -68,7 +68,7 @@ def set_guests(db: Session, track: Track, names: Iterable[str]) -> None:
 
 def get_or_create_album(db: Session, artist: Artist, title: str, year: int | None = None) -> Album:
     """Match by (artist_id, title_normalized); an existing album's year is only filled, never overwritten."""
-    normalized = _identity(title)
+    normalized = identity(title)
     if not normalized:
         raise ValueError(f"album title is empty after normalization: {title!r}")
     album = db.scalar(select(Album).where(Album.artist_id == artist.id, Album.title_normalized == normalized))

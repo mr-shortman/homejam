@@ -387,7 +387,7 @@ class NodeMusic:
                 select(Track.youtube_id, Track.source_id).where(Track.private_to.is_not(None))
             ):
                 private.update(ids)
-            private -= _shared_ids(db)
+            private -= shared_ids(db)
             rows = db.execute(
                 select(NodeSong.audio_id, NodeSong.kind, NodeSong.size).where(
                     NodeSong.node_id == node.id, ~NodeSong.foreign
@@ -411,35 +411,6 @@ class NodeMusic:
                 if self._keeps(audio_id, kind):
                     self._drop(node, (audio_id, kind), forget=True)
         return False
-
-    def _songs(self, db: Session, here: Mapping[str, int]) -> list[Copy]:
-        """Every file of a shared song that a node could have."""
-        plays: Counter[int] = Counter()
-        heard = (
-            select(PlayHistory.track_id, func.count())
-            .where(PlayHistory.played_at > utcnow() - RECENT)
-            .group_by(PlayHistory.track_id)
-        )
-        for track_id, count in db.execute(heard):
-            plays[track_id] = count
-        rows = db.execute(
-            _shared(
-                select(Track.id, Track.youtube_id, Track.uploaded, Track.source_audio, Track.file_size)
-            ).order_by(Track.id)
-        )
-        found = []
-        for track_id, audio_id, uploaded, audio, file_size in rows:
-            size = here.get(f"{audio_id}.m4a")
-            if size is None and not (audio and audio["flac"]):
-                # It is sent from the file with its name.
-                size = file_size
-            if size is not None:
-                # Of a lossless song the FLAC file is what must not be lost.
-                own = uploaded and not (audio and audio["flac"])
-                found.append(Copy(audio_id, "aac", size, own, plays[track_id]))
-            if audio and audio["flac"] and audio["size_bytes"] < MAX_SONG_BYTES:
-                found.append(Copy(audio_id, "flac", audio["size_bytes"], uploaded, plays[track_id]))
-        return found
 
     def _others(self, db: Session, node: Node) -> dict[Key, Elsewhere]:
         places: defaultdict[Key, set[str]] = defaultdict(set)
@@ -467,9 +438,9 @@ class NodeMusic:
         if self._clock() < state.rests_until:
             return False
         assert report.music is not None and report.music.storage is not None
-        here = _sizes(self.settings)
+        here = sizes_here(self.settings)
         with self._sessions() as db:
-            songs = self._songs(db, here)
+            songs = songs_for_nodes(db, here)
             rows = db.execute(
                 select(
                     NodeSong.audio_id, NodeSong.kind, NodeSong.size, NodeSong.foreign, NodeSong.sha256
@@ -485,7 +456,7 @@ class NodeMusic:
                 for audio_id, kind, _, foreign, sha256 in rows
                 if not foreign and sha256 is not None
             }
-            shared = _shared_ids(db)
+            shared = shared_ids(db)
             if not shared:
                 # Rather a server that was set up anew than one without a single song.
                 return False
@@ -587,13 +558,13 @@ class NodeMusic:
     def _put(self, node: Node, song: Copy) -> int | None:
         """The status of the node; None when the song is not here any more."""
         with self._sessions() as db:
-            source = self._source(db, song.audio_id, song.kind)
-            place = _place_of(db, song.audio_id)
+            source = source_of(db, self.settings, song.audio_id, song.kind)
+            place = place_of(db, song.audio_id)
         if source is None or place is None:
             return None
         try:
             size, sha256 = _measure(source)
-            body = _in_threads(lambda: _pieces(source))
+            body = _in_threads(lambda: pieces(source))
             answer = self._hub.run(
                 self._hub.request(
                     node.id,
@@ -624,22 +595,18 @@ class NodeMusic:
             db.commit()
         return 200
 
-    def _source(self, db: Session, audio_id: str, kind: str) -> Path | FileView | None:
-        look = originals.lossless if kind == "flac" else originals.playable
-        return look(db, self.settings, audio_id)
-
     def _is_here(self, db: Session, audio_id: str) -> bool:
         """The server can play it by itself: the AAC file can be made of the others."""
         return (
-            self._source(db, audio_id, "aac") is not None
+            source_of(db, self.settings, audio_id, "aac") is not None
             or originals.locate(db, self.settings, audio_id) is not None
-            or self._source(db, audio_id, "flac") is not None
+            or source_of(db, self.settings, audio_id, "flac") is not None
         )
 
     def _has(self, db: Session, audio_id: str, kind: str) -> bool:
         """The server needs no node for this file. What was lossless does not count as here with AAC alone."""
         if kind == "flac":
-            return self._source(db, audio_id, "flac") is not None
+            return source_of(db, self.settings, audio_id, "flac") is not None
         return self._is_here(db, audio_id)
 
     def _keeps(self, audio_id: str, kind: str) -> bool:
@@ -945,7 +912,7 @@ def _shared(statement: Any) -> Any:
     )
 
 
-def _shared_ids(db: Session) -> set[str]:
+def shared_ids(db: Session) -> set[str]:
     """Also of songs that are being loaded again."""
     shared = select(Track.youtube_id).where(Track.private_to.is_(None), Track.temporary_until.is_(None))
     return set(db.scalars(shared))
@@ -980,7 +947,7 @@ def _listing(data: bytes) -> dict[Key, int]:
         raise NodeError(502, "The node sends a strange list") from None
 
 
-def _sizes(settings: Settings) -> dict[str, int]:
+def sizes_here(settings: Settings) -> dict[str, int]:
     """The files in the folder of the audio by their names."""
     found = {}
     for file in settings.audio_dir.glob("*/*.*"):
@@ -991,7 +958,43 @@ def _sizes(settings: Settings) -> dict[str, int]:
     return found
 
 
-def _place_of(db: Session, audio_id: str) -> str | None:
+def songs_for_nodes(db: Session, here: Mapping[str, int]) -> list[Copy]:
+    """Every file of a shared song that a node could have."""
+    plays: Counter[int] = Counter()
+    heard = (
+        select(PlayHistory.track_id, func.count())
+        .where(PlayHistory.played_at > utcnow() - RECENT)
+        .group_by(PlayHistory.track_id)
+    )
+    for track_id, count in db.execute(heard):
+        plays[track_id] = count
+    rows = db.execute(
+        _shared(
+            select(Track.id, Track.youtube_id, Track.uploaded, Track.source_audio, Track.file_size)
+        ).order_by(Track.id)
+    )
+    found = []
+    for track_id, audio_id, uploaded, audio, file_size in rows:
+        size = here.get(f"{audio_id}.m4a")
+        if size is None and not (audio and audio["flac"]):
+            # It is sent from the file with its name.
+            size = file_size
+        if size is not None:
+            # Of a lossless song the FLAC file is what must not be lost.
+            own = uploaded and not (audio and audio["flac"])
+            found.append(Copy(audio_id, "aac", size, own, plays[track_id]))
+        if audio and audio["flac"] and audio["size_bytes"] < MAX_SONG_BYTES:
+            found.append(Copy(audio_id, "flac", audio["size_bytes"], uploaded, plays[track_id]))
+    return found
+
+
+def source_of(db: Session, settings: Settings, audio_id: str, kind: str) -> Path | FileView | None:
+    """What listeners get, byte by byte. None: the server does not have it."""
+    look = originals.lossless if kind == "flac" else originals.playable
+    return look(db, settings, audio_id)
+
+
+def place_of(db: Session, audio_id: str) -> str | None:
     """Where people find it in the folder: `Artist/Album/01 - Title`."""
     track = db.scalar(
         _shared(select(Track))
@@ -1007,7 +1010,7 @@ def _place_of(db: Session, audio_id: str) -> str | None:
     return "/".join(part.replace("/", "_")[:200] for part in parts)
 
 
-def _pieces(source: Path | FileView) -> Iterator[bytes]:
+def pieces(source: Path | FileView) -> Iterator[bytes]:
     if isinstance(source, FileView):
         yield from source.read(0, source.size)
         return
@@ -1018,7 +1021,7 @@ def _pieces(source: Path | FileView) -> Iterator[bytes]:
 
 def _measure(source: Path | FileView) -> tuple[int, str]:
     size, digest = 0, hashlib.sha256()
-    for chunk in _pieces(source):
+    for chunk in pieces(source):
         size += len(chunk)
         digest.update(chunk)
     return size, digest.hexdigest()

@@ -60,10 +60,10 @@ afterEach(() => {
 describe("right-click menu of a playlist", () => {
   it("offers owners and others what they may do", () => {
     open();
-    expect(labels()).toEqual(["Play", "Add to queue", "Edit", "Share", "Fork playlist", "Merge playlists", "Delete"]);
+    expect(labels()).toEqual(["Play", "Add to queue", "Edit", "Share", "Fork playlist", "Merge playlists", "Export", "Delete"]);
     cleanup();
     open({ is_owner: false, followed: true });
-    expect(labels()).toEqual(["Play", "Add to queue", "Unfollow", "Fork playlist", "Merge playlists"]);
+    expect(labels()).toEqual(["Play", "Add to queue", "Unfollow", "Fork playlist", "Merge playlists", "Export"]);
   });
 
   it("plays the playlist in the order its page shows", async () => {

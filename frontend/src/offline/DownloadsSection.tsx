@@ -8,7 +8,7 @@ import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
 import { DownloadPlace } from "./DownloadPlace";
 import { freeSpace, offlineSupported } from "./files";
-import { missingTracks, progressOf, useOffline } from "./store";
+import { progressOf, useOffline } from "./store";
 import { clearOffline, disableSource } from "./sync";
 import { artistNames } from "../tracks/artists";
 
@@ -73,6 +73,7 @@ function DownloadsContent() {
   const available = useOffline((state) => state.available);
   const bytes = useOffline((state) => state.bytes);
   const status = useOffline((state) => state.status);
+  const missing = useOffline((state) => state.missing);
   const [free, setFree] = useState<number | null>(null);
   const [removeKey, setRemoveKey] = useState<string | null>(null);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
@@ -100,7 +101,6 @@ function DownloadsContent() {
     free === null || folder !== null
       ? formatBytes(used)
       : t("usedFree", { used: formatBytes(used), free: formatBytes(free) });
-  const missing = missingTracks(sources, available).length;
 
   return (
     <section className="space-y-3">

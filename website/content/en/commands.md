@@ -27,6 +27,8 @@ Run them in the folder of Homejam, usually `~/homejam`. Without a command there 
 | `./setup.sh restore FILE` | [Bring a backup back](backup#restore) |
 | `./setup.sh restore node` | [Restore over the network](backup#restore-node). Replace `node` with the path to a mounted backup folder for a local restore |
 | `./setup.sh restore-apply` | Finish an interrupted restore when the script asks |
+| `./setup.sh disk-for-node FOLDER` | Write the songs for a node [to an external disk](nodes#disk) |
+| `./setup.sh fill-node FOLDER` | Take them from that disk into the node here |
 | `./setup.sh remove` | Remove the containers. The music stays |
 
 ## Options {#options}

@@ -65,7 +65,7 @@ _MAGIC = (
 
 
 @dataclass(frozen=True)
-class _Song:
+class Song:
     """What the name and the tags of a file are made of."""
 
     track_id: int
@@ -123,6 +123,23 @@ class _Song:
     @property
     def tags_hash(self) -> str:
         return hashlib.sha256(json.dumps([self.tags, self.cover_id]).encode()).hexdigest()[:16]
+
+
+def song_of(track: Track) -> Song:
+    album = track.album
+    return Song(
+        track_id=track.id,
+        source_id=track.youtube_id,
+        uploaded=track.uploaded,
+        codec=(track.source_audio or {"codec": track.codec}).get("codec") or "",
+        title=track.title,
+        artists=(track.artist.name, *(guest.name for guest in track.guests)),
+        album=album.title if album is not None else None,
+        album_artist=album.artist.name if album is not None else None,
+        track_number=track.track_number,
+        year=track.year,
+        cover_id=track.cover_id,
+    )
 
 
 def safe_name(text: str) -> str:
@@ -237,7 +254,7 @@ class Filer:
 
     # --- what should be ----------------------------------------------------------------------------------
 
-    def _songs(self, db: Session, source_id: str | None = None) -> dict[str, _Song]:
+    def _songs(self, db: Session, source_id: str | None = None) -> dict[str, Song]:
         """The songs whose originals belong into the library folder, by source. Of an upload from before
         originals were kept there is none, and its AAC file must not be taken for it."""
         from_before = and_(Track.uploaded.is_(False), Track.codec == "aac", Track.file_path.is_not(None))
@@ -261,30 +278,17 @@ class Filer:
             statement = statement.where(Track.youtube_id == source_id)
         songs = {}
         for track in db.scalars(statement):
-            album = track.album
-            songs[track.youtube_id] = _Song(
-                track_id=track.id,
-                source_id=track.youtube_id,
-                uploaded=track.uploaded,
-                codec=(track.source_audio or {"codec": track.codec}).get("codec") or "",
-                title=track.title,
-                artists=(track.artist.name, *(guest.name for guest in track.guests)),
-                album=album.title if album is not None else None,
-                album_artist=album.artist.name if album is not None else None,
-                track_number=track.track_number,
-                year=track.year,
-                cover_id=track.cover_id,
-            )
+            songs[track.youtube_id] = song_of(track)
         return songs
 
     def _own(self, source_id: str, *, is_single: bool) -> Path:
         rel_path = paths.audio_rel_path if is_single else paths.original_rel_path
         return paths.absolute(self.settings, rel_path(source_id))
 
-    def _gets_tags(self, song: _Song) -> bool:
+    def _gets_tags(self, song: Song) -> bool:
         return not song.uploaded and media.tagged_suffix(song.codec) is not None
 
-    def _needs_work(self, song: _Song, row: LibraryFile | None) -> bool:
+    def _needs_work(self, song: Song, row: LibraryFile | None) -> bool:
         # Songs in music folders and those from before originals were kept have none.
         if self._own(song.source_id, is_single=song.is_single).is_file():
             return True
@@ -296,7 +300,7 @@ class Filer:
 
     # --- moving -------------------------------------------------------------------------------------------
 
-    def _file(self, song: _Song, row: LibraryFile | None) -> int:
+    def _file(self, song: Song, row: LibraryFile | None) -> int:
         root = self._root
         if song.is_single and row is None and self._find_again(song):
             # The server stopped before it was remembered.
@@ -394,7 +398,7 @@ class Filer:
         if shutil.disk_usage(self._root).free < needed:
             raise OSError("Not enough free space in the library folder")
 
-    def _free_path(self, db: Session, song: _Song, suffix: str, now: str | None) -> str:
+    def _free_path(self, db: Session, song: Song, suffix: str, now: str | None) -> str:
         """The name of the song, with a number when another file has it. Network drives and Windows see no
         difference between upper and lower case, so the names of the library do not either."""
         for number in range(1, 1000):
@@ -411,7 +415,7 @@ class Filer:
                 return rel_path
         raise OSError("No free name")
 
-    def _is_lost(self, song: _Song) -> bool:
+    def _is_lost(self, song: Song) -> bool:
         """The power failed after the song got its name, and the database forgot it."""
         file = self._root / song.stem.with_name(f"{song.stem.name}.m4a")
         try:
@@ -419,7 +423,7 @@ class Filer:
         except OSError:
             return False
 
-    def _find_again(self, song: _Song) -> int:
+    def _find_again(self, song: Song) -> int:
         """The file is not where it was. When the server stopped between moving and remembering, it already
         has its new name; otherwise somebody took it away."""
         parent = self._root / song.stem.parent

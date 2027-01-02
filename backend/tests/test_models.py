@@ -299,6 +299,7 @@ def test_me_out_fields() -> None:
         "import_private": False,
         "analyze_private": False,
         "can_explore": True,
+        "has_song_files": True,
         "direct_songs": False,
         "show_radios": True,
         "smart_shuffle_every": 3,
@@ -408,7 +409,7 @@ def test_startup_creates_spotify_schema(client: TestClient) -> None:
     with app_for(client).state.engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         columns = {column["name"] for column in inspect(connection).get_columns("playlists")}
-    assert version == "0036"
+    assert version == "0037"
     assert "source_spotify_playlist_id" in columns
 
 

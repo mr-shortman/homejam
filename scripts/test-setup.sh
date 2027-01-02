@@ -18,6 +18,7 @@ case "\$*" in
   "compose exec -T homejam python -c "*) if [[ -f "$work/conflict" ]]; then exit 1; fi ;;
   "compose logs --since "*) if [[ -f "$work/conflict" ]]; then echo "Homejam cannot start"; fi ;;
   "compose config"*) if [[ -n "$real" ]] && "$real" compose version >/dev/null 2>&1; then exec "$real" "\$@"; fi ;;
+  "compose run "*" homejam_node fill /disk") [[ ! -f "$work/damaged" ]] || exit "\$(cat "$work/damaged")" ;;
   "compose ps --status running --quiet homejam") cat "$work/running" 2>/dev/null ;;
   "compose ps --status running"*) echo id ;;
   "ps -a -f label=com.docker.compose.project="*) cat "$work/other" 2>/dev/null ;;
@@ -375,6 +376,34 @@ name="a node next to its server"
 ACCESS=local HOMEJAM_PORT=8056 setup server --yes </dev/null || fail "exit code"
 has NODE_SERVER_URL=http://homejam:8000
 if NODE_FOLDER="$PWD/data/backup" setup node --yes </dev/null; then fail "puts the backup into the data"; fi
+
+name="songs for a node on a disk"
+mkdir "$work/usb"
+echo id >"$work/running"
+: >"$work/calls"
+setup disk-for-node "$work/usb" --yes </dev/null || fail "does not write"
+grep -q -- "-v $work/usb:/disk homejam -m homejam.node_disk write /disk" "$work/calls" || fail "does not mount the disk"
+DISK_FOLDER="$work/usb" setup disk-for-node --yes </dev/null || fail "ignores the variable"
+if setup disk-for-node "$work/nothing" --yes </dev/null; then fail "writes without a disk"; fi
+shows "Is the disk mounted?"
+if setup disk-for-node "$PWD/data" --yes </dev/null; then fail "writes into the data"; fi
+ln -s "$PWD" "$work/usb/music"
+if setup disk-for-node "$work/usb" --yes </dev/null; then fail "follows a link on the disk"; fi
+rm "$work/usb/music"
+if KEEP_MUSIC=false setup node --yes </dev/null && setup fill-node "$work/usb" --yes </dev/null; then fail "fills a node that keeps no songs"; fi
+shows "This node keeps no songs"
+NODE_FOLDER="$work/node" KEEP_MUSIC=all setup node --yes </dev/null || fail "node with songs"
+: >"$work/calls"
+# A relative path means the folder the user is in.
+(cd "$work" && setsid -w "$folder/setup.sh" fill-node usb --yes >"$work/output" 2>&1 </dev/null) || fail "does not fill"
+grep -q -- "-v $work/usb:/disk:ro node python -m homejam_node fill /disk" "$work/calls" || fail "does not read the disk"
+grep -q "compose restart node" "$work/calls" || fail "does not start the node again"
+echo 3 >"$work/damaged"
+setup fill-node "$work/usb" --yes </dev/null || fail "stops because of some damaged songs"
+shows "Some songs are damaged"
+echo 1 >"$work/damaged"
+if setup fill-node "$work/usb" --yes </dev/null; then fail "hides an error of the node"; fi
+rm "$work/damaged"
 
 name="restore from a node"
 echo id >"$work/running"

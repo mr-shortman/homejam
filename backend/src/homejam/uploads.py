@@ -379,7 +379,8 @@ class Song:
 
     title: str
     artist: str
-    duration_s: int
+    # None: nobody knows, so any length fits.
+    duration_s: int | None
     source_id: str
     recording_id: str | None = None
 
@@ -444,7 +445,9 @@ class LibrarySongs:
         title = _title_key(upload.title)
 
         def difference(track: Track) -> int:
-            return abs((track.duration_s or upload.duration_s) - upload.duration_s)
+            if track.duration_s is None or upload.duration_s is None:
+                return 0
+            return abs(track.duration_s - upload.duration_s)
 
         found = {
             track.id: track

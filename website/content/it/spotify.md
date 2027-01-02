@@ -2,7 +2,7 @@
 title: Importare le playlist di Spotify
 description: Homejam cerca i brani su YouTube Music e tu controlli che siano quelli giusti.
 also: importare da spotify, passare da spotify, trasferire playlist, brani che mi piacciono spotify, csv
-source: 090f796aff9e
+source: f0ae9eb69fec
 ---
 Homejam non prende l’audio da Spotify. Legge l’elenco dei brani e li cerca uno per uno su YouTube Music.
 
@@ -22,9 +22,11 @@ Con un link puoi importare al massimo **500 brani**. Per playlist più lunghe o 
 ::also playlist privata, brani che mi piacciono, exportify, più di 500 brani spotify, esportare
 
 1. Apri [Exportify](https://exportify.net) nel browser, accedi a Spotify ed esporta la playlist. Otterrai un file `.csv`.
-2. In Homejam scegli [[Library → New → Upload Spotify CSV]] e carica il file.
+2. In Homejam scegli [[Library → New → Import from another app]], poi [[Choose a file]].
 
-Con un file non ci sono limiti al numero di brani e conservi le date in cui li hai aggiunti. Va bene qualsiasi CSV con le colonne per titolo e artista.
+Con un file non ci sono limiti al numero di brani e conservi le date in cui li hai aggiunti. Va bene qualsiasi CSV con le colonne per titolo e artista. I brani già in libreria sono subito nella playlist, gli altri dopo il tuo controllo.
+
+**Tutto in una volta:** chiedi a Spotify [i tuoi dati](https://www.spotify.com/account/privacy/). L’archivio ZIP che arriva qualche giorno dopo contiene tutte le playlist, i brani preferiti e la cronologia. [Importalo](import-export#import) allo stesso modo.
 
 ## Controllare le corrispondenze {#review}
 ::also verificare risultati, canzone sbagliata, punteggio, nessuna corrispondenza, candidati, remix invece dell’originale

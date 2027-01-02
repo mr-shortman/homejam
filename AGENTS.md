@@ -10,7 +10,7 @@ The code is the specification. What it cannot tell you is in:
 - [docs/design.md](docs/design.md): look and interaction rules. Read it before you change UI.
 - [README.md](README.md): for users, with `setup.sh`. [docs/server.md](docs/server.md): configuration, deployment, backups.
   [docs/development.md](docs/development.md): layout, images, releases. [android/README.md](android/README.md): Android builds.
-  [docs/ios-app.md](docs/ios-app.md): the iOS app. [docs/nodes.md](docs/nodes.md): nodes, their backups and what they load.
+  [docs/homejam-format.md](docs/homejam-format.md): the file format of the import and export. [docs/ios-app.md](docs/ios-app.md): the iOS app. [docs/nodes.md](docs/nodes.md): nodes, their backups and what they load.
 - `website/`: the documentation for users, in several languages. [website/README.md](website/README.md): how to change and translate it.
 
 ## Checks
@@ -53,6 +53,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Offline: `offline/answers.ts`, `player/playOutbox.ts` | `OfflineLibrary` and `PlayOutbox` in Swift and Kotlin |
 | Changes without a connection: `offline/changes.ts`, `offline/sendChanges.ts` | `Changes` and `ChangeOutbox` in Swift and Kotlin, `shared/change-cases.json` |
 | Place of the downloads: `offline/places.ts` | `SongPlace.kt` with `OfflineFiles.kt`, `SongFolders.swift`; in `pwaCaching.ts` the reading of its database |
+| Names of the downloads in a folder: `offline/names.ts` | `DownloadNames.kt`, `DownloadNames.swift`, `shared/download-names.json` |
 | Format of the downloads: `OfflineSource` in `offline/files.ts` | nothing: `OfflinePlan.kt` keeps the old one on purpose |
 | Colors: `index.css` | `Oklch.swift`, `ui/Theme.kt` |
 | Crossfade: `player/crossfade.ts` | `Crossfade.kt`, `Crossfade.swift`, `mixer.py` of the bridge, `crossfade_ms` in `outputs.py`, for parties `PartyHub._plan` |
@@ -62,6 +63,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Models of the search by sound, or how they are used: `sound.MODELS` | `analyzer/…/models.py`: a new key in both, all songs are then analyzed again; `mood_axes.json` with `scripts/mood-axes.py` |
 | Protocol of the analyzer: `api/analyzer.py` | `analyzer/…/server.py` and `FakeServer` in its tests |
 | Protocol of the nodes: `api/node.py`, `nodes.py`, `node_music.py` | `link.py` in `node/`; old and new versions have to fit together |
+| Files of a node: names, folders, the list on a disk (`node_disk.py`) | `music.py` and `fill.py` in `node/` |
 | Signed addresses of songs: `node_music.link` | `delivery.py` in `node/` |
 | Songs from a node: `player/direct.ts` | `DirectSongs.kt` and `DirectSongs.swift` |
 | How yt-dlp is asked: `YtDlpDownloader.build_options`, `_FAST_CLIENT`, `_SoundcloudSearch` in `downloader.py`; hosts and headers of catalog requests | `loading.py` in `node/`, which allows nothing else |
@@ -70,6 +72,7 @@ After a change in `ios/`: `ios/test-core.sh` and `python3 ios/ci/check_strings.p
 | Compose files of bridge, analyzer and node | `composeFile` in `settings/DevicesSection.tsx`, `analyzerComposeFile` in `admin/AnalyzersSection.tsx`, `nodeComposeFile` in `admin/nodes/NodesSection.tsx` |
 | `compose.postgres.yaml`: folder or version | `POSTGRES` in `relocate.py`, `excludes` in `node_backup.py`, `scripts/backup.sh`, `setup.sh`, [docs/server.md](docs/server.md) |
 | Tables or columns about songs, playlists or users: `models.py` | `transfer.py`, and `_TABLES` in `transfer_sender.py` for a new table |
+| Tables or columns about what a user has, or settings of `users` | `exchange/exporting.py`, `importing.py` and `archive.py`, [docs/homejam-format.md](docs/homejam-format.md) |
 | Variables or Compose files | `setup.sh` (runs with bash 3.2), `.env.example`, the tables in `docs/` |
 | API of login, setup, bridges, analyzers, nodes, invites | `setup.sh` calls it |
 | `android.json` of the Android app: `api/apps.py` | `scripts/release-android.sh`, `publish_android` in `setup.sh` |

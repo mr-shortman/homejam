@@ -9,6 +9,7 @@ may get one part of a song from there and the next one from here.
 only told to a server that names the id: some of these songs may be private."""
 
 import contextlib
+import fcntl
 import hashlib
 import logging
 import os
@@ -22,13 +23,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from homejam_node.store import CHUNK, RESERVE_BYTES, Store, StoreError, Usage
+from homejam_node.store import CHUNK, RESERVE_BYTES, Store, StoreError, Usage, sync_folder
 
 logger = logging.getLogger(__name__)
 
 FOLDER = "music"
 DELETED = ".deleted"
 UNFINISHED = ".unfinished"
+# One line for every song that arrived. `fill` runs beside the node, and each has to know what the other one
+# puts into the folder: the same song may have another name.
+ARRIVED = ".arrived"
 SUFFIXES = {"aac": ".m4a", "flac": ".flac"}
 KINDS = {suffix: kind for kind, suffix in SUFFIXES.items()}
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -50,6 +54,12 @@ class Song:
 Key = tuple[str, str]
 
 
+def id_of(path: Path) -> str | None:
+    """The id in the name of a song, None for every other file."""
+    named = _NAMED.fullmatch(path.stem)
+    return named[1] if named else None
+
+
 def safe_name(text: str) -> str:
     """One part of a path that also Windows and network drives accept."""
     name = _FORBIDDEN.sub("_", text).strip().rstrip(".") or "_"
@@ -68,7 +78,11 @@ class MusicStore:
         keep_deleted_days: int = 30,
         library: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
+        *,
+        tidies: bool = True,
     ) -> None:
+        # False beside a running node: what looks left over may be what that one receives right now.
+        self._tidies = tidies
         # None: there is only the folder of another server. Otherwise the songs lie next to the backups, whose
         # store knows whether the disk is there and how long this program has run.
         self._store = store
@@ -79,6 +93,10 @@ class MusicStore:
         self._clock = clock
         self._lock = threading.RLock()
         self._songs: dict[Key, Song] = {}
+        # Further files of the same songs, which somebody copied there.
+        self._twins: dict[Key, list[Path]] = {}
+        # How far `ARRIVED` was read.
+        self._arrived = 0
         self._foreign: dict[Key, Song] = {}
         self._deleted = 0
         self._reserved = 0
@@ -92,28 +110,68 @@ class MusicStore:
         """Looks at every file. Somebody may have changed something in the folder. Without the disk everything
         stays as it was, and the next question looks again."""
         own: dict[Key, Song] = {}
+        twins: dict[Key, list[Path]] = {}
         deleted = 0
         if self.problem() is not None:
             return
+        arrived = self._arrived_bytes()
         if self.root is not None:
             for path, size in _files(self.root):
                 parts = path.relative_to(self.root).parts
                 if parts[0] == UNFINISHED:
-                    if path not in self._writers:
+                    if self._tidies and path not in self._writers:
                         path.unlink(missing_ok=True)
                     continue
                 if parts[0] == DELETED:
                     deleted += size
                     continue
-                named, kind = _NAMED.fullmatch(path.stem), KINDS.get(path.suffix)
-                if named and kind is not None:
-                    own[named[1], kind] = Song(path, size)
+                audio_id, kind = id_of(path), KINDS.get(path.suffix)
+                if audio_id is not None and kind is not None:
+                    if (other := own.get((audio_id, kind))) is not None:
+                        twins.setdefault((audio_id, kind), []).append(other.path)
+                    own[audio_id, kind] = Song(path, size)
         if self.problem() is not None:
             # It went away in the middle, so this is only a part.
             return
         with self._lock:
-            self._songs, self._deleted = own, deleted
+            self._songs, self._twins, self._deleted, self._arrived = own, twins, deleted, arrived
             self._scanned_at = self._clock()
+
+    def _arrived_bytes(self) -> int:
+        assert self.root is not None or self._store is None
+        try:
+            return (self.root / ARRIVED).stat().st_size if self.root is not None else 0
+        except OSError:
+            return 0
+
+    def _catch_up(self) -> None:
+        """What another process has put into the folder since this one looked at all of it."""
+        if self.root is None or self._arrived_bytes() == self._arrived:
+            return
+        with self._lock, contextlib.suppress(OSError), (self.root / ARRIVED).open("rb") as file:
+            file.seek(self._arrived)
+            for line in file:
+                if not line.endswith(b"\n"):
+                    break
+                self._arrived += len(line)
+                path = self.root / line.decode(errors="replace").rstrip("\n")
+                audio_id, kind = id_of(path), KINDS.get(path.suffix)
+                if audio_id is None or kind is None or ".." in path.parts:
+                    continue
+                with contextlib.suppress(OSError):
+                    self._songs[audio_id, kind] = Song(path, path.stat().st_size)
+
+    def _note(self, path: Path) -> None:
+        """Before the song has its name: a line without a song means nothing, a song without a line is one
+        that nobody else knows."""
+        assert self.root is not None
+        with (self.root / ARRIVED).open("a+b") as file:
+            size = file.tell()
+            if size:
+                file.seek(size - 1)
+            # The last line may be only half there.
+            begin = b"\n" if size and file.read(1) != b"\n" else b""
+            file.write(begin + f"{path.relative_to(self.root).as_posix()}\n".encode())
 
     def _scan_library(self) -> None:
         foreign = {}
@@ -129,6 +187,7 @@ class MusicStore:
     def _ready(self) -> None:
         if self._is_old(self._scanned_at):
             self.scan()
+        self._catch_up()
         if self._is_old(self._library_scanned_at):
             self._scan_library()
 
@@ -217,7 +276,10 @@ class MusicStore:
 
     # --- changes --------------------------------------------------------------------------------------------
 
-    def writer(self, audio_id: str, kind: str, path: str, size: int, sha256: str) -> "SongWriter":
+    def writer(
+        self, audio_id: str, kind: str, path: str, size: int, sha256: str | None, *, replaces: bool = True
+    ) -> "SongWriter":
+        """Without `replaces` a file that is there stays."""
         if self.root is None or self.problem() is not None:
             raise StoreError(503, "No folder for music")
         if not _ID.fullmatch(audio_id) or kind not in SUFFIXES or size < 1:
@@ -228,19 +290,27 @@ class MusicStore:
             if size > usage.free_bytes:
                 raise StoreError(507, "No space left for music")
             self._reserved += size
-        return SongWriter(self, audio_id, kind, self._place(path, audio_id, kind), size, sha256)
+        return SongWriter(self, audio_id, kind, self._place(path, audio_id, kind), size, sha256, replaces)
 
     def _place(self, path: str, audio_id: str, kind: str) -> Path:
         assert self.root is not None
         parts = [safe_name(part) for part in path.split("/")[:3]] or ["_"]
         return self.root.joinpath(*parts[:-1], f"{parts[-1]} [{audio_id}]{SUFFIXES[kind]}")
 
-    def _added(self, audio_id: str, kind: str, song: Song) -> None:
+    def put(self, file: Path, audio_id: str, kind: str, song: Song, replaces: bool) -> None:
+        """Gives a complete file its name. The caller is alone in the folder."""
         with self._lock:
+            self._catch_up()
             before = self._songs.get((audio_id, kind))
+            is_there = before is not None and before.path.exists()
+            if not replaces and (is_there or song.path.exists()):
+                raise StoreError(409, "There is one already")
+            self._note(song.path)
+            file.replace(song.path)
             self._songs[audio_id, kind] = song
-        if before is not None and before.path != song.path:
-            before.path.unlink(missing_ok=True)
+            # exFAT knows no upper case, so another name can be the same file.
+            if before is not None and before.path.exists() and not before.path.samefile(song.path):
+                before.path.unlink()
 
     def delete(self, audio_id: str, kind: str, *, forget: bool) -> None:
         """It waits for some weeks, because the server may be wrong or in strange hands. `forget`: it became
@@ -255,6 +325,9 @@ class MusicStore:
                 raise StoreError(404, "Not found")
             assert self.root is not None and self._store is not None
             try:
+                for twin in self._twins.get((audio_id, kind), []):
+                    twin.unlink(missing_ok=True)
+                self._twins.pop((audio_id, kind), None)
                 if forget or self._keep_s == 0:
                     song.path.unlink(missing_ok=True)
                 else:
@@ -293,11 +366,18 @@ class SongWriter:
     """A new song. It gets its name only when it is complete and what the server announced."""
 
     def __init__(
-        self, store: MusicStore, audio_id: str, kind: str, target: Path, size: int, sha256: str
+        self,
+        store: MusicStore,
+        audio_id: str,
+        kind: str,
+        target: Path,
+        size: int,
+        sha256: str | None,
+        replaces: bool,
     ) -> None:
         assert store.root is not None
         self._store, self._id, self._kind, self._target = store, audio_id, kind, target
-        self._expected, self._sha256 = size, sha256
+        self._expected, self._sha256, self._replaces = size, sha256, replaces
         self._hash = hashlib.sha256()
         self._size = 0
         self._path = store.root / UNFINISHED / secrets.token_hex(16)
@@ -322,17 +402,22 @@ class SongWriter:
         self._hash.update(chunk)
 
     def finish(self) -> None:
-        if self._size != self._expected or self._hash.hexdigest() != self._sha256:
+        is_wrong = self._sha256 is not None and self._hash.hexdigest() != self._sha256
+        if self._size != self._expected or is_wrong:
             raise StoreError(422, "The song did not arrive complete")
         try:
             self._file.flush()
             os.fsync(self._file.fileno())
             self._file.close()
             self._target.parent.mkdir(parents=True, exist_ok=True)
-            self._path.replace(self._target)
+            # `fill` runs beside the node, and both may have the same song.
+            with _alone(self._store.root):
+                self._store.put(
+                    self._path, self._id, self._kind, Song(self._target, self._size), self._replaces
+                )
+            sync_folder(self._target.parent)
         except OSError as exc:
             raise StoreError(500, f"The file cannot be written: {exc.strerror}") from exc
-        self._store._added(self._id, self._kind, Song(self._target, self._size))
         self._release()
 
     def discard(self) -> None:
@@ -348,6 +433,19 @@ class SongWriter:
             with self._store._lock:
                 self._store._writers.discard(self._path)
                 self._store._reserved -= self._expected
+
+
+@contextlib.contextmanager
+def _alone(folder: Path | None) -> Iterator[None]:
+    """No other process puts a song into the folder meanwhile. Some network drives cannot do it."""
+    assert folder is not None
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with contextlib.suppress(OSError):
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def _chunks(file: BinaryIO, offset: int, end: int) -> Iterator[bytes]:

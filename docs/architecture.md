@@ -256,6 +256,36 @@ Decided on 2026-12-28 for people who already have a collection as `Artist/Album/
 - **Nothing private gets out:** a private song never changes a shared one, a private playlist never joins one that others see, and the
   preview only counts private songs and playlists, because an admin reads it.
 
+### Files for and from other apps
+
+`exchange/`, decided 2026-12-31. Every user can take their own music and data along, to another Homejam or to another app; whole servers are
+merged or backed up instead. In the web and the desktop app only.
+
+- **All formats become one `Collection`** (`model.py`), so comparing and adding know nothing of formats, and a new format is only a reader and a
+  writer. What a file is follows from its content: names say little, and Google translates names and columns.
+- **The format of Homejam is open** ([homejam-format.md](homejam-format.md)): JSON in a ZIP archive. It is not a copy of the database, because it
+  has to be readable by other versions and must not contain what belongs to others.
+- **Only what players get gets out:** of a private song of somebody else nothing, and no tags, pictures or names of uploaded files. In exports for other programs the
+  files have the tags of the library, because these programs know a song by them.
+- **An export is made while it is sent** (`exporting.py`) and needs no space, whatever its size. The address of the download only stands for the
+  choice, so a browser may ask twice. It can take hours, so it looks again before each song whether the user still sees it.
+- **A file from a user is not trusted.** Audio in it is an own file like an upload, with the id of its content, never with the id that the file claims:
+  otherwise somebody could put another song under a video for everybody. Only a failed download of the same user gets the audio. Links are loaded from their
+  source, and the name of the file is only shown (`FILE_JOB_URL`).
+- **An import writes in short parts** (`Importer._part`), because nobody else can write meanwhile. Each one looks again which songs the user sees, and an
+  import that stops in the middle goes on when the file is imported again.
+- **The preview names the playlist that gets the songs,** and the import takes that one, also when names changed meanwhile (`find_lists`). A list from another Homejam is recognized by the
+  moment it was made, whatever it is called now.
+- **Known songs are found, not doubled:** by the source, the ids of the recording, then title, artist and length as for uploads. So the same file can be imported
+  again, for example when songs that were missing are there now, and only adds what is new.
+- **What nobody knows is searched for and reviewed** like a Spotify import (`SpotifyImport.source` is `file`). All lists of a file share one review, because a song
+  in five playlists should be checked once, and the same file again joins the review that is still open (`review.join`, by the
+  content and not by the name). Songs that came another way meanwhile leave it. The rest is there at once; `SpotifyImport.plan` remembers where the others go, and `review.py`
+  puts each one behind the song before it, also when the user changed the playlist meanwhile.
+- **Plays of unknown songs are left out,** not searched for: a history has thousands of songs that somebody heard once.
+- **Hearts of artists count from the import on.** They are subscriptions (§1), and an old date would load the releases of years.
+- **Files arrive in pieces of 4 MB** and wait in the temporary folder, one per user. A restart forgets them, which costs an upload and nothing else.
+
 ### Setup
 
 `setup.sh` is for people who do not want to know Compose, and has no state of its own: it only writes `.env`.
@@ -460,12 +490,26 @@ One session per user, one device that makes the sound, all others control it, li
 - The service worker skips automatic caching of private covers. An explicit offline download keeps its cover on the device.
   Clearing downloads on an account change also clears the cover cache. The PWA has a separate cache for selected offline API
   answers, cleared on login and logout. It never includes invites, token creation or the list of sessions.
-- **The user may choose a folder for the songs** (`offline/places.ts`, `SongPlace.kt`, `SongFolders.swift`), for example on another drive. It
-  is only a storage location: files keep their YouTube id as name, covers and lists stay in the app, and the choice belongs to the
-  device. The app makes a folder of its own, "Homejam", in what was picked, and a second one when there already is one: whatever is
-  in it may be deleted, and two apps in one folder would delete each other's songs.
+- **The user may choose a folder for the songs** (`offline/places.ts`, `SongPlace.kt`, `SongFolders.swift`), for example on another drive.
+  Covers and lists stay in the app, and the choice belongs to the device. The app makes a folder of its own, "Homejam", in what was picked,
+  and a second one when there already is one: whatever is in it may be deleted, and two apps in one folder would delete each other's songs.
+- **In that folder the songs are for other programs too** (decided 2026-12-30, for DJ software and USB sticks): a folder for each playlist and
+  album, in it `Artist - Title`, with tags and a cover. A song in two playlists lies there twice, because players without a library only show
+  folders. In the app itself a song still lies once, as AAC under its YouTube id. The names come from the plan of the device alone
+  (`names.ts`, `DownloadNames.kt`, `DownloadNames.swift`), so an older song keeps its name when another one of the same name comes.
+- **The format is chosen per device:** AAC, FLAC for the songs that have it, or MP3. The ending is part of the wanted path, so another
+  format, name or playlist is nothing special: paths that are missing are filled, and a file goes when its song is complete without it.
+  Until then the old file plays. A new title loads the song again, because its tags are new as well; a new album or cover alone does not.
+- **The server makes these files** (`api/song_files.py`), for each request anew and only with the tags of the library. The nodes have none
+  with tags, so such downloads always come from the server. `has_song_files` in `/api/auth/me` tells newer apps whether it can; without it
+  a folder is filled as before, with ids as names.
 - **Changing the folder moves the downloads song by song.** New songs go to the current place at once, earlier places stay readable until
-  they are empty, so a move may be interrupted, runs in the offline mode too, and loses nothing when the new place is full.
+  they are empty, so a move may be interrupted, and loses nothing when the new place is full. From folder to folder and back into the app it
+  needs no network, except for songs that are not AAC on the way back. From the app into a folder everything is loaded again: files in the app have no tags.
+- **Which song a file is** the app remembers by its path: the browser next to the handles of the folders, Android in `names.json`, iOS in the hidden
+  `.homejam.json` in the folder, because the address of a folder can change there.
+- **After an update no file gets a new name before the new service worker runs** (`workerKnowsNames`): the old one would not find it, and the browser
+  puts its update off while music plays, so the page asks for it.
 - **A folder that cannot be reached is waited for:** no downloads elsewhere, and nothing is given up. Only on iOS a download that ends
   while the folder is closed goes to the app first and moves later.
 - **The browser** can only do it with the File System Access API: Chromium, not Firefox or Safari. The service worker reads the folder
@@ -871,6 +915,13 @@ listeners. Moving the server to a faster line was no option.
 - **No side deletes the last copy.** A node only gives up a file that must make room or became private while the server has it (`_has`: AAC alone is not enough
   for a lossless song), and the server only one that enough nodes have. Both hold `DELETING` meanwhile. So `make_private` fetches the song before, and
   `_withdraw` asks for it once more.
+- **The first copy may travel on a disk** (`node_disk.py`, `fill.py` in `node/`, decided 2026-12-31): 600 GB take a week over the line of a home. It needs no
+  protocol. The disk has the files a node keeps, and a node says what it has with every new connection. So a disk can also become the folder of a node.
+  The checksums in `homejam-songs.jsonl` are compared while copying, because nobody notices a damaged song later. For the server these files are like
+  those of another server: it uses them, but does not delete them when it no longer has the song. Songs that became private go at the next connection.
+  The disk may have been in strange hands: nothing follows a link on it, and `fill.py` never replaces a song that the node has. Every line of the list
+  names the server that wrote it (`disk_server`), because songs that became private or were deleted leave the disk, and files of others must not.
+  The node goes on while `fill.py` copies: both write into the folder under one lock and note every song in `.arrived`, where the other one looks first.
 - **A disk that is away is no empty disk.** The node then answers with an error instead of an empty list, and the server keeps what it knows about the
   songs there for as long as those of a node that is away.
 - **Moving songs away from the server is opt-in** (`Copies.make_room`). Uploads need copies in two other places, other songs in one.

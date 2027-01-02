@@ -69,6 +69,8 @@ class Downloads(
     private val scope: CoroutineScope,
     private val offlineMode: () -> Boolean,
     private val wifiOnly: () -> Boolean,
+    /** Null while the server makes no files with tags. */
+    private val format: () -> SongFormat?,
 ) {
     private val work get() = WorkManager.getInstance(context)
 
@@ -156,8 +158,9 @@ class Downloads(
                     files.rescan()
                     files.writeState(ApiJson.encodeToString(next))
                     val wanted = next.wanted
-                    files.writeWanted(wanted.map { Download(it.id, it.youtubeId, it.cover) })
-                    for (id in files.stored().keys - wanted.map(Track::youtubeId).toSet()) files.delete(id)
+                    val paths = pathsOf(next)
+                    files.writeWanted(wanted.map { Download(it.id, it.youtubeId, it.cover, paths[it.youtubeId].orEmpty()) })
+                    files.clean()
                     files.deleteCoversExcept(wanted.mapNotNull(Track::cover).toSet())
                     true
                 } catch (_: IOException) {
@@ -168,6 +171,15 @@ class Downloads(
             if (written) go() else status = DownloadStatus.FULL
         }
     }
+
+    /** What the songs are called in a folder of the user, by YouTube id. */
+    private fun pathsOf(plan: OfflinePlan): Map<String, List<String>> {
+        val names = FolderNames(context.getString(R.string.liked_songs), context.getString(R.string.downloads_singles))
+        return DownloadNames.paths(plan.sources, format() ?: return emptyMap(), names).entries.groupBy({ it.value.youtubeId }, { it.key })
+    }
+
+    /** The user chose another format, or the server can make such files now. */
+    fun formatChanged() = reconcile()
 
     private fun go(again: Boolean = false) {
         showStatus()
@@ -410,10 +422,14 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
     }
 
     private suspend fun load(track: Download) {
-        if (!files.has(track.youtubeId)) {
-            fetch(MediaPath.download(track.id, track.youtubeId)) { write ->
-                files.saveAudio(track.youtubeId, write)
-            }
+        withContext(Dispatchers.IO) { files.settle(track) }
+        while (true) {
+            val path = files.missingPaths(track).firstOrNull() ?: break
+            val source = if ('/' in path) MediaPath.file(track.id, path.substringAfterLast('.')) else MediaPath.download(track.id, track.youtubeId)
+            var saved = false
+            fetch(source) { write -> saved = files.saveAudio(track.youtubeId, path, write) }
+            if (!saved) return
+            withContext(Dispatchers.IO) { files.settle(track) }
         }
         val coverId = track.coverId ?: return
         for (size in files.missingCovers(track)) {
@@ -429,7 +445,7 @@ class DownloadWorker(context: Context, parameters: WorkerParameters) : Coroutine
     }
 
     private suspend fun fetch(path: String, save: ((OutputStream) -> Unit) -> Unit) {
-        app.api.client.newCall(Request.Builder().url(app.api.url(path)).build()).await { response ->
+        app.api.downloads.newCall(Request.Builder().url(app.api.url(path)).build()).await { response ->
             if (!response.isSuccessful) throw ApiException(response.code, "http_error")
             save { response.body.byteStream().copyTo(it) }
         }

@@ -41,6 +41,8 @@ data class Me(
     val smartShuffleEvery: Int = 3,
     /** The server has the explore page and goes on with lists; older ones do not. */
     val canExplore: Boolean = false,
+    /** The server has [MediaPath.file]; older ones do not. */
+    val hasSongFiles: Boolean = false,
     /** A node can send songs directly, see [DirectSongs]. */
     val directSongs: Boolean = false,
 )

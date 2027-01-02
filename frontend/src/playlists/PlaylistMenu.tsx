@@ -1,7 +1,7 @@
 /** The right-click menu of a playlist, wherever a list links to one. */
 import { useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { BookmarkMinus, BookmarkPlus, GitFork, ListEnd, Merge, Pencil, Play, Share2, Trash2 } from "lucide-react";
+import { BookmarkMinus, BookmarkPlus, FileDown, GitFork, ListEnd, Merge, Pencil, Play, Share2, Trash2 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { defineMessages, useLocale, useT } from "../i18n";
 import { errorMessage } from "../i18n/errors";
@@ -34,6 +34,7 @@ const messages = defineMessages({
     unfollow: "Unfollow",
     fork: "Fork playlist",
     merge: "Merge playlists",
+    export: "Export",
     delete: "Delete",
     deleteTitle: "Delete playlist",
     deleteMessage: "Really delete “{name}”? Its tracks stay in the library.",
@@ -50,6 +51,7 @@ const messages = defineMessages({
     unfollow: "Nicht mehr folgen",
     fork: "Playlist forken",
     merge: "Playlists zusammenfügen",
+    export: "Exportieren",
     delete: "Löschen",
     deleteTitle: "Playlist löschen",
     deleteMessage: "„{name}“ wirklich löschen? Die Titel bleiben in der Bibliothek.",
@@ -183,6 +185,12 @@ function PlaylistMenu({ playlist, point, onClose }: PlaylistMenuProps) {
       icon: <Merge size={16} aria-hidden="true" />,
       onSelect: () => setDialog("merge"),
       disabled: !online,
+    },
+    {
+      label: t("export"),
+      icon: <FileDown size={16} aria-hidden="true" />,
+      onSelect: () => navigate(`/settings/exchange?playlist=${playlist.id}`),
+      disabled: !online || empty,
     },
     ...(playlist.is_owner
       ? ([

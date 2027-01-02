@@ -16,6 +16,7 @@ from homejam.errors import AppError
 from homejam.importer import refresh_job
 from homejam.models import (
     CANCELLED,
+    FILE_JOB_URL,
     ImportJob,
     ImportJobItem,
     PlayHistory,
@@ -69,7 +70,11 @@ def _delete_tracks(
     if not tracks:
         return
     ids = {track.id for track in tracks}
-    playlist_ids = {job.playlist_id for job in jobs if job.type == "playlist" and job.playlist_id is not None}
+    playlist_ids = {
+        job.playlist_id
+        for job in jobs
+        if job.type == "playlist" and job.playlist_id is not None and job.url != FILE_JOB_URL
+    }
     emptied = [
         playlist
         for playlist in db.scalars(select(Playlist).where(Playlist.id.in_(playlist_ids)))

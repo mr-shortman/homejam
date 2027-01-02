@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from homejam.api.imports import get_downloader, get_preview_cache, publish_import
+from homejam.api.playlists import publish_playlist
 from homejam.db import get_db
 from homejam.downloader import Downloader
 from homejam.errors import AppError
@@ -251,4 +252,10 @@ def confirm_spotify_import_route(
     events: EventPublisher = request.app.state.events
     events.publish(spotify_import_event(imp))
     publish_import(request, job, tracks, playlist)
+    if imp.plan is not None:
+        for item in imp.plan["lists"]:
+            if (filled := db.get(Playlist, item["playlist_id"])) is not None:
+                publish_playlist(request, filled)
+        publish_changed(request, "likes", user.id)
+        publish_changed(request, "history", user.id)
     return job_detail_out(job)

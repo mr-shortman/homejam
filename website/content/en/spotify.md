@@ -21,9 +21,11 @@ A link brings at most **500 songs**. For longer or private playlists and for you
 ::also private playlist, liked songs, exportify, more than 500, export
 
 1. Open [Exportify](https://exportify.net) in the browser, log in to Spotify and export the playlist. You get a `.csv` file.
-2. In Homejam: [[Library → New → Upload Spotify CSV]].
+2. In Homejam: [[Library → New → Import from another app]], then [[Choose a file]].
 
-A file has no limit on songs, and the dates at which you added them stay. Every CSV with columns for title and artist works.
+A file has no limit on songs, and the dates at which you added them stay. Every CSV with columns for title and artist works. Songs that are in the library already are in the playlist at once, the others after your review.
+
+**Everything at once:** ask Spotify for [your data](https://www.spotify.com/account/privacy/). The ZIP archive that arrives some days later has all your playlists, liked songs and what you heard. [Import it](import-export#import) the same way.
 
 ## Review the matches {#review}
 ::also check matches, wrong song, score, no match, candidates, remix instead of original

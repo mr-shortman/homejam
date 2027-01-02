@@ -1145,7 +1145,7 @@ export interface SpotifyImportTrack {
 
 export interface SpotifyImport {
   id: number;
-  source: "link" | "csv";
+  source: "link" | "csv" | "file";
   url: string;
   name: string;
   spotify_playlist_id: string | null;
@@ -1157,6 +1157,88 @@ export interface SpotifyImport {
   job_id: number | null;
   playlist_id: number | null;
   created_at: string;
+}
+
+/** What happens to a song of a file: it is there, its audio is in the file, it is loaded, or searched for. */
+export type ExchangeWay = "known" | "audio" | "load" | "search" | "lost";
+export type ExchangeWays = Partial<Record<ExchangeWay, number>>;
+
+export type ExchangeFormat =
+  | "homejam"
+  | "m3u"
+  | "csv"
+  | "xspf"
+  | "jspf"
+  | "rekordbox"
+  | "itunes"
+  | "spotify"
+  | "takeout"
+  | "listenbrainz"
+  | "lastfm"
+  | "mixed";
+
+export interface ExchangeList {
+  index: number;
+  name: string;
+  songs: number;
+  /** The user has a playlist with this name. */
+  /** The playlist here that gets the songs, unless the user wants a new one. */
+  target: string | null;
+  ways: ExchangeWays;
+}
+
+export interface ExchangePreview {
+  lists: ExchangeList[];
+  likes: number;
+  likes_ways: ExchangeWays;
+  plays: number;
+  plays_known: number;
+  albums: number;
+  artists: number;
+  settings: boolean;
+  radio: number;
+  others: number;
+  others_ways: ExchangeWays;
+}
+
+export interface ExchangeResult {
+  songs: number;
+  review: number;
+  review_id: number | null;
+  lost: number;
+  playlists: number;
+  extended: number;
+  playlist_id: number | null;
+  likes: number;
+  plays: number;
+  plays_left_out: number;
+  albums: number;
+  albums_left_out: number;
+  artists: number;
+  settings: boolean;
+}
+
+/** A file that the user imports (`/api/exchange/import`). */
+export interface ExchangeImport {
+  id: string;
+  name: string;
+  status: "receiving" | "reading" | "ready" | "adding" | "done" | "failed";
+  size: number;
+  received: number;
+  part_bytes: number;
+  format: ExchangeFormat | null;
+  preview: ExchangePreview | null;
+  done: number;
+  total: number;
+  result: ExchangeResult | null;
+  error_code: string | null;
+}
+
+export interface ExchangeExport {
+  url: string;
+  file_name: string;
+  count: number;
+  bytes: number;
 }
 
 export interface SpotifyImportDetail extends SpotifyImport {

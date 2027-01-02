@@ -113,13 +113,4 @@ public struct OfflinePlan: Codable, Equatable, Sendable {
         var seen: Set<String> = []
         return sources.flatMap(\.tracks).filter { $0.isReady && seen.insert($0.youtubeId).inserted }
     }
-
-    public func missing(stored: Set<String>) -> [Track] {
-        wanted.filter { !stored.contains($0.youtubeId) }
-    }
-
-    /// Files that belong to no source any more.
-    public func unwanted(stored: Set<String>) -> Set<String> {
-        stored.subtracting(wanted.map(\.youtubeId))
-    }
 }

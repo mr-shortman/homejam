@@ -2,7 +2,7 @@
 title: Spotify-Playlists mitbringen
 description: Homejam findet die Songs auf YouTube Music, du prüfst die Treffer.
 also: spotify import, von spotify umziehen, playlist übertragen, von spotify wechseln, lieblingssongs spotify, csv
-source: 090f796aff9e
+source: f0ae9eb69fec
 ---
 Homejam holt keinen Ton von Spotify. Es liest die Liste der Songs und sucht jeden auf YouTube Music.
 
@@ -22,9 +22,11 @@ Ein Link bringt höchstens **500 Songs**. Für längere oder private Playlists u
 ::also private playlist, lieblingssongs, exportify, mehr als 500, exportieren
 
 1. Öffne [Exportify](https://exportify.net) im Browser, melde dich bei Spotify an und exportiere die Playlist. Du bekommst eine `.csv`-Datei.
-2. In Homejam: [[Bibliothek → Neu → Spotify-CSV hochladen]].
+2. In Homejam: [[Bibliothek → Neu → Aus einer anderen App importieren]], dann [[Datei auswählen]].
 
-Eine Datei darf beliebig viele Songs haben, und die Daten, an denen du sie hinzugefügt hast, bleiben. Es geht jede CSV mit Spalten für Titel und Künstler.
+Eine Datei darf beliebig viele Songs haben, und die Daten, an denen du sie hinzugefügt hast, bleiben. Es geht jede CSV mit Spalten für Titel und Künstler. Songs, die schon in der Bibliothek sind, stehen sofort in der Playlist, die anderen nach deiner Prüfung.
+
+**Alles auf einmal:** Fordere bei Spotify [deine Daten](https://www.spotify.com/account/privacy/) an. Im ZIP-Archiv, das ein paar Tage später kommt, stecken alle Playlists, Lieblingssongs und dein Hörverlauf. [Importiere es](import-export#import) auf demselben Weg.
 
 ## Die Treffer prüfen {#review}
 ::also treffer prüfen, falscher song, bewertung, kein treffer, kandidaten, remix statt original

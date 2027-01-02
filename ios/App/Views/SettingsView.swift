@@ -257,12 +257,36 @@ struct SettingsView: View {
                 .onAppear { downloads.lookAgain() }
             if downloads.folder != nil {
                 Button("Use the storage of the app") { downloads.useApp() }
+                if downloads.hasSongFiles {
+                    Picker("File format", selection: Binding { downloads.format } set: { downloads.setFormat($0) }) {
+                        Text(verbatim: "AAC (.m4a)").tag(SongFormat.aac)
+                        Text("Best quality").tag(SongFormat.best)
+                        Text(verbatim: "MP3, 320 kbit/s").tag(SongFormat.mp3)
+                    }
+                    .accessibilityIdentifier("download-format")
+                    formatNote.style(.second).foregroundStyle(palette(.muted))
+                }
             }
         } header: {
             Text("Storage location")
         } footer: {
-            Text("Your downloads move along when you change it. In iCloud Drive, iOS may remove songs from this device to save space.")
-                .foregroundStyle(palette(.muted))
+            VStack(alignment: .leading, spacing: 8) {
+                if downloads.folder != nil && downloads.hasSongFiles {
+                    Text("A folder for each playlist and album, with files like “Artist - Title”. A song in two playlists is there twice. Homejam deletes what you no longer download, so do not keep files of your own in here.")
+                } else {
+                    Text("In a folder you choose, downloads get readable names and tags, for example for DJ software.")
+                }
+                Text("Your downloads move along when you change it. In iCloud Drive, iOS may remove songs from this device to save space.")
+            }
+            .foregroundStyle(palette(.muted))
+        }
+    }
+
+    private var formatNote: Text {
+        switch downloads.format {
+        case .aac: Text("Small files without another conversion. Most players and DJ software read them.")
+        case .best: Text("FLAC for songs the server has lossless, otherwise AAC. Large files, and the player has to read FLAC.")
+        case .mp3: Text("Runs on nearly every device. The server converts every song, so it takes longer and loses a little quality.")
         }
     }
 
