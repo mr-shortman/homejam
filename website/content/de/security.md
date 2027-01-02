@@ -2,7 +2,7 @@
 title: Sicherheit
 description: Was deinen Server schützt und was bei dir liegt.
 also: sicher, hacker, im internet, absichern, datenschutz
-source: ce43ce92c034
+source: 3eb112b00703
 ---
 ## Was Homejam von selbst tut {#built-in}
 ::also brute force, rate limit, schutz, anmeldeversuche
@@ -34,7 +34,7 @@ Homejam sammelt keine Telemetrie. Externe Musikdienste sehen die IP-Adresse, von
 | YouTube, YouTube Music | Suche, Downloads, Radio, Entdecken und Neuerscheinungen | Suchbegriffe, Song- und Künstler-IDs |
 | SoundCloud | Suche, Links und Wiedergabe | Suchbegriffe und Links zu Songs |
 | Spotify | Playlist-Importe, Radio, Entdecken und ähnliche Künstler | IDs von Playlists, Songs oder Künstlern, Titel und Künstlernamen. Spotify liefert Vorschläge, nie Audio |
-| MusicBrainz, Cover Art Archive | CDs, Aufnahme suchen | Disc-ID, ISRC, Titel und Künstler oder ID der Veröffentlichung |
+| MusicBrainz, Cover Art Archive | CDs, Aufnahme suchen | Disc-ID, ISRC, Titel und Künstler, ID der Veröffentlichung oder deine Suche nach einem Album |
 
 Um Spotify-Vorschläge abzuschalten, lass [`SPOTIFY_SEARCH_QUERY_HASH`](configuration#sources) leer. Importe funktionieren weiter.
 

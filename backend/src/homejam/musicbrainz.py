@@ -22,6 +22,10 @@ _AGENT = "Homejam/0.1 (https://github.com/mr-shortman/homejam)"
 _BUSY_TRIES = 3
 # The Cover Art Archive only knows the address of a picture, the Internet Archive has it.
 _PICTURE_HOSTS = re.compile(r"(?:[a-z0-9-]+\.)*archive\.org|coverartarchive\.org")
+# EAN and UPC, also as it is printed: 4 260038 523674
+_BARCODE = re.compile(r"\d(?:[ -]?\d){7,13}")
+# More is not helpful to somebody who looks for one album.
+_MAX_FOUND = 25
 _QUERY_SPECIAL = re.compile(r'([+\-&|!(){}\[\]^"~*?:\\/])')
 
 
@@ -54,6 +58,20 @@ class DiscRelease(BaseModel):
     disc: int
     has_cover: bool
     tracks: list[DiscTrack]
+
+
+class FoundRelease(BaseModel):
+    """One edition of an album that has a disc with the right number of songs."""
+
+    id: UUID
+    title: str
+    artist: str
+    date: str | None
+    country: str | None
+    disambiguation: str | None
+    # "CD", "Digital Media", …: of the disc that fits
+    format: str | None
+    barcode: str | None
 
 
 def _is_picture_url(url: str) -> bool:
@@ -97,6 +115,44 @@ def _credited(*rows: dict[str, Any]) -> dict[str, Any]:
 
 def _term(value: str) -> str:
     return '"' + _QUERY_SPECIAL.sub(r"\\\1", value) + '"'
+
+
+def _is_cd(name: str | None) -> bool:
+    """Also "Enhanced CD", "HDCD" and the like."""
+    return name is not None and "CD" in name
+
+
+def _album_query(text: str) -> str | None:
+    """Every word is in the title or the artist, in any order. None without a letter or a digit."""
+    words = [_term(word) for word in text.split() if any(char.isalnum() for char in word)]
+    if not words:
+        return None
+    query = " AND ".join(f"(release:{word} OR artist:{word})" for word in words)
+    if _BARCODE.fullmatch(text.strip()):
+        # Albums can be called like that as well.
+        return f"(barcode:{re.sub(r'[ -]', '', text.strip())} OR ({query}))"
+    return query
+
+
+def _disc_release(release: dict[str, Any], medium: dict[str, Any]) -> DiscRelease:
+    return DiscRelease(
+        id=release["id"],
+        title=release["title"],
+        artist=_credit(release),
+        date=release.get("date") or None,
+        country=release.get("country") or None,
+        disambiguation=release.get("disambiguation") or None,
+        disc=medium["position"],
+        has_cover=bool(release.get("cover-art-archive", {}).get("front")),
+        tracks=[
+            DiscTrack(
+                title=t.get("title") or t["recording"]["title"],
+                **_credited(t, t["recording"], release),
+                recording_id=t["recording"]["id"],
+            )
+            for t in medium["tracks"]
+        ],
+    )
 
 
 def _unavailable() -> AppError:
@@ -183,30 +239,48 @@ class MusicBrainz:
                     tracks = medium.get("tracks", [])
                     if len(tracks) != count or not any(d["id"] == disc_id for d in medium.get("discs", [])):
                         continue
-                    releases.append(
-                        DiscRelease(
-                            id=release["id"],
-                            title=release["title"],
-                            artist=_credit(release),
-                            date=release.get("date") or None,
-                            country=release.get("country") or None,
-                            disambiguation=release.get("disambiguation") or None,
-                            disc=medium["position"],
-                            has_cover=bool(release.get("cover-art-archive", {}).get("front")),
-                            tracks=[
-                                DiscTrack(
-                                    title=t.get("title") or t["recording"]["title"],
-                                    **_credited(t, t["recording"], release),
-                                    recording_id=t["recording"]["id"],
-                                )
-                                for t in tracks
-                            ],
-                        )
-                    )
+                    releases.append(_disc_release(release, medium))
                     break
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise _unavailable() from exc
         return sorted(releases, key=lambda found: (not found.has_cover, found.date or "9999"))
+
+    def find_albums(self, text: str, count: int) -> list[FoundRelease]:
+        """By title, artist or barcode, for a disc that nobody has entered. CDs first."""
+        query = _album_query(text)
+        if query is None:
+            return []
+        result = self._get("release", query=f"{query} AND tracksmedium:{count}", limit="100")
+        found = []
+        try:
+            for release in result.get("releases", []):
+                formats = [m.get("format") for m in release["media"] if m.get("track-count") == count]
+                if not formats:
+                    continue
+                found.append(
+                    FoundRelease(
+                        id=release["id"],
+                        title=release["title"],
+                        artist=_credit(release),
+                        date=release.get("date") or None,
+                        country=release.get("country") or None,
+                        disambiguation=release.get("disambiguation") or None,
+                        format=next((name for name in formats if _is_cd(name)), formats[0]),
+                        barcode=release.get("barcode") or None,
+                    )
+                )
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise _unavailable() from exc
+        return sorted(found, key=lambda entry: not _is_cd(entry.format))[:_MAX_FOUND]
+
+    def release(self, release_id: UUID, count: int) -> list[DiscRelease]:
+        """The discs of one edition with this number of songs. A set can have several."""
+        release = self._get(f"release/{release_id}", inc="recordings artist-credits")
+        try:
+            media = [m for m in release.get("media", []) if len(m.get("tracks", [])) == count]
+            return [_disc_release(release, medium) for medium in media]
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise _unavailable() from exc
 
     def cover(self, release_id: UUID) -> bytes:
         """The front of a release, from the Cover Art Archive."""

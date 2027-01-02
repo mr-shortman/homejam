@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from homejam.api.uploads import ExistingSongOut, existing_out
 from homejam.db import get_db
 from homejam.models import User
-from homejam.musicbrainz import DiscRelease, MusicBrainz
+from homejam.musicbrainz import DiscRelease, FoundRelease, MusicBrainz
 from homejam.security import current_user
 from homejam.uploads import LibrarySongs, Song
 
@@ -33,6 +33,34 @@ class CdSongs(BaseModel):
     songs: list[CdSong] = Field(max_length=MAX_TRACKS)
 
 
+# Before the disc IDs, which are at the same place of the address.
+@router.get("/search")
+def search(
+    request: Request,
+    text: str = Query(min_length=1, max_length=200),
+    tracks: int = Query(ge=1, le=MAX_TRACKS),
+    _: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> list[FoundRelease]:
+    """Albums by title, artist or barcode, for a disc whose ID MusicBrainz does not know."""
+    db.close()
+    music: MusicBrainz = request.app.state.musicbrainz
+    return music.find_albums(text, tracks)
+
+
+@router.get("/releases/{release_id}")
+def release(
+    request: Request,
+    release_id: UUID,
+    tracks: int = Query(ge=1, le=MAX_TRACKS),
+    _: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> list[DiscRelease]:
+    db.close()
+    music: MusicBrainz = request.app.state.musicbrainz
+    return music.release(release_id, tracks)
+
+
 @router.get("/{disc_id}")
 def look_up(
     request: Request,
@@ -42,7 +70,7 @@ def look_up(
     db: Session = Depends(get_db),
 ) -> list[DiscRelease]:
     """Sends only the id of the disc to MusicBrainz."""
-    # Both requests to others may take long and must not keep a database connection.
+    # The requests to others may take long and must not keep a database connection.
     db.close()
     music: MusicBrainz = request.app.state.musicbrainz
     return music.disc(disc_id, tracks)

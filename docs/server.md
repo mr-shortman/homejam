@@ -412,7 +412,8 @@ contain the audio, see [Backups](#backups).
 ## Audio CDs
 
 The **desktop app for Linux** reads a CD in the drive of its computer: insert it and open **Downloads → Add → Import a CD**. The
-server sends the ID of the disc to MusicBrainz and loads the cover from the Cover Art Archive. Check the details, choose the
+server sends the ID of the disc to MusicBrainz and loads the cover from the Cover Art Archive. MusicBrainz knows many albums without
+the ID of their disc: search for those by name, artist or barcode. Check the details, choose the
 songs and start. Every finished song is uploaded as FLAC and can be heard while the next one is read. Songs that the library has are
 replaced unless they are lossless already; that is decided per song before the start. A song with a read error is left out and can be
 tried again.

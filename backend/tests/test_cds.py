@@ -72,6 +72,86 @@ def test_unknown_disc_and_missing_musicbrainz(
     assert admin_client.get("/api/cds/not-a-disc?tracks=1").status_code == 422
 
 
+def found_release(title: str, *media: tuple[str | None, int]) -> dict[str, Any]:
+    return {
+        "id": RELEASE,
+        "title": title,
+        "barcode": "",
+        "artist-credit": [{"name": "Group"}],
+        "media": [{"format": name, "track-count": count} for name, count in media],
+    }
+
+
+def test_albums_for_a_disc_that_nobody_entered(app: FastAPI, admin_client: TestClient) -> None:
+    releases = [
+        found_release("Files", ("Digital Media", 2)),
+        found_release("Set", ("DVD", 2), ("Enhanced CD", 2)),
+        found_release("Longer", ("CD", 3)),
+        found_release("Plain", (None, 2)),
+        {**found_release("Album", ("CD", 2)), "barcode": "4260038523674", "date": "2012", "country": "DE"},
+    ]
+    fetch = Mock(return_value=(200, json.dumps({"releases": releases}).encode()))
+    app.state.musicbrainz = MusicBrainz(fetch)
+    found = admin_client.get("/api/cds/search", params={"text": "Group - O.T.I.S.", "tracks": 2}).json()
+    assert [(entry["title"], entry["format"]) for entry in found] == [
+        ("Set", "Enhanced CD"),
+        ("Album", "CD"),
+        ("Files", "Digital Media"),
+        ("Plain", None),
+    ]
+    assert found[0]["barcode"] is None
+    assert found[1] == {
+        "id": RELEASE,
+        "title": "Album",
+        "artist": "Group",
+        "date": "2012",
+        "country": "DE",
+        "disambiguation": None,
+        "format": "CD",
+        "barcode": "4260038523674",
+    }
+    url = urlsplit(fetch.call_args.args[1])
+    assert url.path == "/ws/2/release"
+    assert parse_qs(url.query)["query"] == [
+        '(release:"Group" OR artist:"Group") AND (release:"O.T.I.S." OR artist:"O.T.I.S.") AND tracksmedium:2'
+    ]
+    # Nothing to look for, so nobody is asked.
+    fetch.reset_mock()
+    assert admin_client.get("/api/cds/search", params={"text": " - ", "tracks": 2}).json() == []
+    fetch.assert_not_called()
+
+
+@pytest.mark.parametrize("text", ["4260038523674", " 4 260038 523674 ", "4-260038-523674"])
+def test_albums_by_barcode(text: str) -> None:
+    query = musicbrainz._album_query(text)
+    assert query is not None and query.startswith("(barcode:4260038523674 OR (")
+
+
+def test_short_numbers_are_names() -> None:
+    assert musicbrainz._album_query("1989") == '(release:"1989" OR artist:"1989")'
+
+
+def test_discs_of_a_release(app: FastAPI, admin_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(musicbrainz.time, "sleep", lambda _: None)
+    entry = release("Set", front=True, date="2012", tracks=2)
+    entry["media"].append({"position": 3, "tracks": entry["media"][0]["tracks"][:1]})
+    fetch = Mock(return_value=(200, json.dumps(entry).encode()))
+    app.state.musicbrainz = MusicBrainz(fetch)
+    found = admin_client.get(f"/api/cds/releases/{RELEASE}?tracks=2").json()
+    assert [(disc["disc"], len(disc["tracks"]), disc["has_cover"]) for disc in found] == [
+        (1, 2, True),
+        (2, 2, True),
+    ]
+    url = urlsplit(fetch.call_args.args[1])
+    assert url.path == f"/ws/2/release/{RELEASE}"
+    assert parse_qs(url.query)["inc"] == ["recordings artist-credits"]
+    app.state.musicbrainz = MusicBrainz(Mock(return_value=(404, b"{}")))
+    assert admin_client.get(f"/api/cds/releases/{RELEASE}?tracks=2").json() == []
+    app.state.musicbrainz = MusicBrainz(Mock(return_value=(503, b"busy")))
+    for address in (f"/api/cds/releases/{RELEASE}?tracks=2", "/api/cds/search?text=a&tracks=2"):
+        assert admin_client.get(address).status_code == 503
+
+
 def test_cover_of_a_release(app: FastAPI, admin_client: TestClient, client: TestClient) -> None:
     load = Mock(return_value=b"\xff\xd8\xffpicture")
     app.state.musicbrainz = MusicBrainz(Mock(), load)
