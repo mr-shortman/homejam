@@ -11,7 +11,7 @@ enum Route: Hashable {
     /// What is not in the library: songs and artists for today, moods and genres.
     case explore
     case mood(String), mix(String), exploreList(Int)
-    case imports, importDetail(Int), settings
+    case imports, importDetail(Int), settings, settingsOf(SettingsPart)
 }
 
 enum AppTab: Hashable { case home, library, search }
@@ -118,6 +118,7 @@ struct MainView: View {
                 case .imports: ImportsView()
                 case .importDetail(let id): ImportView(id: id)
                 case .settings: SettingsView()
+                case .settingsOf(let part): SettingsPartView(part: part)
                 }
             }
         }

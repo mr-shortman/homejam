@@ -2,7 +2,7 @@
 title: La tua prima serata
 description: Da zero al primo brano sul telefono.
 also: da dove comincio, iniziare, primi passi, guida, principianti
-source: 17eecc9678e0
+source: e06aacb80ac7
 ---
 Ecco il percorso più breve. A ogni passaggio trovi il link alla pagina con i dettagli.
 
@@ -23,7 +23,7 @@ Ecco il percorso più breve. A ogni passaggio trovi il link alla pagina con i de
 
 5. **Installa Homejam sul telefono.** `./setup.sh apps` mostra un codice QR. [Le app](apps)
 
-6. **Invita qualcuno.** Con [[Settings → Admin → Create invite]] crei un link valido per un solo account. [Gestire gli account](accounts)
+6. **Invita qualcuno.** Con [[Settings → Admin → Users and invites → Create invite]] crei un link valido per un solo account. [Gestire gli account](accounts)
 
 :::tip Da fare nella prima settimana
 Configura un [backup](backup) su un altro disco o computer. Le istantanee giornaliere del database nella cartella dei dati escludono la musica.

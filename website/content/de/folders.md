@@ -2,7 +2,7 @@
 title: Eine vorhandene Sammlung benutzen
 description: Ordner auf dem Server dort abspielen, wo sie liegen, oder Dateien in einen Eingangsordner legen.
 also: vorhandene bibliothek, nas, musikordner, einbinden, netzlaufwerk, große sammlung
-source: abb869ec245c
+source: 7f81d7456f7b
 ---
 Es gibt zwei Wege, und sie tun das Gegenteil voneinander:
 
@@ -16,7 +16,7 @@ Es gibt zwei Wege, und sie tun das Gegenteil voneinander:
 ::also ohne kopieren abspielen, nur lesend, nas, fünf ordner, durchsuchen, ordner hinzufügen
 
 1. Starte `./setup.sh server` und sag Ja zu **Weitere Einstellungen**. Nenne bis zu fünf Ordner.
-2. Öffne in der App [[Einstellungen → Verwaltung → Musikordner]] und drücke [[Ordner benutzen]]. Wähle, wer die Songs sieht: alle oder ein Konto.
+2. Öffne in der App [[Einstellungen → Verwaltung → Musik → Musikordner]] und drücke [[Ordner benutzen]]. Wähle, wer die Songs sieht: alle oder ein Konto.
 3. Die Songs erscheinen, während sie gelesen werden. Homejam sucht alle 15 Minuten nach Änderungen, oder sofort mit [[Jetzt nach Änderungen suchen]].
 
 Die Ordner sind **nur lesend** verbunden, Homejam kann darin also nichts ändern oder löschen. Die Dateien müssen für andere lesbar sein: `chmod -R o+rX /pfad/zur/musik`.
@@ -39,7 +39,7 @@ Homejam speichert jedes Cover und spielt FLAC sowie kompatibles AAC in M4A oder 
 
 Offline-Downloads, Partys, Lautsprecher und Geräte ohne FLAC brauchen AAC. Verlustfreie Songs wandelt Homejam normalerweise erst um, wenn jemand AAC braucht. Das gilt auch für Uploads und CDs. Auf einem PC dauert das etwa 2 Sekunden, auf einem Raspberry Pi 4 etwa 10 Sekunden. Homejam behält die zuletzt genutzten Kopien, standardmäßig bis zu 5 GB (`MUSIC_COPIES_GB`).
 
-Damit jeder Song sofort startet, aktiviere [[Einstellungen → Verwaltung → Musikordner → Alle Songs im Voraus umwandeln]]. Rechne für die gesamte Bibliothek mit etwa 2 MB pro Minute verlustfreier Musik. Schaltest du das wieder aus, löscht Homejam überzählige Kopien. Um die Originale zu sichern, [nimm den Musikordner ins Node-Backup auf](backup#contents).
+Damit jeder Song sofort startet, aktiviere [[Einstellungen → Verwaltung → Musik → Alle Songs im Voraus umwandeln]]. Rechne für die gesamte Bibliothek mit etwa 2 MB pro Minute verlustfreier Musik. Schaltest du das wieder aus, löscht Homejam überzählige Kopien. Um die Originale zu sichern, [nimm den Musikordner ins Node-Backup auf](backup#contents).
 
 ## Wie Namen gelesen werden {#names}
 ::also tags, ordnerstruktur, dateinamen, künstler album titel, cover.jpg, falsche namen

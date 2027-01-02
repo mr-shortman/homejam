@@ -15,7 +15,7 @@ There are two ways, and they do opposite things:
 ::also play without copying, read-only, nas, five folders, scan, add folder
 
 1. Run `./setup.sh server` and say yes to **More settings**. Name up to five folders.
-2. In the app open [[Settings → Admin → Music folders]] and press [[Use folder]]. Choose who sees the songs: everybody, or one account.
+2. In the app open [[Settings → Admin → Music → Music folders]] and press [[Use folder]]. Choose who sees the songs: everybody, or one account.
 3. The songs appear while they are read. Homejam looks for changes every 15 minutes, or at once with [[Look for changes now]].
 
 The folders are connected **read-only**, so Homejam cannot change or delete anything in them. The files have to be readable for others: `chmod -R o+rX /path/to/music`.
@@ -38,7 +38,7 @@ Homejam saves each cover and plays FLAC and compatible AAC in M4A or MP4 directl
 
 Offline downloads, parties, speakers and devices without FLAC support need AAC. Homejam usually converts lossless songs the first time someone needs AAC, including uploads and CDs. This takes about 2 seconds on a PC or 10 on a Raspberry Pi 4. It keeps recent copies up to 5 GB by default (`MUSIC_COPIES_GB`).
 
-For instant playback, turn on [[Settings → Admin → Music folders → Convert all songs in advance]]. Allow about 2 MB per minute of lossless music across the library. Turning it off removes excess copies. To protect your source files, [include the music folder in node backups](backup#contents).
+For instant playback, turn on [[Settings → Admin → Music → Convert all songs in advance]]. Allow about 2 MB per minute of lossless music across the library. Turning it off removes excess copies. To protect your source files, [include the music folder in node backups](backup#contents).
 
 ## How names are read {#names}
 ::also tags, folder structure, file names, artist album title, cover.jpg, wrong names

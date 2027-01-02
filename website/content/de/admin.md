@@ -2,27 +2,25 @@
 title: Die Verwaltung
 description: Alles unter Einstellungen → Verwaltung.
 also: administration, admin seite, server verwalten, admin bereich
-source: 0cc709756dd3
+source: a2d534ec2b03
 ---
-[[Einstellungen → Verwaltung]] sehen nur Admins, im Browser und in der Desktop-App.
+[[Einstellungen → Verwaltung]] sehen nur Admins, im Browser und in der Desktop-App. Die Handy-Apps führen aus ihren Einstellungen dorthin.
 
-![Die Verwaltung mit Nutzern, Einladungen und Speicher](admin)
+![Die Übersicht der Verwaltung](admin)
 
-## Die Abschnitte {#sections}
-::also nutzer, speicher, alle importe, letztes backup, yt-dlp version
+## Die Seiten {#sections}
+::also nutzer, speicher, alle importe, letztes backup, yt-dlp version, übersicht
 
-| Abschnitt | Wofür er da ist |
+| Seite | Wofür sie da ist |
 |---|---|
-| [[Nutzer]] | [Rollen und löschen](accounts#remove) |
-| [[Einladungen]] | [Links erstellen und widerrufen](accounts#invite) |
-| [[Speicher]] | Wie viel Audio, Cover, Datenbank und Backups brauchen und was frei ist |
+| [[Übersicht]] | Was dich braucht, wie es um alles steht und wie viel Platz noch frei ist |
+| [[Nutzer und Einladungen]] | [Links erstellen und widerrufen](accounts#invite), [Rollen und löschen](accounts#remove) |
+| [[Musik]] | [Musikordner benutzen](folders) und [zwei Server zusammenführen](merge-servers) |
+| [[Downloads]] | Wann der letzte Download geklappt hat, die Version von yt-dlp, das YouTube liest, die [Cookies](#cookies) und [[Alle Importe]] aller Nutzer, ohne private |
 | [[Nodes und Backups]] | [Nodes](nodes) verbinden, Upload und Speicher des Servers begrenzen, den [Backup-Schlüssel](backup#nodes) sichern und den Fortschritt prüfen |
-| [[Musikordner]] | [Ordner benutzen](folders) und nach Änderungen suchen |
-| [[Bibliothek eines anderen Servers]] | [Zwei Server zusammenführen](merge-servers) |
 | [[Klanganalyse]] | [Analyzer](analyzer) und ihr Fortschritt |
-| **yt-dlp** | Version des Teils, der YouTube liest, und wann der letzte Download geklappt hat |
-| [[Cookies]] | Siehe unten |
-| [[Alle Importe]] | Die Downloads aller Nutzer, ohne private |
+
+Die Übersicht beginnt mit [[Braucht dich]]: eine Node mit einem Problem, eine fast volle Platte, ein Musikordner, der sich nicht lesen lässt, ein Backup-Schlüssel, der noch nicht gespeichert ist. Sonst steht dort [[Alles in Ordnung]].
 
 Solange unter [[Speicher]] noch [[Wird berechnet…]] steht, misst der Server die Ordner im Hintergrund. Die Werte erscheinen von selbst. Ein roter Punkt an den Einstellungen und ein Hinweis auf der Startseite melden Admins [Probleme mit Nodes](backup#nodes).
 
@@ -38,6 +36,6 @@ YouTube kann ein Konto sperren, das ein Server benutzt. Leg nur dafür ein neues
 1. Öffne ein **privates Fenster** im Browser und melde dich mit diesem Konto bei YouTube an.
 2. Exportiere die Cookies von youtube.com mit einer Erweiterung, die das Netscape-Format schreibt, etwa „Get cookies.txt LOCALLY“.
 3. Schließ das private Fenster, ohne dich abzumelden, sonst werden die Cookies ungültig.
-4. [[Einstellungen → Verwaltung → Cookies → cookies.txt hochladen]]
+4. [[Einstellungen → Verwaltung → Downloads → cookies.txt hochladen]]
 
 Wartende Downloads gehen sofort weiter. Kommt die Prüfung nach Wochen wieder, exportiere neue.

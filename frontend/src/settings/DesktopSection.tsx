@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { desktopShell } from "../desktop/shell";
 import { defineMessages, useT } from "../i18n";
 import { Button } from "../ui/Button";
+import { SettingGroup, SettingRow, SwitchRow } from "../ui/Setting";
 
 const messages = defineMessages({
   en: {
@@ -36,32 +37,22 @@ export function DesktopSection() {
 
   if (!shell) return null;
   return (
-    <section className="space-y-5">
-      <h2>{t("title")}</h2>
-      <label className="flex items-center justify-between gap-6">
-        <span>
-          <span className="block font-semibold">{t("autostart")}</span>
-          <span className="mt-0.5 block text-sm text-text-muted">{t("autostartHint")}</span>
-        </span>
-        <input
-          type="checkbox"
-          className="switch"
-          checked={autostart === true}
-          disabled={autostart === null}
-          onChange={(event) => void shell.setAutostart(event.target.checked).then(setAutostart)}
-        />
-      </label>
+    <SettingGroup title={t("title")}>
+      <SwitchRow
+        title={t("autostart")}
+        hint={t("autostartHint")}
+        checked={autostart === true}
+        disabled={autostart === null}
+        onChange={(checked) => void shell.setAutostart(checked).then(setAutostart)}
+      />
       {version && (
-        <div className="flex items-center justify-between gap-6">
-          <div>
-            <p className="font-semibold">{t("version", { version: version.installed })}</p>
-            {version.ready && (
-              <p className="mt-0.5 text-sm text-text-muted">{t("ready", { version: version.ready })}</p>
-            )}
-          </div>
+        <SettingRow
+          title={t("version", { version: version.installed })}
+          hint={version.ready ? t("ready", { version: version.ready }) : undefined}
+        >
           {version.ready && <Button onClick={() => shell.restart?.()}>{t("restart")}</Button>}
-        </div>
+        </SettingRow>
       )}
-    </section>
+    </SettingGroup>
   );
 }

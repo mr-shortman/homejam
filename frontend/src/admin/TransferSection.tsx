@@ -17,6 +17,7 @@ import type {
 import { Button } from "../ui/Button";
 import { CopyField } from "../ui/CopyField";
 import { ConfirmDialog } from "../ui/Dialog";
+import { GroupHead } from "../ui/Setting";
 import { Spinner } from "../ui/Spinner";
 
 const messages = defineMessages({
@@ -25,7 +26,7 @@ const messages = defineMessages({
     intro: "Merges two Homejam servers: accounts, songs, playlists, liked songs and history. What is here stays, and what both have does not appear twice. The other server is not changed.",
     receive: "Take over a library",
     code: "Code for the other server",
-    codeHint: "On the other server, open Settings → Admin → Library of another server and paste the code there. It works once, for 24 hours, and is not shown again.",
+    codeHint: "On the other server, open Settings → Admin → Music → Library of another server and paste the code there. It works once, for 24 hours, and is not shown again.",
     waiting: "Waiting for the other server …",
     codeHidden: "The code is not shown again. If you did not paste it yet, create a new one.",
     expired: "The code has expired.",
@@ -100,7 +101,7 @@ const messages = defineMessages({
     intro: "Führt zwei Homejam-Server zusammen: Konten, Songs, Playlists, Lieblingssongs und Verlauf. Was hier ist, bleibt, und was beide haben, gibt es danach nicht doppelt. Der andere Server wird nicht verändert.",
     receive: "Bibliothek übernehmen",
     code: "Code für den anderen Server",
-    codeHint: "Öffne auf dem anderen Server Einstellungen → Verwaltung → Bibliothek eines anderen Servers und füge den Code dort ein. Er gilt einmal, 24 Stunden lang, und wird nicht noch einmal angezeigt.",
+    codeHint: "Öffne auf dem anderen Server Einstellungen → Verwaltung → Musik → Bibliothek eines anderen Servers und füge den Code dort ein. Er gilt einmal, 24 Stunden lang, und wird nicht noch einmal angezeigt.",
     waiting: "Warte auf den anderen Server …",
     codeHidden: "Der Code wird nicht noch einmal angezeigt. Falls du ihn noch nicht eingefügt hast, erstelle einen neuen.",
     expired: "Der Code ist abgelaufen.",
@@ -224,8 +225,7 @@ export function TransferSection() {
 
   return (
     <section className="space-y-3">
-      <h2>{t("heading")}</h2>
-      <p className="text-sm text-text-muted">{t("intro")}</p>
+      <GroupHead title={t("heading")} hint={t("intro")} />
       {(failed !== undefined || state.isError) && (
         <p className="text-sm text-danger" role="alert">
           {errorMessage(failed?.error ?? state.error, locale)}
@@ -237,13 +237,15 @@ export function TransferSection() {
       )}
       {outgoing !== null && <Outgoing transfer={outgoing} />}
       {state.data && incoming === null && outgoing === null && (
-        <>
-          <Button variant="primary" disabled={create.isPending} onClick={() => create.mutate()}>
-            <Download size={14} aria-hidden="true" />
-            {t("receive")}
-          </Button>
+        <div className="card rows">
+          <div>
+            <Button disabled={create.isPending} onClick={() => create.mutate()}>
+              <Download size={14} aria-hidden="true" />
+              {t("receive")}
+            </Button>
+          </div>
           <form
-            className="flex max-w-xl flex-wrap items-end gap-2"
+            className="flex flex-wrap items-end gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               const value = new FormData(event.currentTarget).get("code");
@@ -270,7 +272,7 @@ export function TransferSection() {
               {t("send")}
             </Button>
           </form>
-        </>
+        </div>
       )}
     </section>
   );

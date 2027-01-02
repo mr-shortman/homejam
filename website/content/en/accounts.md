@@ -17,7 +17,7 @@ It becomes the **admin**. `setup.sh` creates it for you, or shows a link with a 
 
 Nobody gets in without an invite. As an admin:
 
-- In the app: [[Settings → Admin → Create invite]]. Send the link, or let the other person scan the QR code.
+- In the app: [[Settings → Admin → Users and invites → Create invite]]. Send the link, or let the other person scan the QR code.
 - On the server: `./setup.sh invite`
 
 Each link creates **one** account and is valid for **7 days**. [[Revoke]] ends it earlier. With Tailscale the other person needs to be in your tailnet first.
@@ -56,4 +56,4 @@ For the only admin account there is no way back. Create a second admin while you
 ## Remove somebody {#remove}
 ::also delete user, delete account, make admin, change role
 
-[[Settings → Admin → Users]]. There you also turn a user into an admin and back. When you delete an account, its playlists, likes, history and private songs go with it. Songs it brought into the shared library stay, and from then on only admins can delete them. There is always at least one admin.
+[[Settings → Admin → Users and invites]]. There you also turn a user into an admin and back. When you delete an account, its playlists, likes, history and private songs go with it. Songs it brought into the shared library stay, and from then on only admins can delete them. There is always at least one admin.

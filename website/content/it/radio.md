@@ -2,7 +2,7 @@
 title: Radio
 description: Parti da un brano e ascoltane altri che ci stanno bene, anche tra quelli che non conosci.
 also: consigli, scoprire musica, brani simili, radio del brano, riproduzione automatica, musica nuova
-source: f78c4fc8bcfe
+source: b23ecc5f066f
 ---
 Scegli [[Go to radio]] (vai alla radio) nel menu di un brano. Homejam parte da quel brano e aggiunge musica dalla tua libreria e da YouTube Music. Spotify può suggerire altri brani e Homejam ne cerca l’audio su YouTube Music. La radio funziona anche senza Spotify.
 
@@ -24,7 +24,7 @@ I nuovi brani della radio sono in prestito. Li vedi solo tu e **spariscono dopo 
 - Se **ascolti** un brano, ne arrivano altri simili.
 - I brani ascoltati o saltati in una radio restano fuori da tutte le tue radio per due settimane.
 
-Nessun altro vede cosa salti, nemmeno gli amministratori. Puoi cancellare questi dati in [[Settings → Account → Memory of the radio]].
+Nessun altro vede cosa salti, nemmeno gli amministratori. Puoi cancellare questi dati in [[Settings → Privacy → Memory of the radio]].
 
 ## Cambiare atmosfera {#mood}
 ::also più triste, più allegra, più calma, più intensa, mancano pulsanti atmosfera
@@ -41,7 +41,7 @@ Homejam scarica in background tutta la lista attuale anche se metti in pausa la 
 ## Ritrovare una radio {#list}
 ::also elenco radio, nascondere radio, dieci radio, radio nelle playlist
 
-Le ultime dieci radio compaiono tra le playlist. Con [[Hide from playlists]] ne nascondi una. Se la riavvii, ricompare. Per nasconderle tutte disattiva [[Show radios among the playlists]] in [[Settings → Account]].
+Le ultime dieci radio compaiono tra le playlist. Con [[Hide from playlists]] ne nascondi una. Se la riavvii, ricompare. Per nasconderle tutte disattiva [[Show radios among the playlists]] in [[Settings → Playback]].
 
 ## Sento solo brani che conosco {#library-only}
 ::also limite youtube, radio riproduce libreria, nessuna corrispondenza, manca radio per file privati

@@ -20,7 +20,7 @@ also: start page, home, for you, recommendations, daily
 ## Subscribe to an artist {#subscribe}
 ::also follow artist, like artist, new album automatically, automatic download, new releases, subscription
 
-Tap the heart on the page of an artist. From then on the server looks **once a day** for new releases and downloads them for you, private or shared as set under [[Settings → Account → Import songs privately]].
+Tap the heart on the page of an artist. From then on the server looks **once a day** for new releases and downloads them for you, private or shared as set under [[Settings → Privacy → Import songs privately]].
 
 - Only what comes out after the heart, no older releases.
 - What you delete does not come back.

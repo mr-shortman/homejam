@@ -6,7 +6,7 @@ also: hide songs, private music, secret, guilty pleasure, privacy
 ## Import privately {#import}
 ::also private switch, import only for me, default private
 
-Every import has a switch [[Private]]. The default for it is [[Settings → Account → Import songs privately]], which also counts for the iPhone shortcut and for new releases of artists you like.
+Every import has a switch [[Private]]. The default for it is [[Settings → Privacy → Import songs privately]], which also counts for the iPhone shortcut and for new releases of artists you like.
 
 A private song carries a small lock.
 
@@ -35,4 +35,4 @@ Private songs can be in encrypted [node backups](backup#nodes). They never becom
 ## Have them analyzed {#analyze}
 ::also analyze private songs, sound search private
 
-The [search by sound](sound-search) finds private songs only when you switch on [[Settings → Account → Have my private songs analyzed]]. They then go to the computer with the analyzer, and whoever runs it could notice them. That is why it is off.
+The [search by sound](sound-search) finds private songs only when you switch on [[Settings → Privacy → Have my private songs analyzed]]. They then go to the computer with the analyzer, and whoever runs it could notice them. That is why it is off.

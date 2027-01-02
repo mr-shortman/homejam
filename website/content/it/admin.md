@@ -2,27 +2,25 @@
 title: Il pannello di amministrazione
 description: Tutto quello che trovi in Settings → Admin.
 also: amministrazione, pagina admin, gestire server, pannello di controllo
-source: 0cc709756dd3
+source: a2d534ec2b03
 ---
-Solo gli amministratori vedono [[Settings → Admin]], nel browser e nell’app desktop.
+Solo gli amministratori vedono [[Settings → Admin]], nel browser e nell’app desktop. Le app per telefono ti portano lì dalle loro impostazioni.
 
-![Il pannello di amministrazione con utenti, inviti e spazio su disco](admin)
+![La panoramica del pannello di amministrazione](admin)
 
-## Le sezioni {#sections}
-::also utenti, spazio occupato, tutte le importazioni, ultimo backup, versione yt-dlp
+## Le pagine {#sections}
+::also utenti, spazio occupato, tutte le importazioni, ultimo backup, versione yt-dlp, panoramica
 
-| Sezione | A cosa serve |
+| Pagina | A cosa serve |
 |---|---|
-| [[Users]] | [Gestire i ruoli ed eliminare utenti](accounts#remove) |
-| [[Invites]] | [Creare e revocare link](accounts#invite) |
-| [[Storage]] | Vedere quanto spazio occupano audio, copertine, database e backup e quanto ne resta libero |
+| [[Overview]] | Vedere cosa richiede attenzione, come sta il server e quanto spazio resta libero |
+| [[Users and invites]] | [Creare e revocare link](accounts#invite), [gestire i ruoli ed eliminare utenti](accounts#remove) |
+| [[Music]] | [Attivare le cartelle musicali](folders) e [unire due server](merge-servers) |
+| [[Downloads]] | Vedere quando è riuscito l’ultimo download, la versione di yt-dlp, che legge YouTube, i [cookie](#cookies) e [[All imports]], cioè i download di tutti gli utenti, esclusi quelli privati |
 | [[Nodes and backups]] | Collegare i [nodi](nodes), limitare la banda in uscita e lo spazio sul server, salvare la [chiave di backup](backup#nodes) e controllare i progressi |
-| [[Music folders]] | [Attivare le cartelle](folders) e cercare modifiche |
-| [[Library of another server]] | [Unire due server](merge-servers) |
 | [[Sound analysis]] | Controllare gli [analizzatori](analyzer) e i loro progressi |
-| **yt-dlp** | Vedere la versione del componente che legge YouTube e la data dell’ultimo download riuscito |
-| [[Cookies]] | Vedi sotto |
-| [[All imports]] | Vedere i download di tutti gli utenti, esclusi quelli privati |
+
+La panoramica comincia con [[Needs your attention]] (richiede attenzione). Qui trovi un nodo con un problema, un disco quasi pieno, una cartella musicale che non si può leggere o una chiave di backup non ancora salvata. Altrimenti c’è scritto [[Everything is fine]] (tutto a posto).
 
 Se in [[Storage]] vedi [[Calculating…]], il server sta calcolando le dimensioni delle cartelle in background. I valori compaiono da soli. Un punto rosso sulle impostazioni e un avviso nella pagina iniziale segnalano agli amministratori i [problemi dei nodi](backup#nodes).
 
@@ -38,6 +36,6 @@ YouTube potrebbe bloccare un account usato da un server. Crea un nuovo account G
 1. Apri una **finestra privata** nel browser e accedi a YouTube con quell’account.
 2. Esporta i cookie di youtube.com con un’estensione che scriva in formato Netscape, per esempio «Get cookies.txt LOCALLY».
 3. Chiudi la finestra privata senza uscire dall’account, altrimenti i cookie non saranno più validi.
-4. Carica il file da [[Settings → Admin → Cookies → Upload cookies.txt]].
+4. Carica il file da [[Settings → Admin → Downloads → Upload cookies.txt]].
 
 I download in attesa ripartono subito. Se dopo qualche settimana ricompare la verifica, esporta nuovi cookie.

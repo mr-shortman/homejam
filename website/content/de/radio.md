@@ -2,7 +2,7 @@
 title: Radio
 description: Beginne mit einem Song und hör, was dazu passt, auch Songs, die du nicht kennst.
 also: empfehlungen, musik entdecken, ähnliche songs, song radio, autoplay, neue musik
-source: f78c4fc8bcfe
+source: b23ecc5f066f
 ---
 Wähle [[Zum Radio]] im Menü eines Songs. Homejam startet mit diesem Song und ergänzt passende Musik aus deiner Bibliothek und von YouTube Music. Spotify kann weitere Vorschläge liefern. Die Musik dazu kommt von YouTube Music. Das Radio funktioniert auch ohne Spotify.
 
@@ -24,7 +24,7 @@ Neue Songs eines Radios sind nur geliehen. Nur du siehst sie, und sie **verschwi
 - **Hörst** du einen Song, kommen mehr davon.
 - Was du in einem Radio gehört oder übersprungen hast, bleibt zwei Wochen lang allen deinen Radios fern.
 
-Niemand sonst sieht, was du überspringst, auch kein Admin. [[Einstellungen → Konto → Gedächtnis des Radios]] löscht es.
+Niemand sonst sieht, was du überspringst, auch kein Admin. [[Einstellungen → Privatsphäre → Gedächtnis des Radios]] löscht es.
 
 ## Die Stimmung ändern {#mood}
 ::also trauriger, fröhlicher, ruhiger, härter, stimmung fehlt
@@ -41,7 +41,7 @@ Homejam lädt die ganze aktuelle Liste im Hintergrund, auch wenn du das Radio pa
 ## Wiederfinden {#list}
 ::also radio liste, radio ausblenden, zehn radios, radios bei playlists
 
-Deine letzten zehn Radios stehen bei den Playlists. [[Bei Playlists ausblenden]] nimmt eines weg, ein neuer Start holt es zurück. Der Schalter [[Radios bei den Playlists anzeigen]] unter [[Einstellungen → Konto]] nimmt alle aus der Liste.
+Deine letzten zehn Radios stehen bei den Playlists. [[Bei Playlists ausblenden]] nimmt eines weg, ein neuer Start holt es zurück. Der Schalter [[Radios bei den Playlists anzeigen]] unter [[Einstellungen → Wiedergabe]] nimmt alle aus der Liste.
 
 ## Es spielt nur Songs, die ich kenne {#library-only}
 ::also youtube begrenzt, radio spielt bibliothek, kein treffer, kein radio für private dateien

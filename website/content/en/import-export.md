@@ -40,7 +40,7 @@ Homejam learns from it what you like. Songs you don't have count as well: nothin
 3. Import it as described above and leave [[What you heard]] ticked.
 4. Choose [[See your mixes]].
 
-Other histories, for example from Last.fm, work the same way. Homejam only remembers how often you heard a song in which month. Nobody else sees it. To delete it, open [[Settings → Account]] and use [[Heard in other apps]].
+Other histories, for example from Last.fm, work the same way. Homejam only remembers how often you heard a song in which month. Nobody else sees it. To delete it, open [[Settings → Privacy]] and use [[Heard in other apps]].
 
 ## Export {#export}
 ::also export library, export playlist, download playlist with songs, usb stick, dj software, serato, traktor, scrobble to last.fm

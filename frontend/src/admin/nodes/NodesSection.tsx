@@ -1,8 +1,7 @@
 /** Admin area → nodes: small programs elsewhere that keep encrypted backups and load music, how they are and what they do. */
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
-import { useLocation } from "react-router";
+import { Plus, ShieldAlert, ShieldCheck } from "lucide-react";
 import { defineMessages, useLocale, useT } from "../../i18n";
 import { errorMessage } from "../../i18n/errors";
 import { api, ApiError } from "../../lib/api";
@@ -12,6 +11,7 @@ import type { BackupNode, BackupNodes } from "../../lib/types";
 import { SetupFile } from "../../settings/SetupFile";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog, Dialog, DialogFooter } from "../../ui/Dialog";
+import { GroupHead } from "../../ui/Setting";
 import { BackupKey } from "./BackupKey";
 import { NetworkCard } from "./NetworkCard";
 import { NodeCard, type BackupAction } from "./NodeCard";
@@ -19,8 +19,10 @@ import { NODES_KEY, useNodes } from "./useNodes";
 
 const messages = defineMessages({
   en: {
-    heading: "Nodes and backups",
-    intro: "A node is a small program on another computer, at home or with friends. Every night it gets an encrypted copy of everything. It cannot read the copy, and it needs no open port. It can also load music, keep songs that can be played, and send them directly to the listeners, so that not everything goes over the line of the server.",
+    heading: "Nodes",
+    none: "None yet.",
+    backups: "Backups",
+    intro: "A node is a small program on another computer, at home or with friends. Every night it gets an encrypted copy of everything, which it cannot read. If you like, it also loads music and sends songs directly to the listeners, so that not everything goes over the line of the server. It needs no open port for backups.",
     shared: "Songs in the last 24 hours: {own} by the server, {nodes} by nodes.",
     blocked: "YouTube blocks the line of the server until {when}. The nodes go on loading.",
     blockedAll: "YouTube blocks the line of the server until {when}.",
@@ -69,8 +71,10 @@ const messages = defineMessages({
     renewConfirm: "Make a new token",
   },
   de: {
-    heading: "Nodes und Backups",
-    intro: "Eine Node ist ein kleines Programm auf einem anderen Rechner, bei dir oder bei Freunden. Jede Nacht bekommt sie eine verschlüsselte Kopie von allem. Lesen kann sie die Kopie nicht, und sie braucht keinen offenen Port. Sie kann auch Musik laden, abspielbare Songs aufbewahren und direkt an die Hörer schicken, damit nicht alles über die Leitung des Servers geht.",
+    heading: "Nodes",
+    none: "Noch keine.",
+    backups: "Backups",
+    intro: "Eine Node ist ein kleines Programm auf einem anderen Rechner, bei dir oder bei Freunden. Jede Nacht bekommt sie eine verschlüsselte Kopie von allem, die sie nicht lesen kann. Auf Wunsch lädt sie auch Musik und schickt Songs direkt an die Hörer, damit nicht alles über die Leitung des Servers geht. Für Backups braucht sie keinen offenen Port.",
     shared: "Songs in den letzten 24 Stunden: {own} vom Server, {nodes} von Nodes.",
     blocked: "YouTube sperrt die Leitung des Servers bis {when}. Die Nodes laden weiter.",
     blockedAll: "YouTube sperrt die Leitung des Servers bis {when}.",
@@ -167,21 +171,11 @@ export function NodesSection() {
   const queryClient = useQueryClient();
   const nodes = useNodes({ live: true });
   const connected = useConnection((state) => state.online);
-  const { hash } = useLocation();
-  const heading = useRef<HTMLHeadingElement>(null);
   const [created, setCreated] = useState<{ id: number; token: string } | null>(null);
   const [editing, setEditing] = useState<BackupNode | "new" | null>(null);
   const [question, setQuestion] = useState<{ node: BackupNode; about: "delete" | "renew" } | null>(null);
   const [full, setFull] = useState<{ node: BackupNode; songs: number } | null>(null);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["nodes"] });
-
-  // The notice on the home page leads here. The sections above only have their height when they are loaded.
-  const ready = nodes.data !== undefined;
-  useEffect(() => {
-    if (hash !== "#nodes" || !ready) return;
-    heading.current?.scrollIntoView({ block: "start" });
-    heading.current?.focus({ preventScroll: true });
-  }, [hash, ready]);
 
   const change = useMutation({
     mutationFn: (request: () => Promise<BackupNodes>) => request(),
@@ -226,10 +220,7 @@ export function NodesSection() {
   }
 
   return (
-    <section id="nodes" className="space-y-3">
-      <h2 ref={heading} tabIndex={-1} className="scroll-mt-4 outline-none">
-        {t("heading")}
-      </h2>
+    <section className="space-y-9">
       <p className="text-sm text-text-muted">{t("intro")}</p>
       {error && (
         <p className="text-sm text-danger" role="alert">
@@ -237,13 +228,19 @@ export function NodesSection() {
         </p>
       )}
       {data && list.length > 0 && (
-        <>
+        <div className="space-y-3">
+          <GroupHead title={t("backups")} />
           {!data.available && <p className="text-sm text-danger">{t("noRestic")}</p>}
-          <BackupKey state={data.key} />
-          <NetworkCard connected={connected} />
-          <div className="card space-y-3 text-sm">
-            <p className="font-medium">{copies(data)}</p>
-            <Shared data={data} />
+          {data.key !== "saved" && <BackupKey state={data.key} />}
+          <div className="card rows text-sm">
+            <div className="flex gap-3">
+              {data.away > 0 ? (
+                <ShieldCheck size={20} aria-hidden="true" className="shrink-0 text-accent" />
+              ) : (
+                <ShieldAlert size={20} aria-hidden="true" className="shrink-0 text-warning" />
+              )}
+              <p className="font-medium">{copies(data)}</p>
+            </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <label htmlFor="node-backup-hour">{t("daily")}</label>
               <HourSelect
@@ -256,34 +253,47 @@ export function NodesSection() {
               )}
             </div>
           </div>
-        </>
+          {data.key === "saved" && <BackupKey state={data.key} />}
+        </div>
       )}
-      <ul className="space-y-2">
-        {list.map((node) => (
-          <NodeCard
-            key={node.id}
-            node={node}
-            canBackUp={data?.key === "saved" && data.available}
-            busy={control.isPending || change.isPending || !connected}
-            error={control.isError && control.variables.id === node.id ? control.error : null}
-            onControl={(action) => control.mutate({ id: node.id, action })}
-            onEdit={() => setEditing(node)}
-            onRenew={() => setQuestion({ node, about: "renew" })}
-            onDelete={() => setQuestion({ node, about: "delete" })}
-            onKeep={() => change.mutate(() => api.patch<BackupNodes>(`/api/nodes/${node.id}`, { leaving: false }))}
-          >
-            {created?.id === node.id && <NodeSetup key={created.token} title={t("tokenFor", { name: node.name })} token={created.token} />}
-          </NodeCard>
-        ))}
-      </ul>
-      <Button
-        variant={list.length === 0 ? "primary" : "secondary"}
-        disabled={!connected}
-        onClick={() => setEditing("new")}
-      >
-        <Plus size={14} aria-hidden="true" />
-        {t("add")}
-      </Button>
+      <div className="space-y-3">
+        <GroupHead
+          title={t("heading")}
+          action={
+            <Button
+              variant={list.length === 0 ? "primary" : "secondary"}
+              size="sm"
+              className="pointer-coarse:min-h-11"
+              disabled={!connected}
+              onClick={() => setEditing("new")}
+            >
+              <Plus size={16} aria-hidden="true" />
+              {t("add")}
+            </Button>
+          }
+        />
+        {data && list.length === 0 && <p className="text-sm text-text-muted">{t("none")}</p>}
+        {data && <Shared data={data} />}
+        <ul className="space-y-3">
+          {list.map((node) => (
+            <NodeCard
+              key={node.id}
+              node={node}
+              canBackUp={data?.key === "saved" && data.available}
+              busy={control.isPending || change.isPending || !connected}
+              error={control.isError && control.variables.id === node.id ? control.error : null}
+              onControl={(action) => control.mutate({ id: node.id, action })}
+              onEdit={() => setEditing(node)}
+              onRenew={() => setQuestion({ node, about: "renew" })}
+              onDelete={() => setQuestion({ node, about: "delete" })}
+              onKeep={() => change.mutate(() => api.patch<BackupNodes>(`/api/nodes/${node.id}`, { leaving: false }))}
+            >
+              {created?.id === node.id && <NodeSetup key={created.token} title={t("tokenFor", { name: node.name })} token={created.token} />}
+            </NodeCard>
+          ))}
+        </ul>
+      </div>
+      {list.length > 0 && <NetworkCard connected={connected} />}
 
       {editing !== null && (
         <NodeDialog
@@ -341,8 +351,8 @@ function Shared({ data }: { data: BackupNodes }) {
   const count = (value: number) => value.toLocaleString(locale);
   const goesOn = helping.some((node) => node.online && node.load.state === "ready" && node.place !== "");
   return (
-    <div>
-      <p className="tabular-nums">{t("shared", { own: count(load.songs_today), nodes: count(byNodes) })}</p>
+    <div className="text-sm">
+      <p className="text-text-muted tabular-nums">{t("shared", { own: count(load.songs_today), nodes: count(byNodes) })}</p>
       {load.state === "blocked" && load.until !== null && (
         <p className="text-text-muted">{t(goesOn ? "blocked" : "blockedAll", { when: formatDateTime(load.until, locale) })}</p>
       )}

@@ -20,6 +20,7 @@ import { FILE_JOB_URL, UPLOAD_JOB_URL } from "./useUploads";
 const messages = defineMessages({
   en: {
     heading: "Imports",
+    headingAll: "All imports",
     empty: "No imports yet.",
     imported: "{done} of {total} imported",
     unavailable: "{count} unavailable",
@@ -44,6 +45,7 @@ const messages = defineMessages({
   },
   de: {
     heading: "Importe",
+    headingAll: "Alle Importe",
     empty: "Noch keine Importe.",
     imported: "{done} von {total} importiert",
     unavailable: "{count} nicht verfügbar",
@@ -224,7 +226,7 @@ export function JobList({ scope }: { scope: "mine" | "all" }) {
 
   return (
     <section className="space-y-3">
-      <h2>{t("heading")}</h2>
+      <h2>{t(scope === "all" ? "headingAll" : "heading")}</h2>
       {jobs.isPending && <Spinner />}
       {jobs.isError && <p className="text-sm text-danger">{errorMessage(jobs.error, locale)}</p>}
       {jobs.data && sorted.length === 0 && <p className="text-sm text-text-muted">{t("empty")}</p>}

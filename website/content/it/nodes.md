@@ -2,7 +2,7 @@
 title: Configurare un nodo
 description: Conserva un backup cifrato altrove, distribuisci i download o trasmetti musica da un’altra connessione.
 also: nodi e backup, secondo computer, fuori casa, homejam-node, disco aggiuntivo
-source: 9c34222ca28e
+source: 014ef2765b36
 ---
 Un nodo è un programma su un altro computer. Si collega al tuo server, che continua a gestire account, permessi e playlist. Per i backup scegli un computer in un altro edificio che possa restare acceso. Servono spazio su disco e accesso al server. Occorre aprire porte in ingresso solo per lo [streaming diretto](#delivery).
 
@@ -33,7 +33,7 @@ docker compose -f compose.node.yaml up -d
 ```
 :::
 
-Per limitare la banda usata dai backup, apri [[Change node]] (modifica nodo) e imposta [[Highest upload speed (Mbit/s)]] (velocità massima in uscita). Lascia il campo vuoto per rimuovere il limite.
+Per limitare la banda usata dai backup, scegli [[Change]] (modifica) nel menu del nodo e imposta [[Highest upload speed (Mbit/s)]] (velocità massima in uscita). Lascia il campo vuoto per rimuovere il limite.
 
 ## Distribuire i download {#loading}
 ::also scaricare musica, importazioni più veloci, youtube bloccato, connessione internet, luogo, load_music

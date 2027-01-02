@@ -6,6 +6,7 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
+import { SettingRow } from "../ui/Setting";
 import { useToast } from "../ui/Toast";
 
 const messages = defineMessages({
@@ -43,11 +44,7 @@ export function RadioHistorySetting() {
   });
 
   return (
-    <section className="flex items-center justify-between gap-6">
-      <span>
-        <span className="block font-semibold">{t("title")}</span>
-        <span className="mt-0.5 block text-sm text-text-muted">{t("hint")}</span>
-      </span>
+    <SettingRow title={t("title")} hint={t("hint")}>
       <Button disabled={forget.isPending} onClick={() => setOpen(true)}>
         {t("delete")}
       </Button>
@@ -60,6 +57,6 @@ export function RadioHistorySetting() {
         onConfirm={() => forget.mutate()}
         onClose={() => setOpen(false)}
       />
-    </section>
+    </SettingRow>
   );
 }

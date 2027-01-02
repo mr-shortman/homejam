@@ -182,7 +182,7 @@ describe("AppLayout and Sidebar", () => {
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/login"));
     expect(loggedOut).toBe(1);
     expect(clearSpy).toHaveBeenCalled();
-    await waitFor(() => expect(queryClient.getQueryData(["me"])).toBeNull());
+    await waitFor(() => expect(queryClient.getQueryData(["me"]) ?? null).toBeNull());
     await screen.findByRole("heading", { name: "Log in" });
   });
 

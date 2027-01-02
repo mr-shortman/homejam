@@ -158,9 +158,17 @@ With "reduce motion" in the system nothing moves; colors change at once.
    button on the cover, and moods and genres as plain fields without colors of their own. While the songs are still being looked for, the
    rest of the page is there already.
 
-19. **Only admins are warned about nodes:** a red dot at the account and at the admin tab, and a notice on the home page that names the most
+19. **Only admins are warned about nodes:** a red dot at the account and at the admin area, and a notice on the home page that names the most
    important problem of every node. Hidden, it comes back when something else is wrong. A backup always says what it does, and pausing
    says that nothing is lost.
+20. **Settings are a list of areas, never one long page.** Every area has an address, an icon and a line that says what is in it. All apps use
+    the same names and the same order: Appearance, Playback, (Devices,) Offline, (Import and export,) Privacy, Account. What is set there stands in cards, one row
+    for each setting, with the switch or button at the right edge and a fine line between the rows (`ui/Setting.tsx`). In the web app
+    the list stands beside the area when the page is at least 42 rem wide; below that, and in the phone apps, it is a page of its own. The phone apps begin it with the
+    account and the offline mode.
+21. **The admin area begins with an overview:** first what needs somebody, each with the way to it, or one line that everything is fine;
+    then a tile for every page with its most important number, which is the navigation on phones. What is only needed now and then stays behind a menu, a dialog or
+    a line to open: adding, renaming and removing, tokens, long explanations.
 
 ## 7. Layout by width
 

@@ -5,6 +5,7 @@ import { errorMessage } from "../i18n/errors";
 import { api } from "../lib/api";
 import { formatBytes } from "../lib/format";
 import type { MusicCopies } from "../lib/types";
+import { SettingGroup, SwitchRow } from "../ui/Setting";
 
 const messages = defineMessages({
   en: {
@@ -39,33 +40,24 @@ export function MusicCopiesSetting() {
   const ahead = change.isPending ? change.variables : copies.data?.ahead;
 
   return (
-    <div className="space-y-2">
+    <SettingGroup>
       {isShown && (
-        <label className="flex items-center justify-between gap-6">
-          <span>
-            <span className="block text-sm font-medium">{t("title")}</span>
-            <span className="mt-0.5 block text-sm text-text-muted">
-              {t(ahead ? "ahead" : "onDemand", {
-                size: formatBytes(copies.data.all_bytes),
-                limit: formatBytes(copies.data.limit_bytes),
-              })}
-            </span>
-          </span>
-          <input
-            type="checkbox"
-            className="switch"
-            aria-label={t("title")}
-            checked={ahead ?? false}
-            disabled={change.isPending}
-            onChange={(event) => change.mutate(event.target.checked)}
-          />
-        </label>
+        <SwitchRow
+          title={t("title")}
+          hint={t(ahead ? "ahead" : "onDemand", {
+            size: formatBytes(copies.data.all_bytes),
+            limit: formatBytes(copies.data.limit_bytes),
+          })}
+          checked={ahead ?? false}
+          disabled={change.isPending}
+          onChange={(value) => change.mutate(value)}
+        />
       )}
       {error && (
         <p className="text-sm text-danger" role="alert">
           {errorMessage(error, locale)}
         </p>
       )}
-    </div>
+    </SettingGroup>
   );
 }

@@ -2,7 +2,7 @@
 title: Account e inviti
 description: Il primo account, gli altri utenti, le password e gli accessi.
 also: utente, utenti, famiglia, amici, più utenti
-source: c372f297f346
+source: e92c43824ae1
 ---
 ## Il primo account {#first}
 ::also codice di configurazione, link iniziale, account amministratore, creare admin, link perso
@@ -18,7 +18,7 @@ Diventa **amministratore**. Lo crea per te `setup.sh`, oppure lo script ti mostr
 
 Senza invito non entra nessuno. Se sei amministratore hai due possibilità.
 
-- Nell’app vai su [[Settings → Admin → Create invite]] (crea invito). Invia il link o fai scansionare il codice QR all’altra persona.
+- Nell’app vai su [[Settings → Admin → Users and invites → Create invite]] (crea invito). Invia il link o fai scansionare il codice QR all’altra persona.
 - Sul server esegui `./setup.sh invite`.
 
 Ogni link permette di creare **un solo** account e vale **7 giorni**. Con [[Revoke]] puoi revocarlo prima. Se usi Tailscale, l’altra persona deve prima entrare nella tua tailnet.
@@ -57,4 +57,4 @@ In [[Settings → Account → Active sessions]] trovi tutti i browser e le app c
 ## Rimuovere un utente {#remove}
 ::also eliminare utente, cancellare account, nominare amministratore, cambiare ruolo
 
-Vai su [[Settings → Admin → Users]]. Qui puoi anche nominare un utente amministratore o togliergli il ruolo. Eliminando un account elimini anche playlist, «Mi piace», cronologia e brani privati di quell’account. I brani che ha aggiunto alla libreria condivisa restano e da quel momento solo gli amministratori possono eliminarli. Resta sempre almeno un amministratore.
+Vai su [[Settings → Admin → Users and invites]]. Qui puoi anche nominare un utente amministratore o togliergli il ruolo. Eliminando un account elimini anche playlist, «Mi piace», cronologia e brani privati di quell’account. I brani che ha aggiunto alla libreria condivisa restano e da quel momento solo gli amministratori possono eliminarli. Resta sempre almeno un amministratore.

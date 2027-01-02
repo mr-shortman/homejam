@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import type { HeardElsewhere } from "../lib/types";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/Dialog";
+import { SettingRow } from "../ui/Setting";
 import { useToast } from "../ui/Toast";
 
 const messages = defineMessages({
@@ -50,13 +51,7 @@ export function HeardElsewhereSetting() {
   const { songs, plays } = heard.data;
 
   return (
-    <section className="flex items-center justify-between gap-6">
-      <span>
-        <span className="block font-semibold">{t("title")}</span>
-        <span className="mt-0.5 block text-sm text-text-muted">
-          {t("hint", { songs: songs.toLocaleString(locale), plays: plays.toLocaleString(locale) })}
-        </span>
-      </span>
+    <SettingRow title={t("title")} hint={t("hint", { songs: songs.toLocaleString(locale), plays: plays.toLocaleString(locale) })}>
       <Button disabled={forget.isPending} onClick={() => setOpen(true)}>
         {t("delete")}
       </Button>
@@ -69,6 +64,6 @@ export function HeardElsewhereSetting() {
         onConfirm={() => forget.mutate()}
         onClose={() => setOpen(false)}
       />
-    </section>
+    </SettingRow>
   );
 }

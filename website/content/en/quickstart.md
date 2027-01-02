@@ -22,7 +22,7 @@ This is the short way. Every step links to the page with the details.
 
 5. **Put it on your phone.** `./setup.sh apps` shows a QR code. [More about the apps](apps)
 
-6. **Invite somebody.** [[Settings → Admin → Create invite]] makes a link for exactly one account. [More about accounts](accounts)
+6. **Invite somebody.** [[Settings → Admin → Users and invites → Create invite]] makes a link for exactly one account. [More about accounts](accounts)
 
 :::tip Do this in the first week
 Set up a [backup](backup) on another disk or computer. The daily database snapshots in the data folder leave out the music.

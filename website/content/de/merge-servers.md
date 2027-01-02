@@ -2,7 +2,7 @@
 title: Zwei Server zusammenführen
 description: Die Bibliothek eines anderen Homejam übernehmen, mit Konten, Playlists und Verlauf.
 also: bibliotheken vereinen, bibliothek übertragen, server verbinden, bibliothek übernehmen
-source: 31094b2caa00
+source: 9039267427cd
 ---
 Aus zwei Homejam-Servern wird einer: Konten, Songs, Playlists, Lieblingssongs und Verlauf. Was da ist, bleibt, und was beide haben, steht nicht doppelt da. Der andere Server wird nicht verändert.
 
@@ -11,7 +11,7 @@ Aus zwei Homejam-Servern wird einer: Konten, Songs, Playlists, Lieblingssongs un
 
 Beide Server brauchen eine aktuelle Version, und der empfangende darf nicht älter sein. Der sendende muss die Adresse des empfangenden erreichen, nicht umgekehrt. Ein Server zu Hause kann also an einen im Internet senden.
 
-1. Öffne auf dem **empfangenden** Server [[Einstellungen → Verwaltung → Bibliothek eines anderen Servers]], drücke [[Bibliothek übernehmen]] und kopiere den Code. Er gilt 24 Stunden.
+1. Öffne auf dem **empfangenden** Server [[Einstellungen → Verwaltung → Musik → Bibliothek eines anderen Servers]], drücke [[Bibliothek übernehmen]] und kopiere den Code. Er gilt 24 Stunden.
 2. Füge den Code auf dem **sendenden** Server an derselben Stelle ein und drücke [[Diese Bibliothek senden]].
 3. Der empfangende Server vergleicht beide und zeigt, was passieren wird. Prüfe es (siehe unten).
 4. [[Jetzt zusammenführen]].

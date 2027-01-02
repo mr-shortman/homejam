@@ -2006,9 +2006,9 @@ cmd_apps() {
     android)
       if has_server; then need_docker; env_set HOMEJAM_ANDROID true; publish_android; fi
       phone_hint
-      say "Open this address on the phone, log in and tap the download in the settings:" "Öffne diese Adresse auf dem Handy, melde dich an und tippe in den Einstellungen auf den Download:"
-      printf '\n    %s/settings\n\n' "$PUBLIC"
-      qr "$PUBLIC/settings"
+      say "Open this address on the phone, log in and tap the download under Android app:" "Öffne diese Adresse auf dem Handy, melde dich an und tippe unter Android-App auf den Download:"
+      printf '\n    %s/settings/offline\n\n' "$PUBLIC"
+      qr "$PUBLIC/settings/offline"
       ;;
     iphone)
       phone_hint

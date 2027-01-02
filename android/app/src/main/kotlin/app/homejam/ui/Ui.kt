@@ -77,6 +77,10 @@ sealed interface Route {
 
     @Serializable
     data object Settings : Route
+
+    /** One page of the settings; [part] is the name of a [SettingsPart]. */
+    @Serializable
+    data class SettingsOf(val part: String) : Route
 }
 
 class TrackMenu(val track: Track, val remove: (() -> Unit)? = null)

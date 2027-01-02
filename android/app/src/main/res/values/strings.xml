@@ -404,6 +404,18 @@
     <!-- Settings -->
     <string name="settings">Settings</string>
     <string name="appearance">Appearance</string>
+    <string name="appearance_about">Brightness and color</string>
+    <string name="appearance_note">Brightness and color apply to all your devices.</string>
+    <string name="brightness">Brightness</string>
+    <string name="playback_about">Volume, crossfade, Smart Shuffle, radios</string>
+    <string name="offline_about">Downloads, Wi-Fi, storage location</string>
+    <string name="privacy">Privacy</string>
+    <string name="privacy_about">Private songs, memory of the radio</string>
+    <string name="import_privately">Import songs privately</string>
+    <string name="import_privately_note">Only you see and hear private songs. This is the default for new imports, you can change it at every import.</string>
+    <string name="radio_memory">Memory of the radio</string>
+    <string name="admin">Admin</string>
+    <string name="admin_about">Users, music, downloads and backups, in the browser</string>
     <string name="theme_system">System</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
@@ -439,7 +451,7 @@
     <string name="device_name_note">Your other devices show this name.</string>
     <string name="account">Account</string>
     <string name="open_web_app">Open the web app</string>
-    <string name="web_app_note">Invites, administration, uploads, cutting songs and pairing speakers are in the web app.</string>
+    <string name="web_app_note">For uploads, import and export, cutting songs and pairing speakers.</string>
     <string name="change_server">Change server</string>
     <string name="change_server_title">Change server?</string>
     <string name="change_server_text">You are logged out and can enter another address. The downloads on this device are deleted once you log in to another server.</string>
@@ -519,7 +531,6 @@
     </plurals>
 
     <!-- Updates of the app -->
-    <string name="app">App</string>
     <string name="version">Version</string>
     <string name="update_title">Version %1$s is here</string>
     <string name="update_note">The music stops and Homejam closes for the update. Open it again afterwards if it does not come back by itself.</string>

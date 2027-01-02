@@ -402,7 +402,19 @@
 
     <!-- Settings -->
     <string name="settings">Einstellungen</string>
-    <string name="appearance">Aussehen</string>
+    <string name="appearance">Darstellung</string>
+    <string name="appearance_about">Helligkeit und Farbe</string>
+    <string name="appearance_note">Helligkeit und Farbe gelten für alle deine Geräte.</string>
+    <string name="brightness">Helligkeit</string>
+    <string name="playback_about">Lautstärke, Überblenden, Smart Shuffle, Radios</string>
+    <string name="offline_about">Downloads, WLAN, Speicherort</string>
+    <string name="privacy">Privatsphäre</string>
+    <string name="privacy_about">Private Titel, Gedächtnis des Radios</string>
+    <string name="import_privately">Titel privat importieren</string>
+    <string name="import_privately_note">Private Titel siehst und hörst nur du. Das ist die Vorgabe für neue Importe, du kannst sie bei jedem Import ändern.</string>
+    <string name="radio_memory">Gedächtnis des Radios</string>
+    <string name="admin">Verwaltung</string>
+    <string name="admin_about">Nutzer, Musik, Downloads und Backups, im Browser</string>
     <string name="theme_system">System</string>
     <string name="theme_dark">Dunkel</string>
     <string name="theme_light">Hell</string>
@@ -438,7 +450,7 @@
     <string name="device_name_note">Deine anderen Geräte zeigen diesen Namen.</string>
     <string name="account">Konto</string>
     <string name="open_web_app">Web-App öffnen</string>
-    <string name="web_app_note">Einladungen, Verwaltung, Uploads, Titel schneiden und Lautsprecher koppeln findest du in der Web-App.</string>
+    <string name="web_app_note">Für Uploads, Import und Export, Titel schneiden und Lautsprecher koppeln.</string>
     <string name="change_server">Server wechseln</string>
     <string name="change_server_title">Server wechseln?</string>
     <string name="change_server_text">Du wirst abgemeldet und kannst eine andere Adresse eingeben. Die Downloads auf diesem Gerät werden gelöscht, sobald du dich bei einem anderen Server anmeldest.</string>
@@ -518,7 +530,6 @@
     </plurals>
 
     <!-- Updates of the app -->
-    <string name="app">App</string>
     <string name="version">Version</string>
     <string name="update_title">Version %1$s ist da</string>
     <string name="update_note">Für das Update stoppt die Musik, und Homejam schließt sich. Öffne es danach wieder, falls es nicht von selbst zurückkommt.</string>

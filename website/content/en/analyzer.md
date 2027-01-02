@@ -42,7 +42,7 @@ You can stop it at any time, it goes on where it was. It runs with low priority.
 | `THREADS` | `4` | How much of the processor it may use |
 | `DESCRIPTIONS` | on | `off` leaves out the large model that writes descriptions |
 | `SERVER_URL` | required | Address of the server |
-| `ANALYZER_TOKEN` | required | Token from [[Settings → Admin → Add analyzer]] |
+| `ANALYZER_TOKEN` | required | Token from [[Settings → Admin → Sound analysis → Add analyzer]] |
 
 `./setup.sh logs analyzer` shows the progress and the time left.
 
@@ -52,7 +52,7 @@ You can stop it at any time, it goes on where it was. It runs with low priority.
 While somebody searches by a description, the server needs up to 2 GB for some minutes. With less than 4 GB `setup.sh` switches this search off. "Sounds similar", Smart Shuffle and the moods work all the same.
 
 :::details By hand
-[[Settings → Admin → Add analyzer]] shows a token and a finished Compose file, both only once. Or, with the files of the repository:
+[[Settings → Admin → Sound analysis → Add analyzer]] shows a token and a finished Compose file, both only once. Or, with the files of the repository:
 
 ```sh title=".env"
 COMPOSE_FILE=compose.analyzer.yaml:compose.analyzer-gpu.yaml   # without the second one for the processor

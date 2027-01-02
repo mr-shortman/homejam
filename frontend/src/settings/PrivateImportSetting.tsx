@@ -5,6 +5,7 @@ import { errorMessage } from "../i18n/errors";
 import { usePrivateImportStore } from "../import/PrivateSwitch";
 import { api } from "../lib/api";
 import type { Me } from "../lib/types";
+import { SwitchRow } from "../ui/Setting";
 
 const messages = defineMessages({
   en: {
@@ -30,24 +31,12 @@ export function PrivateImportSetting({ user }: { user: Me }) {
   });
 
   return (
-    <section className="space-y-2">
-      <label className="flex items-center justify-between gap-6">
-        <span>
-          <span className="block font-semibold">{t("title")}</span>
-          <span className="mt-0.5 block text-sm text-text-muted">{t("hint")}</span>
-        </span>
-        <input
-          type="checkbox"
-          className="switch"
-          checked={change.isPending ? change.variables : user.import_private}
-          onChange={(event) => change.mutate(event.target.checked)}
-        />
-      </label>
-      {change.isError && (
-        <p className="text-sm text-danger" role="alert">
-          {errorMessage(change.error, locale)}
-        </p>
-      )}
-    </section>
+    <SwitchRow
+      title={t("title")}
+      hint={t("hint")}
+      checked={change.isPending ? change.variables : user.import_private}
+      onChange={(value) => change.mutate(value)}
+      error={change.isError ? errorMessage(change.error, locale) : null}
+    />
   );
 }

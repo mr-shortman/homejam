@@ -123,27 +123,68 @@ afterEach(() => {
   delete (navigator as { clipboard?: unknown }).clipboard;
 });
 
+function renderAdmin(section = "") {
+  return renderWithProviders(<AdminPage />, { route: `/admin/${section}`, path: "/admin/:section?" });
+}
+
 describe("AdminPage", () => {
-  it("shows the admin headings and storage sizes in a human-readable form", async () => {
-    mockFetch(baseHandlers);
-    renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Users" });
-    expect(await screen.findByText("Users")).toBeDefined();
-    expect(await screen.findByText("Invites")).toBeDefined();
-    expect(await screen.findByText("Storage")).toBeDefined();
+  it("begins with how everything is, and leads to every page", async () => {
+    mockFetch({ ...baseHandlers, "GET /api/invites": () => [invite()] });
+    renderAdmin();
+    expect(await screen.findByRole("heading", { name: "Everything is fine" })).toBeDefined();
     // 1536 audio bytes and 2048 cover bytes are formatted with formatBytes.
-    expect(await screen.findByText("1.5 KB")).toBeDefined();
-    expect(await screen.findByText("2.0 KB")).toBeDefined();
-    expect(await screen.findByRole("progressbar")).toBeDefined();
-    expect(await screen.findByText("All imports")).toBeDefined();
+    expect(screen.getByText("1.5 KB")).toBeDefined();
+    expect(screen.getByText("2.0 KB")).toBeDefined();
+    expect(screen.getByRole("progressbar")).toBeDefined();
+    const tile = async (name: RegExp) => (await screen.findByRole("link", { name })).getAttribute("href");
+    expect(await tile(/^Users ?2 ?1 open invite$/)).toBe("/admin/users");
+    expect(await tile(/^Songs ?10 ?No music folders$/)).toBe("/admin/music");
+    expect(await tile(/^Downloads ?None ?Last one/)).toBe("/admin/downloads");
+    expect(await tile(/^Nodes ?None/)).toBe("/admin/nodes");
+    expect(await tile(/^Sound analysis ?Not set up/)).toBe("/admin/analysis");
   });
 
-  it("shows the other sections while the numbers are still loading", async () => {
+  it("says first what needs somebody", async () => {
+    const { storage } = stats();
+    mockFetch({
+      ...baseHandlers,
+      "GET /api/admin/stats": () => stats({ storage: { ...storage, disk_free_bytes: 2 * 1024 ** 3 } }),
+      "GET /api/admin/music-folders": () => [
+        { id: 1, name: "flac", private_to: null, problem: "not_found", scanning: false, last_scan_at: null, songs: 3, missing: 0, unreadable: 0, backup: false },
+        // Not in use, so nobody misses it.
+        { id: null, name: "new", private_to: null, problem: "not_found", scanning: false, last_scan_at: null, songs: 0, missing: 0, unreadable: 0, backup: false },
+      ],
+    });
+    renderAdmin();
+    expect(await screen.findByText("The disk of the server is almost full: 2.0 GB free.")).toBeDefined();
+    const folder = await screen.findByRole("link", { name: "Music folder flac cannot be read at the moment." });
+    expect(folder.getAttribute("href")).toBe("/admin/music");
+    expect(screen.queryByText(/Music folder new/)).toBeNull();
+    expect(screen.queryByText("Everything is fine")).toBeNull();
+  });
+
+  it("has an address for every page, and an unknown one leads to the overview", async () => {
+    mockFetch(baseHandlers);
+    for (const [section, heading] of [
+      ["users", "Invites"],
+      ["music", "Library of another server"],
+      ["downloads", "All imports"],
+      ["nodes", "Nodes"],
+      ["analysis", "Analyzers"],
+      ["nothing", "Everything is fine"],
+    ] as const) {
+      renderAdmin(section);
+      expect(await screen.findByRole("heading", { name: heading })).toBeDefined();
+      cleanup();
+    }
+  });
+
+  it("shows the tiles while the numbers are still loading", async () => {
     mockFetch({ ...baseHandlers, "GET /api/admin/stats": () => new Promise(() => undefined) });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
-    expect(await screen.findByText("bob")).toBeDefined();
-    expect(screen.getByRole("heading", { name: "Invites" })).toBeDefined();
+    renderAdmin();
+    expect(await screen.findByRole("link", { name: /^Users ?…/ })).toBeDefined();
     expect(screen.queryByRole("heading", { name: "Storage" })).toBeNull();
+    expect(screen.queryByText("Everything is fine")).toBeNull();
   });
 
   it("asks again until the server has measured its folders", async () => {
@@ -160,7 +201,7 @@ describe("AdminPage", () => {
           : stats();
       },
     });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
+    renderAdmin();
     expect(await screen.findAllByText("Calculating…")).toHaveLength(3);
     expect(await screen.findByText("1.5 KB", {}, { timeout: 4000 })).toBeDefined();
     expect(screen.queryByText("Calculating…")).toBeNull();
@@ -182,11 +223,9 @@ describe("AdminPage", () => {
   it("shows German texts when the locale is German", async () => {
     useLocale.setState({ locale: "de" });
     mockFetch(baseHandlers);
-    renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Nutzer" });
-    expect(await screen.findByText("Nutzer")).toBeDefined();
-    expect(await screen.findByText("Einladungen")).toBeDefined();
-    expect(await screen.findByText("Speicher")).toBeDefined();
+    renderAdmin();
+    expect(await screen.findByRole("heading", { name: "Alles in Ordnung" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "Speicher" })).toBeDefined();
   });
 
   it("changing a role sends PATCH /api/users/{id} with the new role", async () => {
@@ -198,7 +237,7 @@ describe("AdminPage", () => {
         return adminUser({ role: "admin" });
       },
     });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
+    renderAdmin("users");
     await screen.findByRole("heading", { name: "Users" });
     fireEvent.change(await screen.findByLabelText("Role: bob"), { target: { value: "admin" } });
     await waitFor(() => expect(patches).toEqual([{ role: "admin" }]));
@@ -209,7 +248,7 @@ describe("AdminPage", () => {
       ...baseHandlers,
       "PATCH /api/users/1": () => errorResponse(409, "last_admin", "The last admin cannot be demoted"),
     });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
+    renderAdmin("users");
     await screen.findByRole("heading", { name: "Users" });
     fireEvent.change(await screen.findByLabelText("Role: ada"), { target: { value: "user" } });
     expect((await screen.findByRole("alert")).textContent).toContain("There must be at least one admin.");
@@ -218,7 +257,7 @@ describe("AdminPage", () => {
   it("the admin's own row has no delete button; deleting another user asks first", async () => {
     const remove = vi.fn(() => new Response(null, { status: 204 }));
     mockFetch({ ...baseHandlers, "DELETE /api/users/2": remove });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
+    renderAdmin("users");
     await screen.findByRole("heading", { name: "Users" });
     expect(screen.queryAllByRole("button", { name: "Delete: ada" })).toHaveLength(0);
     fireEvent.click(await screen.findByRole("button", { name: "Delete: bob" }));
@@ -234,7 +273,7 @@ describe("AdminPage", () => {
     const writeText = vi.fn(() => Promise.resolve());
     stubClipboard(writeText);
     mockFetch({ ...baseHandlers, "POST /api/invites": () => invite() });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
+    renderAdmin("users");
     await screen.findByRole("heading", { name: "Users" });
     fireEvent.click(await screen.findByRole("button", { name: "Create invite" }));
 
@@ -250,7 +289,7 @@ describe("AdminPage", () => {
     const writeText = vi.fn(() => Promise.reject(new Error("denied")));
     stubClipboard(writeText);
     mockFetch({ ...baseHandlers, "POST /api/invites": () => invite() });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
+    renderAdmin("users");
     await screen.findByRole("heading", { name: "Users" });
     fireEvent.click(await screen.findByRole("button", { name: "Create invite" }));
     const input = (await screen.findByLabelText("Invite link")) as HTMLInputElement;
@@ -262,7 +301,7 @@ describe("AdminPage", () => {
   it("a missing clipboard API falls back to selecting the input text", async () => {
     delete (navigator as { clipboard?: unknown }).clipboard;
     mockFetch({ ...baseHandlers, "POST /api/invites": () => invite() });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
+    renderAdmin("users");
     await screen.findByRole("heading", { name: "Users" });
     fireEvent.click(await screen.findByRole("button", { name: "Create invite" }));
     const input = (await screen.findByLabelText("Invite link")) as HTMLInputElement;
@@ -277,7 +316,7 @@ describe("AdminPage", () => {
       "GET /api/invites": () => [invite()],
       "DELETE /api/invites/tok123": () => errorResponse(404, "invite_invalid", "The invite is invalid"),
     });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
+    renderAdmin("users");
     await screen.findByRole("heading", { name: "Users" });
     fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
@@ -290,7 +329,7 @@ describe("AdminPage", () => {
       ...baseHandlers,
       "GET /api/admin/stats": () => stats({ ytdlp: { ...stats().ytdlp, updates_enabled: false } }),
     });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
+    renderAdmin("downloads");
     expect(await screen.findByText("Update yt-dlp when you update the server.")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Update yt-dlp" })).toBeNull();
   });
@@ -304,9 +343,8 @@ describe("AdminPage", () => {
         restart_pending: true,
       }),
     });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
-    await screen.findByRole("heading", { name: "Users" });
-    expect(await screen.findByText("2024.01.01")).toBeDefined();
+    renderAdmin("downloads");
+    expect(await screen.findByText("yt-dlp 2024.01.01")).toBeDefined();
     fireEvent.click(await screen.findByRole("button", { name: "Update yt-dlp" }));
     expect(await screen.findByText("2024.01.01 → 2024.02.01")).toBeDefined();
     expect(
@@ -326,7 +364,7 @@ describe("AdminPage", () => {
       },
       "DELETE /api/admin/cookies": remove,
     });
-    renderWithProviders(<AdminPage />, { route: "/admin" });
+    renderAdmin("downloads");
     await screen.findByText("cookies.txt is uploaded.");
     const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
     expect(input.accept).toBe(".txt,text/plain");

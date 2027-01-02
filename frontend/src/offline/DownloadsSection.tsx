@@ -119,9 +119,9 @@ function DownloadsContent() {
       {sources.length === 0 ? (
         <p className="text-sm text-text-muted">{t("empty")}</p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="card rows">
           {lists.map((source) => (
-            <li key={source.key} className="flex items-center gap-3 rounded-2xl bg-surface-raised px-4 py-3">
+            <li key={source.key} className="flex items-center gap-3">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">
                   {source.type === "liked" ? t("liked") : source.name}
@@ -140,11 +140,11 @@ function DownloadsContent() {
             </li>
           ))}
           {singles.length > 0 && (
-            <li className="rounded-2xl bg-surface-raised">
+            <li>
               <button
                 type="button"
                 aria-expanded={singlesOpen}
-                className="flex min-h-14 w-full items-center gap-3 rounded-2xl px-4 py-3 text-left"
+                className="flex min-h-11 w-full items-center gap-3 rounded-xl text-left"
                 onClick={() => setSinglesOpen((open) => !open)}
               >
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{t("singles")}</span>
@@ -158,9 +158,9 @@ function DownloadsContent() {
                 />
               </button>
               {singlesOpen && (
-                <ul className="pb-2">
+                <ul className="pt-2">
                   {singles.map((source) => (
-                    <li key={source.key} className="flex items-center gap-3 px-4 py-1.5">
+                    <li key={source.key} className="flex items-center gap-3 py-1.5">
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm">{source.name}</span>
                         <span className="block truncate text-xs text-text-muted">{source.tracks[0] && artistNames(source.tracks[0])}</span>
@@ -178,9 +178,11 @@ function DownloadsContent() {
       )}
 
       <p className="text-sm text-text-muted">{t("hint")}</p>
-      <Button variant="danger" onClick={() => setDeleteAllOpen(true)}>
-        {t("deleteAll")}
-      </Button>
+      {(sources.length > 0 || used > 0) && (
+        <Button className="text-danger" onClick={() => setDeleteAllOpen(true)}>
+          {t("deleteAll")}
+        </Button>
+      )}
 
       <ConfirmDialog
         open={removeKey !== null}

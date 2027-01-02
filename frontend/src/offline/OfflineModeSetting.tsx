@@ -1,9 +1,10 @@
 /** Settings → Offline: the switch of the offline mode. */
-import { useId, useState } from "react";
+import { useState } from "react";
 import { defineMessages, useT } from "../i18n";
 import { useConnection } from "../lib/connection";
 import { partyOf, useParty } from "../party/sync";
 import { ConfirmDialog } from "../ui/Dialog";
+import { SettingGroup, SwitchRow } from "../ui/Setting";
 import { offlineSupported } from "./files";
 import { switchOfflineMode } from "./mode";
 import { useOffline } from "./store";
@@ -29,7 +30,6 @@ const messages = defineMessages({
 
 export function OfflineModeSetting() {
   const t = useT(messages);
-  const hintId = useId();
   const on = useConnection((state) => state.offlineMode);
   const empty = useOffline((state) => state.available.size === 0);
   const inParty = useParty((state) => partyOf(state) !== null);
@@ -45,28 +45,17 @@ export function OfflineModeSetting() {
   }
 
   return (
-    <section>
-      <label className="flex items-center justify-between gap-6">
-        <span>
-          <span className="block font-semibold">{t("title")}</span>
-          <span id={hintId} className="mt-0.5 block text-sm text-text-muted">
-            {t("hint")}
-            {empty && !on && ` ${t("empty")}`}
-          </span>
-        </span>
-        <input
-          type="checkbox"
-          className="switch"
-          aria-label={t("title")}
-          aria-describedby={hintId}
-          checked={wanted ?? on}
-          disabled={wanted !== null}
-          onChange={(event) => {
-            if (event.target.checked && inParty) setConfirmOpen(true);
-            else void change(event.target.checked);
-          }}
-        />
-      </label>
+    <SettingGroup>
+      <SwitchRow
+        title={t("title")}
+        hint={`${t("hint")}${empty && !on ? ` ${t("empty")}` : ""}`}
+        checked={wanted ?? on}
+        disabled={wanted !== null}
+        onChange={(checked) => {
+          if (checked && inParty) setConfirmOpen(true);
+          else void change(checked);
+        }}
+      />
       <ConfirmDialog
         open={confirmOpen}
         title={t("partyTitle")}
@@ -75,6 +64,6 @@ export function OfflineModeSetting() {
         onConfirm={() => void change(true)}
         onClose={() => setConfirmOpen(false)}
       />
-    </section>
+    </SettingGroup>
   );
 }

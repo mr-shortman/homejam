@@ -2,9 +2,11 @@
 title: Guida alle impostazioni
 description: Tutte le opzioni dell’app nell’ordine in cui le trovi.
 also: impostazioni, opzioni, preferenze, interruttori
-source: cb617248b0fc
+source: a8d9a07e8e49
 ---
 Il pulsante rotondo con la tua iniziale in alto a destra apre le impostazioni. Quelle dell’account valgono su tutti i dispositivi, quelle del singolo dispositivo valgono solo lì.
+
+Le app per telefono hanno le stesse aree, con meno impostazioni. Lì il nome del telefono si trova in [[Account]].
 
 ## Aspetto {#appearance}
 ::also modalità scura, modalità chiara, colore, tema, lingua, tedesco, inglese, cambiare lingua
@@ -23,6 +25,7 @@ Il pulsante rotondo con la tua iniziale in alto a destra apre le impostazioni. Q
 | [[Normalize volume]] | [Abbassa il volume dei brani più forti](player#loudness) |
 | [[Crossfade songs]] | [Sovrappone i brani](player#crossfade) per un periodo da 1 a 12 secondi |
 | [[Smart Shuffle]] | Determina quanti brani ascolti [prima del prossimo suggerimento](player#smart-shuffle) |
+| [[Show radios among the playlists]] | Se disattivi l’opzione nascondi [tutte le radio](radio#list) |
 | [[Songs come first from]] | [Scegli la sorgente preferita su questo dispositivo](nodes#source) quando un nodo offre lo streaming diretto |
 
 ## Dispositivi {#devices}
@@ -50,25 +53,29 @@ Il pulsante rotondo con la tua iniziale in alto a destra apre le impostazioni. Q
 ## Importare ed esportare {#exchange}
 ::also impostazione importazione, impostazione esportazione, esportare i dati
 
-Prendi musica e playlist da altre app, oppure [porta con te le tue](import-export).
+Prendi musica e playlist da altre app, oppure [porta con te le tue](import-export). [[Share from the iPhone]] crea un [comando rapido per il menu di condivisione](apps#share).
+
+## Privacy {#privacy}
+::also opzione privato, brani privati, cancellare la memoria della radio, cancellare la cronologia
+
+| Impostazione | Cosa fa |
+|---|---|
+| [[Import songs privately]] | Scegli il valore predefinito per [ogni importazione](private) |
+| [[Have my private songs analyzed]] | Permetti alla [ricerca per suono](private#analyze) di trovare i brani privati |
+| [[Memory of the radio]] | Cancella il ricordo di quello che hai [ascoltato e saltato](radio#learning) |
+| [[Heard in other apps]] | Cancella la [cronologia importata](import-export#history). Compare solo se ne hai una |
 
 ## Account {#account}
-::also uscire, cambiare server, impostare password, opzione privato, token
+::also uscire, cambiare server, impostare password, token
 
 | Impostazione | Cosa fa |
 |---|---|
 | [[Log out]] | Esci dall’account. I download restano sul dispositivo |
-| [[Change server]] | Passi a un altro server Homejam. Le app per telefono eliminano i download perché appartengono al vecchio server |
-| [[Import songs privately]] | Scegli il valore predefinito per [ogni importazione](private) |
-| [[Have my private songs analyzed]] | Permetti alla [ricerca per suono](private#analyze) di trovare i brani privati |
-| [[Show radios among the playlists]] | Se disattivi l’opzione nascondi [tutte le radio](radio#list) |
-| [[Heard in other apps]] | Cancella la [cronologia importata](import-export#history). Compare solo se ne hai una |
-| [[Memory of the radio]] | Cancella il ricordo di quello che hai [ascoltato e saltato](radio#learning) |
 | [[Password]] | [Cambia la password](accounts#password) |
+| [[Change server]] | Passi a un altro server Homejam. Le app per telefono eliminano i download perché appartengono al vecchio server |
 | [[Active sessions]] | Vedi [dove hai effettuato l’accesso](accounts#sessions) |
-| [[Share from the iPhone]] | [Comando rapido per il menu di condivisione](apps#share) |
 
 ## Amministrazione {#admin}
 ::also impostazioni admin, amministrazione
 
-Solo per gli amministratori. Trovi i dettagli in una [pagina dedicata](admin).
+Solo per gli amministratori. Trovi i dettagli nelle [pagine dedicate](admin).

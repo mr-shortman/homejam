@@ -2,7 +2,7 @@
 title: Startseite und Neuerscheinungen
 description: Wo du weiterhörst, und wie neue Musik deiner Künstler von selbst kommt.
 also: startseite, home, für dich, empfehlungen, täglich
-source: 088e64e856fc
+source: 4a89783657ae
 ---
 ## Was die Reihen bedeuten {#rows}
 ::also zuletzt gehört, für dich, noch nicht gehört, lange nicht gehört, alben für heute, warum wird mir das vorgeschlagen
@@ -21,7 +21,7 @@ source: 088e64e856fc
 ## Einen Künstler abonnieren {#subscribe}
 ::also künstler folgen, künstler liken, neues album automatisch, automatisch herunterladen, neuerscheinungen, abo
 
-Tippe auf das Herz auf der Seite eines Künstlers. Von da an sucht der Server **einmal am Tag** nach Neuem und lädt es für dich, privat oder geteilt, je nach [[Einstellungen → Konto → Songs privat importieren]].
+Tippe auf das Herz auf der Seite eines Künstlers. Von da an sucht der Server **einmal am Tag** nach Neuem und lädt es für dich, privat oder geteilt, je nach [[Einstellungen → Privatsphäre → Songs privat importieren]].
 
 - Nur was nach dem Herz erscheint, keine älteren Veröffentlichungen.
 - Was du löschst, kommt nicht wieder.

@@ -51,7 +51,7 @@ export function NodeNotice() {
             <span className="font-medium">{t("node", { name: node.name })}</span> {tProblem(node.problems[0]!)}
           </p>
         ))}
-        <Link to="/admin#nodes" className="inline-flex items-center font-medium text-accent pointer-coarse:min-h-11">
+        <Link to="/admin/nodes" className="inline-flex items-center font-medium text-accent pointer-coarse:min-h-11">
           {t("look")}
         </Link>
       </div>

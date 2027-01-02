@@ -2,7 +2,7 @@
 title: Dein erster Abend
 description: Von null bis zum ersten Song auf dem Handy.
 also: erste schritte, loslegen, anfangen, anleitung, anfänger
-source: 17eecc9678e0
+source: e06aacb80ac7
 ---
 Das ist der kurze Weg. Jeder Schritt führt zu der Seite mit den Einzelheiten.
 
@@ -23,7 +23,7 @@ Das ist der kurze Weg. Jeder Schritt führt zu der Seite mit den Einzelheiten.
 
 5. **Hol es auf dein Handy.** `./setup.sh apps` zeigt einen QR-Code. [Mehr zu den Apps](apps)
 
-6. **Lade jemanden ein.** [[Einstellungen → Verwaltung → Einladung erstellen]] macht einen Link für genau ein Konto. [Mehr zu Konten](accounts)
+6. **Lade jemanden ein.** [[Einstellungen → Verwaltung → Nutzer und Einladungen → Einladung erstellen]] macht einen Link für genau ein Konto. [Mehr zu Konten](accounts)
 
 :::tip In der ersten Woche erledigen
 Richte ein [Backup](backup) auf einer anderen Platte oder einem anderen Rechner ein. Die täglichen Datenbankkopien im Datenordner enthalten keine Musik.
